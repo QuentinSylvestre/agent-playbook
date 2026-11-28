@@ -289,6 +289,8 @@ Run `### Report (both modes)` below. **Review-mode addendum**: additionally pres
 
 **Ready state**: No unresolved High findings, no auto-fixable Medium findings remaining. Any remaining findings require user decision or manual action. Stop cycling early if ready state is reached before max cycles.
 
+**Cap reached with design-level Highs**: if the cycle cap is reached and an unresolved High concerns the design itself (the approach, a resolved decision, the scope) and not the plan's wording or completeness, say so, and offer `/qexplore <plan-path>` (its re-plan branch) alongside fixing the plan in place.
+
 If sub-agent dispatch fails, follow `/qreview`'s Sub-agent unavailability gate (hard stop, user decision required).
 
 ### Report (both modes)
