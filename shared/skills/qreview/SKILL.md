@@ -295,7 +295,7 @@ When `/qreview` is called as a library by `/qdev` Step 5/9 or `/qplan` Step 4, t
 
 `/qreview` is also a user-invokable slash command. Three input forms are supported:
 
-- **`/qreview`** (no args) — review the pending diff on the current branch against its merge base.
+- **`/qreview`** (no args) — review the pending diff on the current branch against its merge base. The pending diff includes new untracked files (`git ls-files --others --exclude-standard`), which `git diff` does not show; name any you leave out.
 - **`/qreview <plan-path>`** — review a draft plan at the given path. Uses the `/qplan Step 4 Standard/Major` standards subset and persona rule.
 - **`/qreview --scope <path>`** — restrict review to a subtree of the working tree (used with `/qreview` no-args mode to scope down a large diff).
 
