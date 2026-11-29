@@ -142,7 +142,7 @@ the mandatory dispatch gate or Step 1.5 research.
 
 **Probing order**: depth-first within each thread, but choose the next thread by impact:
 
-1. Decisions that change the fundamental approach (Design space, Data model, Migration & rollout)
+1. Decisions that change the fundamental approach (Problem validity, Design space, Data model, Migration & rollout)
 2. Decisions that affect scope (Functional scope, Domain concepts, Integration points)
 3. Decisions that affect details (UX flow, Edge cases, Quality attributes)
 4. Decisions that affect process (External dependencies, Build & distribution, Testing strategy, Cost impact, Constraints, Terminology, Completion signals)
@@ -188,6 +188,7 @@ For each category: (a) confirm it's resolved by the discussion or codebase analy
 
 | Category | What to check |
 |---|---|
+| **Problem validity** | How is this handled today, and why is that not enough? Does the approach fix the underlying cause, or a symptom of it? |
 | **Design space** | Are there fundamental architectural choices (e.g., language design, storage format, execution model, framework selection) where multiple valid approaches exist? For each, identify at least 2 options with concrete trade-offs before asking the user to choose. |
 | **Data model** | Are entities, relationships, and storage needs clear? Any schema changes? |
 | **Migration & rollout** | Does this feature replace or change existing behavior? If so, what is the migration strategy (big bang, incremental, shadow/parallel)? Is backward compatibility required? What is the rollback plan? |
@@ -205,7 +206,7 @@ For each category: (a) confirm it's resolved by the discussion or codebase analy
 | **Constraints** | Are technology, compatibility, and regulatory constraints explicit? If the feature implements a formal standard or compliance framework (e.g., e-invoicing profiles, WCAG, GDPR, OAuth specs), enumerate every mandatory element by name or code — referencing the standard by profile name alone is insufficient. |
 | **Hardware/physical constraints** | Does this feature interact with hardware, radio, or physical-layer resources (BLE radio scheduling, GPIO, DMA, shared buses)? Are there single-resource contention issues, timing constraints, or vendor-SDK limitations that constrain the design space? For embedded/IoT projects, this often dominates architectural decisions. |
 | **Terminology** | Are domain terms used consistently and unambiguously? If the project's `AGENTS.md`/`CLAUDE.md` defines a `## Terminology` section, verify session terms against it and flag mismatches as Open Items — following the pointer first when the section names a glossary file, and skipping this audit when the section's body is a decline note (that is a waiver, not a term list). Independently of whether a section exists: whenever the interview settles a term specific enough to this project that a future session would otherwise re-litigate it, record it with its rejected synonyms in Discovery item 6 (resolved decisions) for `/qplan`'s Terminology bootstrap. General programming vocabulary does not qualify. This skill records only — it never writes the section or glossary file itself (see the Process gate). |
-| **Completion signals** | How will we know this feature is "done"? What are the acceptance criteria? If regulatory compliance is in scope, acceptance criteria must include an external validation step (e.g., running a validator tool against the output). |
+| **Completion signals** | How will we know this feature is "done"? What are the acceptance criteria? If regulatory compliance is in scope, acceptance criteria must include an external validation step (e.g., running a validator tool against the output). For multi-phase work, what result partway through would mean stop or change course? |
 | **Scenario coverage** | Does the recommended approach handle every concrete scenario or concern the user raised during the conversation? List each user-raised scenario, confirm it's addressed by the design, or flag it as an open gap. Pay special attention to scenarios that were reframed into more abstract terms — verify the abstraction covers the original concrete case. |
 | **Prior plan clusters** | Does the project already hold plans, active or archived, on this same feature? If a shipped plan was followed soon after by a second plan on the same feature, the second plan probably recovered intent the first exploration missed. Read the follow-up plan's Intent for what the first one lacked (a missed scenario, constraint or user-facing behavior). Ask whether that gap would recur in this interview, and cover it with a question or a stated assumption. Mark the category NA when no earlier plan touches this feature. |
 
