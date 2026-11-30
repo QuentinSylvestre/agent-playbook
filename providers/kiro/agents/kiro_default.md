@@ -1,6 +1,6 @@
 ---
 description: Default agent with full governance loaded via steering and skills
-model: claude-sonnet-4.6
+model: claude-opus-5.5
 tools:
   - "*"
   - "subagent/kiro_default"

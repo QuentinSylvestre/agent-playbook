@@ -47,7 +47,7 @@ The playbook deploys two agent definitions for `kiro-cli` v3: the working agent 
 
 providers/kiro/agents/kiro_default.json was the v2 agent definition. It is **deleted** (git history has it, commit `5416c25`) and **not deployed** — v2 is retired. Running `kiro-cli chat` without `--v3` falls back to the built-in `kiro_default` agent.
 
-`kiro_default.md` stays a `template-file` row, so a `{{PLAYBOOK_ROOT}}` or `{{USER_HOME}}` token added later is rendered at deploy time with forward-slash roots; it carries none today. No YAML comments belong in the frontmatter (a v3 parse failure falls back to `vibe` with no error). The `model:` pin (currently `claude-sonnet-4.6`) is a per-machine preference, edited in the repo source. Before driving kiro-cli itself (ACP, `session/new`, `--agent`, agent definitions, the session store), read `memory/topics/kiro-cli.md` in the config repo.
+`kiro_default.md` stays a `template-file` row, so a `{{PLAYBOOK_ROOT}}` or `{{USER_HOME}}` token added later is rendered at deploy time with forward-slash roots; it carries none today. No YAML comments belong in the frontmatter (a v3 parse failure falls back to `vibe` with no error). The `model:` pin (currently `claude-opus-5.5`) is a per-machine preference, edited in the repo source. Before driving kiro-cli itself (ACP, `session/new`, `--agent`, agent definitions, the session store), read `memory/topics/kiro-cli.md` in the config repo.
 
 **What a session loads, and through which route** (measured on kiro-cli 3.5.0, 2026-11-24, from session records of ACP sessions and the server code):
 
