@@ -1531,10 +1531,17 @@ def json_from_text(text):
     """The whole text when it parses as a JSON object, else the last fenced
     json block that parses as one (each opener tried, last first, up to the
     last closing fence)."""
+    return json_span(text)[0]
+
+
+def json_span(text):
+    """-> (obj, head): json_from_text's object and the offset in text where
+    its source starts being certain: past the opening `{` of a whole-text
+    object, past the fence opener of a block; (None, None) when none."""
     try:
         obj = json.loads(text.strip())
         if isinstance(obj, dict):
-            return obj
+            return obj, len(text) - len(text.lstrip()) + 1
     except ValueError:
         pass
     openers = list(_FENCE_OPEN_RE.finditer(text))
@@ -1548,8 +1555,8 @@ def json_from_text(text):
             except ValueError:
                 continue
             if isinstance(obj, dict):
-                return obj
-    return None
+                return obj, m.end()
+    return None, None
 
 
 def claude_session_file(ctx, session_id):
@@ -1805,16 +1812,35 @@ def kiro_unsafe_tool(path):
     return None
 
 
+def kiro_is_preview(got, text):
+    """Is got kiro's 30,000-char preview of text? Its stated length is
+    text's and over the limit, its HEAD slice is text's first 500 chars and
+    its omitted count is that length minus 1,000."""
+    m = KIRO_TRUNC_RE.match(got)
+    if m is None:
+        return False
+    n = int(m.group(1).replace(",", ""))
+    return m.group(1) == format(n, ",") and n == len(text) and n > KIRO_TRUNC_LIMIT \
+        and got.startswith(m.group(0) + text[:500] + KIRO_TRUNC_MID % format(n - 1000, ","))
+
+
 def kiro_return(path, cid, start, done):
-    """-> (text, how, why): the response argument of the child's last
-    subagent_response call ("subagent_response") when it holds a JSON
-    object, else the last plain assistant (Say) message that holds one and
-    that no tool call other than subagent_response follows ("say";
-    reasoning is not a message); else (None, None, why). Every record must
+    """-> (text, how, why), checked in this order: the response argument of
+    the child's last subagent_response call ("subagent_response") when it
+    holds a JSON object; with no subagent_response call, a refusal when the
+    phase agent's sub_agent_complete record holds no response text; with no
+    subagent_response call and a last plain message holding no JSON, that
+    response when the message is a prefix of it reaching past where its JSON
+    object starts ("complete"), else (None, None, why) naming the mismatch;
+    the last plain assistant (Say) message that holds one and that no tool
+    call other than subagent_response follows ("say"; reasoning is not a
+    message), which, with no subagent_response call, must be the response
+    the phase agent received or the preview of it; else (None, None, why).
+    Every record must
     carry the child's own subExecutionId and its launch's executionId: all
     records of the live run's shapes carry both, so a record lacking either
     is refused."""
-    resp, says, superseded = None, [], None
+    resp, says, superseded, called_sr = None, [], None, False
     want = start.get("parentExecutionId")
     for p in kiro_payloads(path):
         sx, ex = p.get("subExecutionId"), p.get("executionId")
@@ -1828,6 +1854,7 @@ def kiro_return(path, cid, start, done):
                           % (path.name, ex, want))
         if p.get("type") == "tool_call":
             if p.get("toolName") == "subagent_response":
+                called_sr = True
                 a = p.get("args")
                 if isinstance(a, dict) and isinstance(a.get("response"), str):
                     resp = a["response"]
@@ -1839,15 +1866,14 @@ def kiro_return(path, cid, start, done):
                 and isinstance(p.get("content"), str):
             says.append(p["content"])
     got = done.get("response")
-    if resp is not None and isinstance(got, str) and got != resp:
+    if resp is not None and isinstance(got, str) and got != resp \
+            and not kiro_is_preview(got, resp):
+        # Refused: name the first check of kiro_is_preview that failed.
         m = KIRO_TRUNC_RE.match(got)
         n = int(m.group(1).replace(",", "")) if m else None
         if m is None or m.group(1) != format(n, ","):
             raise Precond("refused: %s's subagent_response is not the response its phase agent "
                           "received" % cid)
-        # kiro's 30,000-char preview of this very response: its stated length
-        # is over the limit and is the response's, the HEAD slice is the
-        # response's first 500 chars, and the omitted count is N - 1,000.
         if n != len(resp):
             raise Precond("refused: %s's subagent_response is %d chars but the preview its phase "
                           "agent received says %d chars" % (cid, len(resp), n))
@@ -1855,20 +1881,54 @@ def kiro_return(path, cid, start, done):
             raise Precond("refused: %s's subagent_response is not the response its phase agent "
                           "received (%d chars is within the %d-char limit, so kiro sent no "
                           "preview)" % (cid, n, KIRO_TRUNC_LIMIT))
-        if not got.startswith(m.group(0) + resp[:500]
-                              + KIRO_TRUNC_MID % format(n - 1000, ",")):
-            raise Precond("refused: %s's subagent_response does not begin as the preview its "
-                          "phase agent received does" % cid)
+        raise Precond("refused: %s's subagent_response does not begin as the preview its "
+                      "phase agent received does" % cid)
     if resp is not None and json_from_text(resp) is not None:
         return resp, "subagent_response", None
+    # kiro-cli 3.8.0 offers no subagent_response, so a child ends with a
+    # plain message, and its own record of that message can stop short (the
+    # 2026-12-01 sweep: 3 of 5 children stored 1,749 of 1,891, 2,187 of
+    # 2,500 and 2,622 of 10,182 chars). When the last plain message holds no
+    # JSON object, the response its phase agent received, in the phase
+    # agent's own sub_agent_complete record, is the return, only when no
+    # subagent_response call was made, no tool call followed that message,
+    # the message is a prefix of the response, and the JSON object taken from
+    # the response begins inside that prefix (past its `{` or its fence
+    # opener). That ties the return's start to the child's own record and no
+    # more: a phase agent can write the session records, so a longer prefix
+    # would not stop a forgery. Checked before the earlier messages, which
+    # would otherwise yield a superseded draft. With no subagent_response
+    # call, the phase agent's record must hold the response as text.
+    if not called_sr and not isinstance(got, str):
+        raise Precond("refused: %s made no subagent_response call and its phase agent's record "
+                      "holds no response text to check its return against" % cid)
+    why = None
+    last = says[-1] if says else ""
+    if not called_sr and last.strip() and json_from_text(last) is None:
+        obj, head = json_span(got)
+        if obj is not None:
+            if not got.startswith(last):
+                why = ("the child's last plain message is not the start of the response its "
+                       "phase agent received, so that response is not its return")
+            elif head > len(last):
+                why = ("the child's last plain message stops before where the JSON object of "
+                       "the response its phase agent received starts, so its record does not "
+                       "vouch for that object")
+            else:
+                return got, "complete", None
+    if why is not None:
+        return None, None, why
     for text in reversed(says):
         if json_from_text(text) is not None:
+            if not called_sr and got != text and not kiro_is_preview(got, text):
+                raise Precond("refused: %s's last plain message holding a JSON object is not the "
+                              "response its phase agent received" % cid)
             return text, "say", None
     if superseded is not None:
         return None, None, ("its last plain (Say) message holding a JSON object is followed by a "
                             "%r call: the child kept working after it, so that message is not "
                             "its return" % superseded)
-    return None, None, None
+    return None, None, why
 
 
 def first_user_text(path, limit=400):

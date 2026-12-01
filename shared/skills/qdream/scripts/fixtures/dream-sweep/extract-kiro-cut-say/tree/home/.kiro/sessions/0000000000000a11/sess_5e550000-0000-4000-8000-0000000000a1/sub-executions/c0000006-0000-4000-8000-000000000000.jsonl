@@ -1,0 +1,2 @@
+{"id": "r-0027", "timestamp": "2026-10-12T12:00:27.000Z", "payload": {"executionId": "e0000000-0000-4000-8000-000000000001", "subExecutionId": "c0000006-0000-4000-8000-000000000000", "type": "steering_inclusion", "documents": ["file:///steering/a.md"]}}
+{"id": "r-0028", "timestamp": "2026-10-12T12:00:28.000Z", "payload": {"executionId": "e0000000-0000-4000-8000-000000000001", "subExecutionId": "c0000006-0000-4000-8000-000000000000", "type": "assistant", "content": "Draft notes.\n", "operationType": "Say"}}

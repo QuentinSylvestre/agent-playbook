@@ -1,0 +1,2 @@
+{"id": "r-0054", "timestamp": "2026-10-12T12:00:54.000Z", "payload": {"executionId": "e0000000-0000-4000-8000-000000000001", "subExecutionId": "c0000012-0000-4000-8000-000000000000", "type": "steering_inclusion", "documents": ["file:///steering/a.md"]}}
+{"id": "r-0055", "timestamp": "2026-10-12T12:00:55.000Z", "payload": {"executionId": "e0000000-0000-4000-8000-000000000001", "subExecutionId": "c0000012-0000-4000-8000-000000000000", "type": "assistant", "content": "```json\n{\n  \"memory_proposals\": [],\n  \"unrelated\": [\n    \"Fi", "operationType": "Say"}}

@@ -1,0 +1,285 @@
+{
+  "description": "kiro-cli 3.8.0 shape: a child cannot call subagent_response and its own record of its final plain message is cut short. When that last message holds no JSON, no tool call followed it, no subagent_response call was made, it is a prefix of the response the phase agent received and it reaches past where that response's JSON starts, that response is the return (source complete), even after a whole JSON draft and for an unfenced object. Not a prefix, a blank prefix, a prefix short of the JSON (one block or the second of two), a later tool call, a subagent_response call, or no response text in the phase agent's record: exit 3. A whole final message stays source say, and must equal the response the phase agent received or kiro's preview of it.",
+  "now": "2026-10-12T12:00:00Z",
+  "steps": [
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A01",
+        "--kiro"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "source complete"
+      ],
+      "files": {
+        "sweep/returns/A01.json": {
+          "via": "kiro-transcript:complete",
+          "agent_id": "c0000001-0000-4000-8000-000000000000",
+          "return": {
+            "unrelated": [
+              "Cut final"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A02",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "no JSON object",
+        "is not the start of the response"
+      ],
+      "absent": [
+        "sweep/returns/A02.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A03",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "no JSON object"
+      ],
+      "absent": [
+        "sweep/returns/A03.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A04",
+        "--kiro"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "source say"
+      ],
+      "files": {
+        "sweep/returns/A04.json": {
+          "via": "kiro-transcript:say",
+          "agent_id": "c0000004-0000-4000-8000-000000000000",
+          "return": {
+            "unrelated": [
+              "Whole say"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A05",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "no JSON object"
+      ],
+      "absent": [
+        "sweep/returns/A05.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A06",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "stops before where the JSON object"
+      ],
+      "absent": [
+        "sweep/returns/A06.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A07",
+        "--kiro"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "source complete"
+      ],
+      "files": {
+        "sweep/returns/A07.json": {
+          "via": "kiro-transcript:complete",
+          "agent_id": "c0000007-0000-4000-8000-000000000000",
+          "return": {
+            "unrelated": [
+              "Final after draft"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A08",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "no JSON object"
+      ],
+      "absent": [
+        "sweep/returns/A08.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A09",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "is not the response its phase agent received"
+      ],
+      "absent": [
+        "sweep/returns/A09.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A10",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "is not the response its phase agent received"
+      ],
+      "absent": [
+        "sweep/returns/A10.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A11",
+        "--kiro"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "source complete"
+      ],
+      "files": {
+        "sweep/returns/A11.json": {
+          "via": "kiro-transcript:complete",
+          "agent_id": "c0000011-0000-4000-8000-000000000000",
+          "return": {
+            "unrelated": [
+              "Unfenced"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A12",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "stops before where the JSON object"
+      ],
+      "absent": [
+        "sweep/returns/A12.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A13",
+        "--kiro"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "source say"
+      ],
+      "files": {
+        "sweep/returns/A13.json": {
+          "via": "kiro-transcript:say",
+          "agent_id": "c0000013-0000-4000-8000-000000000000",
+          "return": {
+            "unrelated": [
+              "Big say"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A14",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "holds no response text"
+      ],
+      "absent": [
+        "sweep/returns/A14.json"
+      ]
+    }
+  ]
+}
