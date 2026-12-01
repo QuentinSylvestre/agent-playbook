@@ -14,6 +14,7 @@ Rules that govern every question asked by `/qexplore` and `/qexplore-other`. Rea
   ```
 
   High confidence carries no tag — absence means "high".
+- **Say when each option fails.** When a question offers two or more options, state for each, the recommended one included, the condition under which it would be the wrong choice.
 - **Voice disagreement** when the user's answer (a) creates downstream risk in this codebase, OR (b) contradicts established best practices in the relevant domain (UI/frontend, backend, embedded, infra). Cite specific evidence — `file:line` for codebase, named pattern or repo convention for domain. Avoid generic "industry standards" appeals.
 - **Honor user-stop.** If the user says "proceed", "enough", or "just plan it", summarize what's been covered and flag remaining gaps as Open Items. Do not push for more rounds.
 
