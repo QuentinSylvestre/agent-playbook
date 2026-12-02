@@ -16,7 +16,17 @@ Move a folder so every agent still finds its sessions at the new path, and nothi
 
 Scripts live in `<config-repo>/shared/skills/qmigrate-workspace/scripts/` (`<scripts>` below: resolve it to an absolute path; the user runs the cutover from another folder). Every script documents its usage in its header. The `.py` scripts run as `<python> <scripts>\<name>.py`, where `<python>` is `<config-repo>\.venv-agent-playbook\Scripts\python.exe -I` (`<config-repo>`: `shared/AGENTS.md § Config Repo Locations`), the playbook's one interpreter. It must be Python 3.11+ (`apply.py` imports `tomllib`). The `.ps1` scripts that run Python (`cutover.ps1`, `kiro-ide-migrate.ps1`) use the same venv. If the file is missing or fails to start, stop and tell the user "venv missing — run setup.ps1"; never use a Python from `PATH`. If it is older than 3.11, the user deletes the venv folder and runs `setup.ps1` with a 3.11+ system Python. `cutover.ps1` finds that venv itself from its own location and stops with the same message. Backups, logs, venv freezes and markers go to a work folder per OLD/NEW pair under `~/.agent-playbook/qmigrate-workspace/`, outside OneDrive.
 
-**When NOT to use**: renaming files inside a repo (git handles it); a POSIX machine (not supported, see `## Limitations`); one agent's sessions only, with no folder move (resume them where they are).
+**When NOT to use**: renaming files inside a repo (git handles it); a POSIX machine (not supported, see `## Limitations`); one agent's sessions only, with no folder move (resume them where they are); moving a single session to another existing workspace. The scripts take a whole OLD and NEW folder and have no single-session mode.
+
+To move one Claude Code session by hand (the steps follow the whole-workspace table in `providers/claude/reference/claude-code-local-data.md § Path-keyed state (moving a workspace)`; a single-session copy was not measured, so confirm it resumes before deleting anything):
+
+1. Close every Claude Code process. Claude Code rewrites `~/.claude.json` and its project folders constantly.
+2. Find the session's file `~/.claude/projects/<old-slug>/<session-id>.jsonl` and its `<session-id>/` folder (sub-agent transcripts) if present. A slug is the folder path with every non-alphanumeric character replaced by `-`.
+3. Copy both into `~/.claude/projects/<new-slug>/`, where `<new-slug>` is the slug of the target workspace. Create the folder if it does not exist.
+4. In the copies only, rewrite the old path in each record's `cwd` to the target workspace path. Rewrite raw bytes, with no JSON round trip and no BOM (`## Rules`). Leave the originals untouched.
+5. Start Claude Code in the target workspace and check that `/resume` lists the session and opens it. Only then, and only on the user's word, delete the originals. Leave `~/.claude/history.jsonl` as it is.
+
+For another agent, the matching stores are in `## Store notes`; none was measured for a single session, so ask the user before improvising.
 
 ## Process
 

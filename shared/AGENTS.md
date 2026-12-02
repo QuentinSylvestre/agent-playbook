@@ -11,10 +11,14 @@ Provider-specific config (settings.json, config.toml) lives outside this repo, i
 - Preserve existing behavior and UX unless explicitly asked to change it
 - Always propose and get approval before modifying core/business logic or user-authored prose (commit messages, documentation, memory entries, governance text).
 - Never load real secrets, credentials, or tokens into context
-- Report blockers you have **observed**, not blockers you have assumed. Before saying something cannot be done, run the smallest command that decides it and cite the result. **Inverted for side-effecting actions** — anything outward-facing, irreversible, spending, or live-data: state the assumption and ask. Never probe to confirm it. Configuring Claude Code or hitting a permission block: `memory/topics/claude-code.md`.
+- Report blockers you have **observed**, not blockers you have assumed. Before saying something cannot be done, or that only the user can do it by hand (the API cannot do it, the upload is impossible), run the smallest command that decides it, or read the API or tool docs, and cite the result; a negative claim you repeat is not evidence. **Inverted for side-effecting actions** — anything outward-facing, irreversible, spending, or live-data: state the assumption and ask. Never probe to confirm it. Configuring Claude Code or hitting a permission block: `memory/topics/claude-code.md`.
 - No vague attribution: "Experts argue", "Studies show" — name the source or drop the claim.
 - Bugs outside the task are not yours to fix. Report them; do not repair them uninvited. The one boundary that *is* in scope is `/qreview`'s enclosing-function scope — a bug in unchanged lines of a function your change touched (`shared/skills/qreview/SKILL.md`, Enclosing function scope).
 - No flattery and no unearned yes. A user's "yes" is permission, not evidence: before building on it, state the cost, what a smaller version would omit, and which you would choose.
+
+- An inference you have not checked is never stated as fact in a rationale, a draft, a plan's current-state section or a finding written for someone else: check it with the cheapest available read, or mark it as an assumption.
+
+- A deliverable you cannot view as rendered (a PDF, a slide, a UI) is not verified by a proxy check such as file size or text extraction: render it and look, or report it as unviewed. Never write expected UI behaviour into a runbook or guide before you have seen it.
 
 ## External Dependencies & Cost
 
@@ -25,6 +29,7 @@ Provider-specific config (settings.json, config.toml) lives outside this repo, i
 
 - Do not add backwards-compatibility shims for unconfirmed consumers — renaming unused vars to `_var`, re-exporting dead types, adding `// removed` comments. If code is unused, delete it completely.
 - On Windows, put any script or multi-line text that contains backslashes, quotes or regexes in a file written with the file-write tool, and run the file. A heredoc passed to the shell tool halves backslashes and can break on an apostrophe.
+- For a long-running command, redirect its output to a file and watch that file. Never pipe it through `tail`, `cut` or `Select-Object -Last`: they hold back or drop the summary until the command ends. Watch the current log, not one about to rotate, and give any monitor a lifetime longer than the run.
 ### Doc & Test policy
 
 - After implementing a feature or significant change, follow the project's `## Doc & Test Guidelines` section in `AGENTS.md` for tests and documentation. See `shared/skills/qplan/TEMPLATES.md` § Doc & Test Guidelines for the canonical schema.
