@@ -1,0 +1,8 @@
+{
+  "description": "kiro-cli 3.8.0 refuses a child's read through a workspace link that leads outside the workspace (kiro-scope:workspace-escape), as for the config repo's memory link into the store repo. A memory file reached through a linked directory is shown to a child by its real path; a plain path, a missing file and None are unchanged. Nothing to check without symlink or junction support.",
+  "now": "2026-10-12T12:00:00Z",
+  "units": [
+    "child-read-path"
+  ],
+  "steps": []
+}

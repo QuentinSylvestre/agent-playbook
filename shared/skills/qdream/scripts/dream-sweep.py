@@ -3658,6 +3658,24 @@ def inbox_line(labels):
         len(labels), " (%s)" % ", ".join(labels) if labels else "")
 
 
+def child_read_path(path):
+    """The path a read-only child is told to read for `path`: the file's
+    real path when `path` reaches it through a symbolic link (kiro-cli 3.8.0
+    refuses a read through a workspace link that leads outside the workspace,
+    kiro-scope:workspace-escape, as for the config repo's `memory` link into
+    the store repo), else `path` unchanged; None stays None. Only the text a
+    child is shown changes: every bound record keeps `path`."""
+    if not isinstance(path, str) or not path:
+        return path
+    try:
+        real = os.path.realpath(path)
+    except (OSError, ValueError):
+        return path
+    if nk(real) == nk(os.path.abspath(path)) or not os.path.isfile(real):
+        return path
+    return native(Path(real))
+
+
 def brief_task4(work, man, args, template, marker):
     disp = load_sweep(work, DISPATCH, "run `dispatch` first")
     umd = user_memory_detail(work, man)
@@ -3668,9 +3686,12 @@ def brief_task4(work, man, args, template, marker):
         if want is not None and a["label"] not in want:
             continue
         inp = load_sweep(work, "sweep/agents/%s/input.json" % a["label"])
+        mf_read = child_read_path(inp["memory_file"])
         values = {"project_path": inp["project"], "task_scope": inp["scope"],
-                  "memory_file": inp["memory_file"] or "none (no memory file)"}
-        data = dict(inp, user_memory_headings=headings)
+                  "memory_file": mf_read or "none (no memory file)"}
+        # The data file is the child's copy, never read back by path: it
+        # names the path the child can read; input.json keeps the bound one.
+        data = dict(inp, user_memory_headings=headings, memory_file=mf_read)
         prompts.append(render(work, a["label"], "task4", template, marker, values, data,
                               TASK4_RETURN_NOTE, attempt_arg(args)))
     return prompts
@@ -3718,7 +3739,8 @@ def brief_verifier(work, man, args, template, marker):
             sessions.extend({"id": s.get("id"), "source": s.get("source"),
                              "stripped": s.get("stripped")} for s in inp.get("sessions") or [])
             archive = archive or inp.get("archive")
-        data = {"label": label, "project": proj, "memory_files": mfs, "plan_archive": archive,
+        data = {"label": label, "project": proj,
+                "memory_files": [child_read_path(mf) for mf in mfs], "plan_archive": archive,
                 "sessions": sessions, "items": items}
         index.append({"label": label, "project": proj, "items": len(items),
                       "data": brief_rels(label, attempt)[1]})
@@ -7602,6 +7624,58 @@ def _link(src, dst, is_dir):
     return False
 
 
+def _unit_child_read_path(root, home, ctx):
+    """A memory file reached through a linked directory is shown to a child
+    by its real path (kiro-cli 3.8.0 refuses a read through a workspace link
+    that leads outside the workspace); a plain path, a missing file and None
+    are unchanged."""
+    fails = []
+    real = Path(root) / "store" / "memory"
+    (real / "topics").mkdir(parents=True, exist_ok=True)
+    (real / "topics" / "a.md").write_text("# a\n", encoding="utf-8")
+    repo = Path(root) / "repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    if not _link(real, repo / "memory", True):
+        return fails  # no link can be made here: nothing to check
+    linked = str(repo / "memory" / "topics" / "a.md")
+    got = child_read_path(linked)
+    if nk(got) != nk(real / "topics" / "a.md"):
+        fails.append("child_read_path(%s) gave %s, wanted the real path" % (linked, got))
+    plain = str(real / "topics" / "a.md")
+    if child_read_path(plain) != plain:
+        fails.append("child_read_path changed a plain path")
+    missing = str(repo / "memory" / "topics" / "none.md")
+    if child_read_path(missing) != missing:
+        fails.append("child_read_path changed a missing file's path")
+    if child_read_path(None) is not None:
+        fails.append("child_read_path(None) is not None")
+    # brief_task4 shows the child the real path, in its text and data file,
+    # while input.json (the bound record) is left as it was.
+    g = globals()
+    saved = {k: g[k] for k in ("load_sweep", "render", "user_memory_detail")}
+    seen = {}
+    inp = {"project": "<user memory>", "scope": "Tasks 4-5 only", "memory_file": linked}
+    try:
+        g["load_sweep"] = lambda work, rel, *a: {"agents": [{"label": "A01"}]} \
+            if rel == DISPATCH else dict(inp)
+        g["user_memory_detail"] = lambda work, man: {"entries": []}
+        g["render"] = lambda work, label, kind, t, m, values, data, *a: \
+            seen.update(values=values, data=data) or "prompt"
+        brief_task4(None, {}, argparse.Namespace(labels=None, attempt=None), "", "")
+    finally:
+        g.update(saved)
+    want = nk(real / "topics" / "a.md")
+    if nk(seen.get("values", {}).get("memory_file")) != want:
+        fails.append("brief_task4 showed %s, wanted the real path"
+                     % seen.get("values", {}).get("memory_file"))
+    if nk(seen.get("data", {}).get("memory_file")) != want:
+        fails.append("brief_task4's data file names %s, wanted the real path"
+                     % seen.get("data", {}).get("memory_file"))
+    if inp["memory_file"] != linked:
+        fails.append("brief_task4 changed the bound input record")
+    return fails
+
+
 def _unit_guard_links(root, home, ctx):
     """Each write or read guard refuses on its own (F13): a create-once
     write through a linked directory that stays inside the work folder (only
@@ -8462,6 +8536,7 @@ UNITS = {
     "id-patterns": _unit_id_patterns,
     "git-version": _unit_git_version,
     "guard-links": _unit_guard_links,
+    "child-read-path": _unit_child_read_path,
     "create-once-atomic": _unit_create_once_atomic,
     "main-env-errors": _unit_main_env_errors,
     "unfilled-token": _unit_unfilled_token,
