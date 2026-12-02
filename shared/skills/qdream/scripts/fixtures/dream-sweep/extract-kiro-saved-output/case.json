@@ -1,0 +1,187 @@
+{
+  "description": "kiro-cli 3.8.0 oversize return: the phase agent received a preview naming the file kiro saved the whole output to. With no subagent_response call, that file is the response when it is the session's own tool-outputs/invoke_sub_agent-<modelToolUseId>.txt, the preview's last pointer names it, the id is only [A-Za-z0-9_-], the file decodes as UTF-8, and the preview's length, HEAD and omitted count match it: a cut child message then gives source complete, a whole one source say. The TAIL slice is never compared (A09), and a pointer inside the child's own text is ignored (A08). A saved file that differs from the preview, a preview naming another file, no saved file, a file that is not UTF-8, or an id outside the set (A07): exit 3, naming the oversize preview.",
+  "now": "2026-10-12T12:00:00Z",
+  "steps": [
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A01",
+        "--kiro"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "source complete"
+      ],
+      "files": {
+        "sweep/returns/A01.json": {
+          "via": "kiro-transcript:complete",
+          "return": {
+            "unrelated": [
+              "Saved whole"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A02",
+        "--kiro"
+      ],
+      "exit": 3,
+      "absent": [
+        "sweep/returns/A02.json"
+      ],
+      "stdout_contains": [
+        "oversize preview"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A03",
+        "--kiro"
+      ],
+      "exit": 3,
+      "absent": [
+        "sweep/returns/A03.json"
+      ],
+      "stdout_contains": [
+        "oversize preview"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A04",
+        "--kiro"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "source say"
+      ],
+      "files": {
+        "sweep/returns/A04.json": {
+          "via": "kiro-transcript:say",
+          "return": {
+            "unrelated": [
+              "Whole say saved"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A05",
+        "--kiro"
+      ],
+      "exit": 3,
+      "absent": [
+        "sweep/returns/A05.json"
+      ],
+      "stdout_contains": [
+        "oversize preview"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A06",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "oversize preview"
+      ],
+      "absent": [
+        "sweep/returns/A06.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A07",
+        "--kiro"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "oversize preview"
+      ],
+      "absent": [
+        "sweep/returns/A07.json"
+      ]
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A08",
+        "--kiro"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "source complete"
+      ],
+      "files": {
+        "sweep/returns/A08.json": {
+          "via": "kiro-transcript:complete",
+          "return": {
+            "unrelated": [
+              "The full output was saved to a file under 'C:/elsewhere/tool-outputs/invoke_sub_agent-toolu_a08.txt'"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "argv": [
+        "extract",
+        "--kind",
+        "task4",
+        "--label",
+        "A09",
+        "--kiro"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "source complete"
+      ],
+      "files": {
+        "sweep/returns/A09.json": {
+          "via": "kiro-transcript:complete",
+          "return": {
+            "unrelated": [
+              "Lossy tail"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

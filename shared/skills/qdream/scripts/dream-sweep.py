@@ -1824,6 +1824,45 @@ def kiro_is_preview(got, text):
         and got.startswith(m.group(0) + text[:500] + KIRO_TRUNC_MID % format(n - 1000, ","))
 
 
+# kiro-cli 3.8.0 ends its oversize preview with a pointer to the whole output:
+# "...saved to a file under '<session>/tool-outputs/<tool>-<tool use id>.txt'".
+KIRO_SAVED_RE = re.compile(r"The full output was saved to a file under '([^'\r\n]+)'")
+
+
+def kiro_saved_response(path, start, got):
+    """-> the whole response kiro-cli 3.8.0 saved for a child whose phase
+    agent received only the oversize preview `got`, else None. The saved
+    file must be the one the preview's last pointer names, be the session's
+    own tool-outputs/invoke_sub_agent-<the launch's modelToolUseId>.txt (the
+    session folder is the one holding the child's sub-execution file), be a
+    regular file and not a link, decode as UTF-8, and `got` must be kiro's
+    preview of its content: stated length, HEAD slice and omitted count.
+    The TAIL slice is never compared: kiro returns it lossily (see
+    KIRO_TRUNC_RE's comment). Lengths are Python code points; a return with
+    characters outside the BMP may count differently in kiro and is then
+    refused (fail-closed)."""
+    if not isinstance(got, str) or KIRO_TRUNC_RE.match(got) is None:
+        return None
+    ms = list(KIRO_SAVED_RE.finditer(got))
+    tid = start.get("modelToolUseId")
+    if not ms or not isinstance(tid, str) or not re.match(r"^[A-Za-z0-9_-]+\Z", tid):
+        return None
+    m = ms[-1]
+    sdir = Path(path).parent.parent
+    want = sdir / "tool-outputs" / ("invoke_sub_agent-%s.txt" % tid)
+    if nk(Path(m.group(1))) != nk(want) or want.is_symlink() or not want.is_file() \
+            or not dm.is_inside(want, sdir):
+        return None
+    try:
+        with open(str(want), "rb") as fh:
+            text = fh.read().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not kiro_is_preview(got, text):
+        return None
+    return text
+
+
 def kiro_return(path, cid, start, done):
     """-> (text, how, why), checked in this order: the response argument of
     the child's last subagent_response call ("subagent_response") when it
@@ -1836,6 +1875,10 @@ def kiro_return(path, cid, start, done):
     call other than subagent_response follows ("say"; reasoning is not a
     message), which, with no subagent_response call, must be the response
     the phase agent received or the preview of it; else (None, None, why).
+    With no subagent_response call, when the received response is kiro's
+    oversize preview, the whole output kiro saved stands in for it in both
+    comparisons when kiro_saved_response validates it; otherwise the final
+    refusal names the unusable preview.
     Every record must
     carry the child's own subExecutionId and its launch's executionId: all
     records of the live run's shapes carry both, so a record lacking either
@@ -1902,9 +1945,19 @@ def kiro_return(path, cid, start, done):
     if not called_sr and not isinstance(got, str):
         raise Precond("refused: %s made no subagent_response call and its phase agent's record "
                       "holds no response text to check its return against" % cid)
-    why = None
+    why, preview_why = None, None
+    if not called_sr:
+        # kiro-cli 3.8.0: a response over 30,000 chars reached the phase
+        # agent as a preview; the whole text is in the file kiro saved.
+        saved = kiro_saved_response(path, start, got)
+        if saved is not None:
+            got = saved
+        elif KIRO_TRUNC_RE.match(got):
+            preview_why = ("the response its phase agent received is kiro's oversize preview "
+                           "and the whole output kiro saved could not be used (no such file, "
+                           "or it does not match the preview)")
     last = says[-1] if says else ""
-    if not called_sr and last.strip() and json_from_text(last) is None:
+    if not called_sr and preview_why is None and last.strip() and json_from_text(last) is None:
         obj, head = json_span(got)
         if obj is not None:
             if not got.startswith(last):
@@ -1928,7 +1981,7 @@ def kiro_return(path, cid, start, done):
         return None, None, ("its last plain (Say) message holding a JSON object is followed by a "
                             "%r call: the child kept working after it, so that message is not "
                             "its return" % superseded)
-    return None, None, why
+    return None, None, why or preview_why
 
 
 def first_user_text(path, limit=400):
