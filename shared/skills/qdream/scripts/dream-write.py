@@ -4787,6 +4787,10 @@ def _shadow_plans(run, plans, pm):
     (run.work / SHADOW_DIR).mkdir(parents=True, exist_ok=True)
     for plan in plans.values():
         for step in plan:
+            if step["action"] != "apply":
+                # A "skip" (memedit already wrote it) or "finish" step changes nothing the
+                # file does not already hold: the file itself is its planned state.
+                continue
             atomic_write(str(shadow_file(run, step["path"])), step["data"])
             if step["map"] is not None:
                 pm["records"].append({"id": step["op"]["id"], "record": step["map"]})
@@ -6064,6 +6068,15 @@ def _unit_fq_target_link(root, home, ctx):
     fresh = {(fkey(real / "MEMORY.md"), "h")}
     if (fkey(repo / "memory" / "MEMORY.md"), "h") not in fresh:
         fails.append("a heading queued under the real spelling is not fresh under the link")
+    # Re-queueing after a stopped apply-all: plan_file returns "skip" and "finish" steps (no path,
+    # no data) for ops memedit already wrote; the shadows take only the "apply" steps.
+    w = type("W", (), {"work": Path(root) / "fq" / "work"})()
+    pm = {"records": []}
+    try:
+        _shadow_plans(w, {"k": [{"action": "skip", "op": {"id": "x"}},
+                                {"action": "finish", "op": {"id": "y"}, "rec": {}}]}, pm)
+    except KeyError as e:
+        fails.append("_shadow_plans fails on a skip or finish step: %r" % e)
     for p in (repo / "memory" / "MEMORY.md", repo / "memory" / "topics" / "a.md",
               real / "MEMORY.md", real / "topics" / "a.md"):
         got = fq_target(run, str(p), "h")
