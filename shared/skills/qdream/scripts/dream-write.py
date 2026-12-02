@@ -4763,16 +4763,21 @@ def _plan_ops(run, given, dec, dsha):
     run.ops_label = ops_label(run, given)
     run.op_digests = digests
     none = {"version": 1, "ops": {}}
-    over = decision_counts(run, dec, ops, none)
+    # After a stopped apply-all, ops memedit already wrote are in the files themselves: planning
+    # skips them (plan_file's "skip"), as memedit does, instead of replaying them on their own result.
+    applied = load_rec(run, APPLIED, none)
+    if not isinstance(applied.get("ops"), dict):
+        applied = none
+    over = decision_counts(run, dec, ops, applied)
     plans = {}
     try:
         for k, fops in files.items():
-            plans[k] = plan_file(run, fops, none, dec, dsha, over)
+            plans[k] = plan_file(run, fops, applied, dec, dsha, over)
     except OpError as e:
         raise Precond("refused: %s; nothing queued" % e)
     # The write-first rule at queue time too: a promotion delete whose write is not in this ops file
     # would only be refused when apply-all drains it, stopping every later step.
-    for _k, why in promotion_order_refusals(run, dec, ops, none, plans).items():
+    for _k, why in promotion_order_refusals(run, dec, ops, applied, plans).items():
         raise Precond("refused: %s; nothing queued (queue a promotion's write and its deletes in one "
                       "ops file)" % why)
     return ops, plans, digests
