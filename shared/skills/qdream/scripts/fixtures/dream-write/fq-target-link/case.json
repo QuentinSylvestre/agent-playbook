@@ -1,0 +1,8 @@
+{
+  "description": "A removal in a user-memory file named by its real path (the target of the config repo's memory link into the store repo, as a kiro child is shown it) gets the same working-map target as one named through the link. Nothing to check without symlink or junction support.",
+  "now": "2026-10-12T12:00:00Z",
+  "steps": [],
+  "units": [
+    "fq-target-link"
+  ]
+}

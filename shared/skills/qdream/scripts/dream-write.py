@@ -2188,13 +2188,22 @@ def op_texts(op):
 
 
 def fq_target(run, path, heading):
+    """The working-map target of a removal. A path reached through the config
+    repo's `memory` link (into the store repo) and the same file named by its
+    real path are one file: both name user memory."""
     k = ds.nk(path)
     mem = run.repo / "memory"
-    if k == ds.nk(mem / "MEMORY.md") or ds.nk(Path(path).parent) == ds.nk(mem / "topics"):
-        return "user memory § %s" % heading
+    real = ds.nk(os.path.realpath(str(path)))
+    mem_real = Path(os.path.realpath(str(mem)))
+    for m in (mem, mem_real):
+        if k == ds.nk(m / "MEMORY.md") or ds.nk(Path(path).parent) == ds.nk(m / "topics") \
+                or real == ds.nk(m / "MEMORY.md") \
+                or ds.nk(Path(real).parent) == ds.nk(m / "topics"):
+            return "user memory § %s" % heading
     for p, proj in run.man["projects"].items():
         mf = proj.get("memory_file") if isinstance(proj, dict) else None
-        if isinstance(mf, str) and ds.nk(mf) == k:
+        if isinstance(mf, str) and (ds.nk(mf) == k
+                                    or ds.nk(os.path.realpath(mf)) == real):
             return "project memory (%s) § %s" % (proj.get("state_key") or p, heading)
     return None
 
@@ -6008,6 +6017,35 @@ def _first_memedit(root, home, ctx, extra="", text=None):
     return fails, target, text, target.parent.parent
 
 
+def _unit_fq_target_link(root, home, ctx):
+    """A removal in a user-memory file named by its real path (the target of
+    the config repo's `memory` link into the store repo) gets the same
+    working-map target as one named through the link. Nothing to check
+    without symlink or junction support."""
+    real = Path(root) / "fq" / "store" / "user" / "memory"
+    (real / "topics").mkdir(parents=True, exist_ok=True)
+    (real / "MEMORY.md").write_text("# m\n", encoding="utf-8")
+    (real / "topics" / "a.md").write_text("# a\n", encoding="utf-8")
+    repo = Path(root) / "fq" / "repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(str(real), str(repo / "memory"), target_is_directory=True)
+    except (OSError, NotImplementedError):
+        try:
+            import _winapi
+            _winapi.CreateJunction(str(real), str(repo / "memory"))
+        except (ImportError, OSError, AttributeError):
+            return []
+    run = type("R", (), {"repo": repo, "man": {"projects": {}}})()
+    fails = []
+    for p in (repo / "memory" / "MEMORY.md", repo / "memory" / "topics" / "a.md",
+              real / "MEMORY.md", real / "topics" / "a.md"):
+        got = fq_target(run, str(p), "h")
+        if got != "user memory § h":
+            fails.append("fq_target(%s) gave %r, wanted user memory" % (p, got))
+    return fails
+
+
 def _unit_ops_bootstrap(root, home, ctx):
     """Review N2 (plan 261027): for the store-less project beta, an autonomous create carrying an entry is
     refused and creates nothing; the skeleton create lands; then `ops` targets the store file Orient bound
@@ -6869,6 +6907,7 @@ UNITS = {
     "queue-then-memedit": _unit_queue_then_memedit,
     "prune-and-subsumption": _unit_prune_and_subsumption,
     "ops-bootstrap": _unit_ops_bootstrap,
+    "fq-target-link": _unit_fq_target_link,
     "fallback-store-unreadable": _unit_fallback_store_unreadable,
     "no-store-repo-refused": _unit_no_store_repo_refused,
     "store-first-commit": _unit_store_first_commit,
