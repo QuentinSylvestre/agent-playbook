@@ -8,6 +8,11 @@ tools:
   - "grep_search"
 includeMcpJson: false
 includePowers: false
+permissions:
+  rules:
+    - capability: fs_read
+      match: ["**/.agent-playbook/stores/user/memory/**"]
+      effect: allow
 welcomeMessage: "qdream_child (read-only) loaded."
 ---
 
