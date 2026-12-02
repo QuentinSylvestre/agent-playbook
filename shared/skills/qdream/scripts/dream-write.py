@@ -1196,10 +1196,17 @@ def hash_records(run):
     return h
 
 
+def fkey(path):
+    """The file key for comparing two memory-file paths: a path through the
+    config repo's `memory` link and the same file named by its real path in
+    the store repo are one file."""
+    return ds.nk(ds.via_memory_link(str(path)))
+
+
 def find_hash(h, path):
-    k = ds.nk(path)
+    k = fkey(path)
     for p, rec in h["files"].items():
-        if ds.nk(p) == k:
+        if fkey(p) == k:
             return p, rec
     return None, None
 
@@ -1208,8 +1215,15 @@ def record_hash(run, path, kind, by, decisions_sha=None, foreign=None, created=N
     h = hash_records(run)
     old_key, prev = find_hash(h, path)
     prev = prev or {}
-    if old_key is not None:
-        del h["files"][old_key]
+    pk = fkey(path)
+    for p in [p for p in h["files"] if fkey(p) == pk]:
+        # An older record of the same file under its other spelling merges into this one.
+        other = h["files"].pop(p)
+        if p != old_key:
+            prev = dict(prev, foreign_edit=bool(prev.get("foreign_edit") or other.get("foreign_edit")),
+                        created_by_sweep=bool(prev.get("created_by_sweep")
+                                              or other.get("created_by_sweep")),
+                        decisions_sha=prev.get("decisions_sha") or other.get("decisions_sha"))
     rec = {"sha256": ds.sha256_file(path), "kind": kind, "by": by, "at": run.now,
            "foreign_edit": bool(prev.get("foreign_edit")) if foreign is None
            else bool(foreign or prev.get("foreign_edit")),
@@ -1223,9 +1237,9 @@ def record_hash(run, path, kind, by, decisions_sha=None, foreign=None, created=N
 
 def orient_record(run, path):
     """-> (orient sha256 | "absent" | None (unknown), how)."""
-    k = ds.nk(path)
+    k = fkey(path)
     for c, rec in (run.dirty.get("candidates") or {}).items():
-        if ds.nk(c) == k and isinstance(rec, dict):
+        if fkey(c) == k and isinstance(rec, dict):
             return rec.get("sha256"), "candidate"
     top = ds.toplevel(path)
     if top is None:
@@ -1597,9 +1611,9 @@ def promotion_dest_ok(run, path):
     than improvement-signals.md: base user memory, never a higher-order node."""
     mem = Path(ds.native(run.repo / "memory"))
     p = Path(ds.native(path))
-    if ds.nk(p) == ds.nk(mem / "MEMORY.md"):
+    if fkey(p) == fkey(mem / "MEMORY.md"):
         return True
-    return (ds.nk(p.parent) == ds.nk(mem / "topics") and p.suffix.lower() == ".md"
+    return (fkey(p.parent) == fkey(mem / "topics") and p.suffix.lower() == ".md"
             and p.name.lower() != "improvement-signals.md")
 
 
@@ -1630,12 +1644,12 @@ def promotion_op_refusal(run, item, op, path, heading):
         return "a promotion deletes project copies only, never a user-memory entry"
     heading = (heading or "").strip()
     if op in ("insert", "replace"):
-        if ds.nk(path) != ds.nk(dest[0]):
+        if fkey(path) != fkey(dest[0]):
             return "the item names another file (its dest_file)"
         if op == "replace" and heading != dest[1]:
             return "the item names another heading (its dest_heading)"
         return None
-    if not any(ds.nk(path) == ds.nk(p) and heading == h for p, h in srcs):
+    if not any(fkey(path) == fkey(p) and heading == h for p, h in srcs):
         return "the item names another file or heading (its file and heading, or file2 and heading2)"
     return None
 
@@ -1695,7 +1709,7 @@ def authorize_op(run, item, o, body=None):
             and AFFIRMED_RE.match(item["shown_text"].strip())):
         return "a node Keep node writes one **Affirmed**: <date> line"
     want_file = item.get("file")
-    if not isinstance(want_file, str) or ds.nk(repo_path(run, want_file)) != ds.nk(o["file"]):
+    if not isinstance(want_file, str) or fkey(repo_path(run, want_file)) != fkey(o["file"]):
         return "the item names another file (its %s)" % "file"
     heading = item.get("heading")
     if not isinstance(heading, str) or not heading.strip():
@@ -1772,7 +1786,7 @@ def promotion_order_refusals(run, dec, ops, applied, plans):
     for o in ops:
         if o["op"] in ("insert", "replace") and o.get("decision_id") is not None:
             writes.setdefault(o["decision_id"], set()).add(
-                "planned" if ds.nk(o["file"]) in plans else "refused")
+                "planned" if fkey(o["file"]) in plans else "refused")
     out = {}
     for k, plan in plans.items():
         for step in plan:
@@ -1823,7 +1837,7 @@ def recorded_op_refusal(run, item, rec):
         return promotion_op_refusal(run, item, rec["op"], rec["file"], rec.get("heading"))
     want = item.get("file")
     if not isinstance(want, str) or not isinstance(rec.get("file"), str) or \
-            ds.nk(repo_path(run, want)) != ds.nk(rec["file"]):
+            fkey(repo_path(run, want)) != fkey(rec["file"]):
         return "the op's file is not the item's"
     if rec.get("op") in ("delete", "replace", "append_lines") and \
             str(rec.get("heading") or "").strip() != str(item.get("heading") or "").strip():
@@ -2358,7 +2372,7 @@ def confirmed_subsumption(run, heading, path):
     (§ SYN-GATE). A heading in another project's file proves nothing about this one."""
     disp = ds.load_json(run.work / ds.DISPATCH) if (run.work / ds.DISPATCH).is_file() else {}
     projects = {a.get("project") for a in (disp or {}).get("agents") or []
-                if ds.nk(a.get("memory_file") or "") == ds.nk(path)}
+                if fkey(a.get("memory_file") or "") == fkey(path)}
     verdicts = [i.get("verdict") for i in synth_items(run)
                 if i.get("class") == "subsumed_entries" and i.get("heading") == heading
                 and isinstance(i.get("project"), str) and i["project"] in projects]
@@ -2569,7 +2583,7 @@ def _memedit(run, args):
         why = unbound_insert(run, o, generated) or unbound_create(run, o)
         if why:
             raise Precond("refused: " + why)
-        files.setdefault(ds.nk(nat), []).append(o)
+        files.setdefault(fkey(nat), []).append(o)
     applied = load_rec(run, APPLIED, {"version": 1, "ops": {}})
     if not isinstance(applied.get("ops"), dict):
         raise Precond("%s has no ops object" % APPLIED)
@@ -2644,7 +2658,7 @@ def bound_file(run, path):
     p = Path(path)
     if p.name.lower() == "memory.md":
         return True
-    return (ds.nk(p.parent) == ds.nk(run.repo / "memory" / "topics")
+    return (fkey(p.parent) == fkey(run.repo / "memory" / "topics")
             and p.name.lower() != "improvement-signals.md")
 
 
@@ -2691,7 +2705,7 @@ def unbound_create(run, o):
     p = Path(o["file"])
     mem = p.name.lower() == "memory.md"
     if o["op"] != "create" or o.get("decision_id") is not None or not (
-            mem or ds.nk(p.parent) == ds.nk(run.repo / "memory" / "topics")):
+            mem or fkey(p.parent) == fkey(run.repo / "memory" / "topics")):
         return None
     seen = []
     for line in EOL_RE.split(o["text"]):
@@ -2783,7 +2797,8 @@ def plan_file(run, fops, applied, dec, dsha, over):
     else:
         exists = os.path.isfile(path)
         data = open(path, "rb").read() if exists else None
-    prior = [r for r in applied["ops"].values() if ds.nk(r.get("file", "")) == ds.nk(path)]
+    pk = fkey(path)
+    prior = [r for r in applied["ops"].values() if fkey(r.get("file", "")) == pk]
     first_touch = not prior
     foreign = any(r.get("foreign") for r in prior)
     created = any(r.get("created") for r in prior)
@@ -4655,14 +4670,14 @@ def _generate_ops(args, ctx):
                 continue
             body = "\n".join(dict(dm.parse_entries(text)).get(head) or [])
         else:
-            if head in heads or (ds.nk(nat), head) in new_heads:
+            if head in heads or (fkey(nat), head) in new_heads:
                 probs.append("item %d: %r is already an entry of %s: a merge into it is an "
                              "agent-written replace op" % (n, ascii_safe(head, 60), nat))
                 continue
             if not re.search(r"(?m)^%s[ \t]*\r?$" % re.escape(o["section"]), text):
                 probs.append("item %d: %s has no %s section" % (n, nat, o["section"]))
                 continue
-            new_heads[(ds.nk(nat), head)] = n
+            new_heads[(fkey(nat), head)] = n
             body = None
         # D28: an op without decision_id is autonomous; it never needs one.
         if needs_decision(run, o, body) or (o["op"] == "insert" and human_lines(o["text"])):
@@ -4710,7 +4725,7 @@ def _generate_ops(args, ctx):
 # --------------------------------------------------------------------------
 
 def shadow_file(run, path):
-    return run.work / SHADOW_DIR / (hashlib.sha256(ds.nk(path).encode("utf-8")).hexdigest()[:32] + ".bin")
+    return run.work / SHADOW_DIR / (hashlib.sha256(fkey(path).encode("utf-8")).hexdigest()[:32] + ".bin")
 
 
 def read_planned(run, path):
@@ -4743,7 +4758,7 @@ def _plan_ops(run, given, dec, dsha):
         why = unbound_insert(run, o, generated) or unbound_create(run, o)
         if why:
             raise Precond("refused: " + why)
-        files.setdefault(ds.nk(nat), []).append(o)
+        files.setdefault(fkey(nat), []).append(o)
     digests = {o["id"]: op_digest(o) for o in ops}
     run.ops_label = ops_label(run, given)
     run.op_digests = digests
@@ -4847,10 +4862,10 @@ def queued_new_headings(run, q):
     for e in q["entries"]:
         for o in load_ops(run, e["ops"]):
             if o["op"] in ("insert", "replace"):
-                out.add((ds.nk(o["file"]), text_heading(o["text"])))
+                out.add((fkey(o["file"]), text_heading(o["text"])))
             elif o["op"] == "create":
                 for en in walk(Doc(o["text"].encode("utf-8")).contents())[0]:
-                    out.add((ds.nk(o["file"]), en["heading"]))
+                    out.add((fkey(o["file"]), en["heading"]))
     return out
 
 
@@ -4878,7 +4893,7 @@ def prune_candidates(run, path, cands, fresh):
         body = "\n".join(c[en["start"]:en["end"]])
         if en["heading"].startswith(SIGNAL_PREFIX) or HUMAN_RE.search(body) or NONTERMINAL_RE.search(body) \
                 or en["heading"] in cands or counts[en["heading"]] > 1 \
-                or (ds.nk(path), en["heading"]) in fresh:
+                or (fkey(path), en["heading"]) in fresh:
             continue
         out.append({"heading": en["heading"], "section": en.get("section"), "body": body})
     return out, len(entries)
@@ -6022,22 +6037,28 @@ def _unit_fq_target_link(root, home, ctx):
     the config repo's `memory` link into the store repo) gets the same
     working-map target as one named through the link. Nothing to check
     without symlink or junction support."""
-    real = Path(root) / "fq" / "store" / "user" / "memory"
+    real = Path(dm.resolver().user_memory_dir())
     (real / "topics").mkdir(parents=True, exist_ok=True)
     (real / "MEMORY.md").write_text("# m\n", encoding="utf-8")
     (real / "topics" / "a.md").write_text("# a\n", encoding="utf-8")
     repo = Path(root) / "fq" / "repo"
     repo.mkdir(parents=True, exist_ok=True)
+    (repo / "inventory.tsv").write_text("x\n", encoding="utf-8")
     try:
+        # memory_link honours only a symlink, never a junction.
         os.symlink(str(real), str(repo / "memory"), target_is_directory=True)
     except (OSError, NotImplementedError):
-        try:
-            import _winapi
-            _winapi.CreateJunction(str(real), str(repo / "memory"))
-        except (ImportError, OSError, AttributeError):
-            return []
+        return []
     run = type("R", (), {"repo": repo, "man": {"projects": {}}})()
     fails = []
+    if fkey(repo / "memory" / "topics" / "a.md") != fkey(real / "topics" / "a.md"):
+        fails.append("fkey gives the link and real spellings of one file different keys")
+    h = {"files": {str(repo / "memory" / "MEMORY.md"): {"sha256": "x"}}}
+    if find_hash(h, str(real / "MEMORY.md"))[1] is None:
+        fails.append("find_hash misses a record kept under the link spelling")
+    fresh = {(fkey(real / "MEMORY.md"), "h")}
+    if (fkey(repo / "memory" / "MEMORY.md"), "h") not in fresh:
+        fails.append("a heading queued under the real spelling is not fresh under the link")
     for p in (repo / "memory" / "MEMORY.md", repo / "memory" / "topics" / "a.md",
               real / "MEMORY.md", real / "topics" / "a.md"):
         got = fq_target(run, str(p), "h")
