@@ -224,6 +224,8 @@ For each category: (a) confirm it's resolved by the discussion or codebase analy
 
 This skill still writes no code (Process gate above): the offer ends exploration, and the implementation happens in the session's normal flow once the user answers. A security-relevant change still gets one `/qreview` per `shared/AGENTS.md § Workflow` (Plan-before-act gate). When the user chooses direct implementation, carry the un-vetoed assumptions into that work as in the ledger carry-over below.
 
+**Route recommendation at every convergence.** Whatever the tier, close the interview by recommending one route, implement directly or `/qplan` → `/qdev`, judged from four signals: how critical the repo is and whether it runs in production; the change's complexity and scope; its risk; and how reversible it is (migrations, data changes, external dependencies and manual rollout steps weigh toward `/qplan`). Name the signals that decided it in one line, then the alternative. Direct implementation still writes a short completion record to the project's archive (`/qclose` conventions).
+
 Skip Step 3 entirely. **Ledger carry-over**: if the active exploration depth left a non-empty Assumptions (unconfirmed) ledger (see `shared/skills/qexplore/shared.md § Exploration depth`), the assumptions checkpoint above already surfaced it for veto; carry the un-vetoed assumptions into the inline `/qplan` handoff — Trivial convergence skips Step 3, so the ledger has no project file to land in and must travel with the verbal handoff instead of being dropped.
 
 ### Step 3: Capture
