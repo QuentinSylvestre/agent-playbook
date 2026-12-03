@@ -40,17 +40,17 @@ No installed KAS bundle reads `forceAuth` (zero occurrences in `acp-server.js` f
 
 **Supersedes** the earlier diagnosis here of a "kiro-cli 2.23.x token exchange regression with no workaround" (2026-09-23). That record's evidence — tokens never appearing — matches this mechanism; the token exchange itself succeeds.
 
-### Atlassian MCP — working config (verified kiro-cli 2.22.x and 2.24.0)
+### Atlassian MCP — working config (verified kiro-cli 3.8.0, 2026-12-02)
 
 `mcp.json` (`~/.kiro/settings/mcp.json`):
 ```json
 "atlassian": {
-  "url": "https://mcp.atlassian.com/v1/mcp/authv2",
+  "url": "https://mcp.atlassian.com/v2/mcp",
   "disabled": false
 }
 ```
 
-The endpoint is `/v1/mcp/authv2` (not `/v1/sse` which is deprecated since June 2026). The Kiro IDE uses this same URL.
+The endpoint is `/v2/mcp`. Atlassian removes `/v1/mcp/authv2` on 2027-03-01, and `/v1/sse` is deprecated since June 2026. Changing the URL needs a new sign-in: the stored authorization belongs to the old endpoint. The Kiro IDE template (`providers/kiro/settings/ide-mcp.json`) names the same URL through `mcp-remote`; that path is not verified on `/v2/mcp`.
 
 ### Bedrock `TOOL_SCHEMA_INVALID` — one MCP tool lists a `required` entry twice (verified kiro-cli 2.27.1, 2026-10-05)
 
