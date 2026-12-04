@@ -36,7 +36,7 @@
    "stdout_contains": [
     "preflight return: ok -- a child's return reaches the collector (source say)",
     "preflight memory: ok -- a child reads user memory at ",
-    "preflight oversize: ok -- a return of 30632 chars arrives whole (source complete)",
+    "preflight oversize: ok -- a return of 31244 chars arrives whole (source complete)",
     "[launched 2026-10-12T12:05:01.000Z in sess_5e550000-0000-4000-8000-0000000000b1]",
     "preflight: pass"
    ]

@@ -4145,8 +4145,10 @@ PREFLIGHT_FILL = "sweep/preflight/fill.txt"
 # When --briefs last ran: only probes launched since then are checked, so a
 # sweep resumed in a new session cannot pass on the earlier session's probes.
 PREFLIGHT_ISSUED = "sweep/preflight/issued.json"
-# One line of 5,100 numbered words, 30,599 chars: over KIRO_TRUNC_LIMIT.
-PREFLIGHT_FILL_TEXT = " ".join("w%04d" % i for i in range(5100))
+# One line of 2,600 numbered words, 15,599 chars. kiro cuts a read_file
+# result at KIRO_TRUNC_LIMIT too (seen live on kiro-cli 3.8.2), so the file
+# stays under it and the child returns the line twice to exceed it.
+PREFLIGHT_FILL_TEXT = " ".join("w%04d" % i for i in range(2600))
 
 
 def preflight_rel(name):
@@ -4175,9 +4177,10 @@ def preflight_briefs(work, man):
             'text>"}` instead.\n')
     out["oversize"] = (
         head + "Call read_file once on `%s`. It is one line of %d characters: the words w0000 to "
-        "w5099, in order, one space between them.\n\n" % (
+        "w2599, in order, one space between them.\n\n" % (
             native(Path(work) / PREFLIGHT_FILL), len(PREFLIGHT_FILL_TEXT))
-        + one + '{"probe": "oversize", "fill": "<that whole line, every word, copied exactly>"}\n')
+        + one + '{"probe": "oversize", "fill": "<that whole line, every word, copied exactly>", '
+        '"again": "<the same whole line a second time>"}\n')
     return out
 
 
@@ -4245,8 +4248,8 @@ def preflight_check(name, sdir, cid, start, done, work, man):
     if len(text) <= KIRO_TRUNC_LIMIT:
         return "note", "not exercised: the child returned %d chars, under the %d-char limit" % (
             len(text), KIRO_TRUNC_LIMIT)
-    if obj.get("fill") != PREFLIGHT_FILL_TEXT:
-        return "note", "not proven: a return of %d chars arrived (source %s), but its fill is not " \
+    if obj.get("fill") != PREFLIGHT_FILL_TEXT or obj.get("again") != PREFLIGHT_FILL_TEXT:
+        return "note", "not proven: a return of %d chars arrived (source %s), but its two copies are not " \
             "the file's line, so the child's copy or the channel changed it" % (len(text), how)
     return "ok", "a return of %d chars arrives whole (source %s)" % (len(text), how)
 
