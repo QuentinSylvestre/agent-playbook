@@ -147,7 +147,8 @@ Subcommands:
       200 KB prints a warning line.
   count    same options as manifest; writes nothing and prints two lines:
            "sweep due: yes|no (N new sessions, K projects near deletion)" (N
-           leaves out history_only stubs and scratchpad pseudo-projects) and
+           leaves out history_only stubs and scratchpad and pytest-temp
+           pseudo-projects) and
            "memory budget: <words>/<pin>" (plus " OVER" when over): the words
            of <repo>/memory/MEMORY.md + HIGHER_ORDER.md, counted by
            qmemory-eval.py, against MEMORY_BUDGET_WORDS. Warn-only.
@@ -3489,12 +3490,25 @@ def in_claude_scratchpad(path):
     return False
 
 
+def in_run_folder(path):
+    """True for a pytest temporary directory (<temp>/pytest-of-<user>): a
+    test batch that drives an agent starts one session per test there, and
+    those are runs, not work."""
+    parts = [x.lower() for x in re.split(r"[\\/]+", str(path)) if x]
+    for i, x in enumerate(parts):
+        if x in ("temp", "tmp") and parts[i + 1:i + 2] and parts[i + 1].startswith("pytest-of-"):
+            return True
+    return False
+
+
 def due_session_count(projects):
     """Sessions the work-volume arm counts: every listed session except a
     history_only stub (a transcript-less one-line prompt, typically a bare
-    /resume) and any session of a scratchpad pseudo-project. The manifest
-    still lists them, and the sweep still reads them."""
-    return sum(1 for path, v in projects.items() if not in_claude_scratchpad(path)
+    /resume) and any session of a scratchpad pseudo-project or a pytest
+    temporary directory. The manifest still lists them, and the sweep still
+    reads them."""
+    return sum(1 for path, v in projects.items()
+               if not in_claude_scratchpad(path) and not in_run_folder(path)
                for s in v["sessions"] if s["kind"] != "history_only")
 
 
@@ -5602,9 +5616,12 @@ def _unit_due_count(root, home):
     projects = {
         "/p/a": {"sessions": [{"kind": "normal"}, {"kind": "deferred"}, {"kind": "history_only"}]},
         scratch: {"sessions": [{"kind": "normal"}]},
+        "C:\\Users\\u\\AppData\\Local\\Temp\\pytest-of-u\\pytest-12\\test_a0\\workspace": {"sessions": [{"kind": "normal"}]},
+        "/tmp/pytest-of-u/pytest-3/test_b0": {"sessions": [{"kind": "normal"}]},
+        "/home/u/src/pytest-of-u/tool": {"sessions": [{"kind": "normal"}]},
     }
-    if due_session_count(projects) != 2:
-        fails.append("due_session_count counted %d, expected 2" % due_session_count(projects))
+    if due_session_count(projects) != 3:
+        fails.append("due_session_count counted %d, expected 3" % due_session_count(projects))
     return fails
 
 
