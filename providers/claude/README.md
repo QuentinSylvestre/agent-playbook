@@ -174,7 +174,8 @@ rather than overwriting the `Notification` stanza.
         "hooks": [
           {
             "type": "command",
-            "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:/Users/<you>/.claude/notify-command.ps1\" -Event done"
+            "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:/Users/<you>/.claude/notify-command.ps1\" -Event done",
+            "timeout": 5
           }
         ]
       }
@@ -182,6 +183,16 @@ rather than overwriting the `Notification` stanza.
   }
 }
 ```
+
+Keep the `timeout`. Claude Code waits for every Stop hook before it finishes the
+turn, and `PlaySync()` sometimes blocks far longer than the sound lasts: one run
+on a Windows 11 laptop with a monitor's display audio took 104 s, while the next
+runs took under 0.1 s. Without a timeout, the turn waits for that whole time.
+
+To find out how often this happens, add `-TimingLog "<path>"` to the command.
+The script then appends a `start` line (with PowerShell start-up time) and an
+`end` line (with playback time) for each run. A `start` with no `end` for the
+same `pid` means the timeout killed the script during playback.
 
 Since `idle_prompt` also fires at the end of every turn (see the script header),
 this stacks a second sound (`chimes.wav` then `ding.wav`) on every response, not

@@ -38,8 +38,24 @@ param(
     # Which cue to play. Maps to a Notification matcher, not to a file name, so
     # the sound choice below can change without touching settings.json.
     [ValidateSet('permission', 'idle', 'done', 'test')]
-    [string]$Event = 'permission'
+    [string]$Event = 'permission',
+
+    # Optional diagnostic: append tab-separated lines to this file, a `start`
+    # line before the sound and an `end` line after it, with PowerShell
+    # start-up and playback times in milliseconds. A `start` with no `end` for
+    # the same run id means the hook's timeout killed the script mid-sound.
+    # Off when omitted. Use it to find out why a hook is slow.
+    [string]$TimingLog
 )
+
+$scriptStart = Get-Date
+if ($TimingLog) {
+    try {
+        $startupMs = [int]($scriptStart - (Get-Process -Id $PID).StartTime).TotalMilliseconds
+        $line = "{0:yyyy-MM-ddTHH:mm:ss.fff}`tpid={1}`t{2}`tstart`tstartup_ms={3}" -f $scriptStart, $PID, $Event, $startupMs
+        Add-Content -LiteralPath $TimingLog -Value $line
+    } catch { }
+}
 
 # --- Sound map -------------------------------------------------------------
 # Keep `idle` SHORT. idle_prompt fires at the end of every single turn, so a
@@ -93,6 +109,17 @@ try {
 catch {
     # Last resort: the console bell needs no assemblies and no audio device.
     try { [Console]::Out.Write("`a") } catch { }
+}
+
+if ($TimingLog) {
+    # The `end` line; play_ms is script start to now. Failures are swallowed
+    # like above.
+    try {
+        $end = Get-Date
+        $playMs = [int]($end - $scriptStart).TotalMilliseconds
+        $line = "{0:yyyy-MM-ddTHH:mm:ss.fff}`tpid={1}`t{2}`tend`tplay_ms={3}" -f $end, $PID, $Event, $playMs
+        Add-Content -LiteralPath $TimingLog -Value $line
+    } catch { }
 }
 
 exit 0
