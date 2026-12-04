@@ -441,6 +441,20 @@ def _run_selftest() -> int:
         chk("no-create:claude-worktreesX-creates", made(find_or_create(wt_repo / ".claude/worktreesX/y"), w))
         chk("no-create:claude-other-creates", made(find_or_create(wt_repo / ".claude/other"), w))
 
+        # an agent tool's config folder under home (~/.kiro/crew/workspace) gets no store;
+        # a same-named folder elsewhere, or a look-alike name, still does
+        for name in (".kiro", ".claude", ".codex", ".gemini"):
+            (w.home / name / "crew/workspace").mkdir(parents=True, exist_ok=True)
+        (w.home / ".kirox/a").mkdir(parents=True)
+        elsewhere = w.area("agentcfg")
+        (elsewhere / ".kiro/a").mkdir(parents=True)
+        w.new_stores()
+        chk("no-create:home-kiro-under", find_or_create(w.home / ".kiro/crew/workspace").status == "none" and not w.dirs())
+        chk("no-create:home-agent-dirs-exact", all(find_or_create(w.home / n).status == "none" for n in (".kiro", ".claude", ".codex", ".gemini")) and not w.dirs())
+        chk("no-create:home-agent-dirs-under", all(find_or_create(w.home / n / "crew/workspace").status == "none" for n in (".claude", ".codex", ".gemini")) and not w.dirs())
+        chk("no-create:home-kirox-creates", made(find_or_create(w.home / ".kirox/a"), w))
+        chk("no-create:kiro-outside-home-creates", made(find_or_create(elsewhere / ".kiro/a"), w))
+
         # the real system temp directory and its 8.3 form, without the override
         _TEST.pop("temp", None)
         real_tmp = Path(tempfile.gettempdir())

@@ -578,12 +578,20 @@ def _exact_stop_set() -> set:
     return s
 
 
+AGENT_CONFIG_DIRS = (".kiro", ".claude", ".codex", ".gemini")
+
+
 def _no_create_reason(c: str) -> str:
     """Label of the no-create root the normalized path `c` is at or under, else ''."""
     if _is_drive_root(c):
         return "a drive root"
     if c == _home_cmp():
         return "the home folder"
+    # An agent tool's own config folder (KiroCrew keeps its workspace under ~/.kiro/crew): its files
+    # belong to that tool, so a session there is never a workspace with a store.
+    for name in AGENT_CONFIG_DIRS:
+        if _under(c, _home_cmp() + "/" + name):
+            return "~/" + name
     for t in _temp_dirs():
         if _under(c, t):
             return "the system temp directory"
@@ -1732,7 +1740,8 @@ def folder_fallback(folder, kind="memory"):
     A Path is returned only when ALL hold: the store repo scanned ok (a missing or unreadable store
     repo gives None); no store-repo store exists at any level of the folder's walk, not even one that
     holds no content; `folder` is a no-create folder (would_create_path(folder) is none: the system temp
-    directory, ~/.agent-playbook, the home folder itself, a drive root, a Downloads folder,
+    directory, ~/.agent-playbook, the home folder itself, ~/.kiro, ~/.claude, ~/.codex, ~/.gemini, a
+    drive root, a Downloads folder,
     .claude/worktrees); for `memory`, the folder is not inside the config repo (its memory/ is the user
     tier); and a level from the folder up to its git toplevel (outside git: the folder itself only)
     holds content for the kind (populated()). The nearest such level wins. In any other folder an
