@@ -1,0 +1,54 @@
+{
+ "description": "preflight --kiro --briefs writes the three probe briefs and the fill file and prints one launch line per probe; a second run changes nothing. preflight --kiro then finds the orchestrator's own qdream_child launches in the session record and checks each with the collector's code: the return probe (a plain final message, kiro-cli 3.8.0 offers no subagent_response), the memory probe (the first line of the user-memory file) and the oversize probe (a return over 30,000 chars that reached the orchestrator as a preview and is read whole from the file kiro saved). An earlier failed launch of the return probe is superseded by the newer one.",
+ "now": "2026-10-12T12:00:00Z",
+ "steps": [
+  {
+   "argv": [
+    "preflight",
+    "--kiro",
+    "--briefs"
+   ],
+   "exit": 0,
+   "stdout_contains": [
+    "preflight: 3 probe brief(s)",
+    "Dream Preflight Probe return. Read and follow ",
+    "Dream Preflight Probe memory. Read and follow ",
+    "Dream Preflight Probe oversize. Read and follow "
+   ]
+  },
+  {
+   "argv": [
+    "preflight",
+    "--kiro",
+    "--briefs"
+   ],
+   "exit": 0,
+   "stdout_contains": [
+    "preflight: 3 probe brief(s)"
+   ]
+  },
+  {
+   "argv": [
+    "preflight",
+    "--kiro"
+   ],
+   "exit": 0,
+   "stdout_contains": [
+    "preflight return: ok -- a child's return reaches the collector (source say)",
+    "preflight memory: ok -- a child reads user memory at ",
+    "preflight oversize: ok -- a return of 30632 chars arrives whole (source complete)",
+    "[launched 2026-10-12T12:05:01.000Z in sess_5e550000-0000-4000-8000-0000000000b1]",
+    "preflight: pass"
+   ]
+  },
+  {
+   "argv": [
+    "preflight"
+   ],
+   "exit": 0,
+   "stdout_contains": [
+    "nothing to check on this harness"
+   ]
+  }
+ ]
+}

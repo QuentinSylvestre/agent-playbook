@@ -76,8 +76,8 @@ Message types:
 | `tool_result` | `.content`, `.success` | Tool outputs (verbose — skip for signal extraction) |
 | `turn_start` | `.executionId` | Turn delimiter |
 | `turn_end` | `.stopReason`, `.executionId` | Turn boundary |
-| `usage_summary` | `.elapsedTime`, `.status` | Performance data |
-| `session_metadata` | `.key`, `.value` | Runtime metadata (e.g. contextUsage) |
+| `usage_summary` | `.elapsedTime`, `.status`, `.promptTurnSummaries[].usage` | Performance data; credits per turn since 2026-11-30 (kiro-cli 3.8.0), never tokens |
+| `session_metadata` | `.key`, `.value` | Runtime metadata (e.g. contextUsage; creditSplit: the root session's cumulative credits `{main, delegated, auxiliary}`) |
 | `session_event` | `.category`, `.context` | Lifecycle events (session_pause) |
 | `session_start` | `.agentType`, `.content`, `.steeringDocuments[]` | Full agent init (system prompt + all loaded steering) |
 | `sub_agent_start` | `.subSessionId`, `.subAgentName`, `.prompt` | Subagent dispatch |

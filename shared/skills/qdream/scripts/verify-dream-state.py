@@ -154,6 +154,13 @@ TOKEN_ROLES = ["orchestrator", "task4", "verifier", "drafter", "other"]
 TOKEN_ROLES_LEGACY = ["orchestrator", "task4", "verifier", "other"]
 DROP_STAGES = ["already_known", "not_durable", "unsupported", "suppressed", "contradicts_governance"]
 COST_RECORDS_MAX = 20
+# A cost record's optional `credits` (kiro): the three totals of kiro's
+# creditSplit, delegated credits by phase and phase-agent launches per phase.
+# Each figure is rounded to 2 places, so by_phase may miss delegated by a
+# few hundredths.
+CREDIT_KEYS = ["main", "delegated", "auxiliary"]
+CREDIT_PHASES = ["gather", "synthesize", "apply", "other"]
+CREDIT_SUM_SLACK = 0.05
 LIVE_REL_PATH = "memory/.dream-state.json"
 # The same file as the store repo sees it: user memory lives in its reserved user/ directory, behind the
 # config repo's `memory` link (shared/AGENTS.md § Config Repo Locations).
@@ -188,6 +195,11 @@ def is_date(v):
 def nonneg_int(v):
     # Bounded at int64, the range the .ps1 twin accepted ([int]/[long]).
     return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= INT64_MAX
+
+
+def nonneg_number(v):
+    # A kiro credit figure: an integer or a finite decimal, never a bool.
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= INT64_MAX
 
 
 def is_count_map(v):
@@ -385,6 +397,28 @@ class _Checker(object):
             self.fail("%s[%d] -- phase_weighted_tokens must be a non-negative integer no larger "
                       "than weighted_tokens, which it requires" % (name, i))
             good = False
+        # credits: optional; what a kiro sweep spent, read from the kiro session
+        # record by dream-write.py `state apply` (dream-sweep.py kiro_credits).
+        if "credits" in el:
+            cr = el["credits"]
+            shape = (isinstance(cr, dict)
+                     and set(cr.keys()) == set(CREDIT_KEYS) | {"by_phase", "launches"}
+                     and all(nonneg_number(cr[k]) for k in CREDIT_KEYS)
+                     and isinstance(cr["by_phase"], dict)
+                     and set(cr["by_phase"].keys()) == set(CREDIT_PHASES)
+                     and all(nonneg_number(v) for v in cr["by_phase"].values())
+                     and isinstance(cr["launches"], dict)
+                     and set(cr["launches"].keys()) == set(CREDIT_PHASES[:-1])
+                     and all(nonneg_int(v) for v in cr["launches"].values()))
+            if not shape:
+                self.fail("%s[%d] -- credits must be {main, delegated, auxiliary, by_phase, launches} "
+                          "with non-negative numbers, by_phase over gather, synthesize, apply and "
+                          "other, and launches (non-negative integers) over gather, synthesize and "
+                          "apply" % (name, i))
+                good = False
+            elif abs(sum(cr["by_phase"].values()) - cr["delegated"]) > CREDIT_SUM_SLACK:
+                self.fail("%s[%d] -- credits.by_phase must sum to credits.delegated" % (name, i))
+                good = False
         # tokens_by_role (plan 261006 Phase 9): optional, accepted on any kind.
         # Its presence on a kind-sweep record also opts the record into the
         # findings invariants, so records written before the field existed stay
@@ -479,7 +513,7 @@ class _Checker(object):
                 section_ok = False
             allowed = {"date", "kind", "projects_analyzed", "sessions_read", "bytes_read",
                        "agents", "models", "findings", "proposals", "tokens", "tokens_by_role",
-                       "weighted_tokens", "phase_weighted_tokens"}
+                       "weighted_tokens", "phase_weighted_tokens", "credits"}
             if not self.check_elements("cost_records", cr, allowed, self.check_cost_record):
                 section_ok = False
             if section_ok:

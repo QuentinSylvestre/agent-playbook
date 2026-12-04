@@ -440,6 +440,35 @@ def _role_shares(rec: dict):
     return {r: round(100 * vals[r] / total, 1) for r in roles}
 
 
+CREDIT_KEYS = ("main", "delegated", "auxiliary")
+CREDIT_PHASES = ("gather", "synthesize", "apply")
+
+
+def _credits(rec: dict):
+    """A kind-sweep record's `credits` (a kiro sweep; memory-rules.md § State
+    File Format) with its date and each phase's credits per phase-agent
+    launch, or None when the record has no well-formed `credits`."""
+    def num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+    cr = rec.get("credits")
+    if not isinstance(cr, dict) or not all(num(cr.get(k)) for k in CREDIT_KEYS):
+        return None
+    by, launches = cr.get("by_phase"), cr.get("launches")
+    if not isinstance(by, dict) or not isinstance(launches, dict) \
+            or not all(num(by.get(k)) for k in CREDIT_PHASES + ("other",)) \
+            or any(_count(launches.get(k)) is None for k in CREDIT_PHASES):
+        return None
+    return {
+        "date": rec.get("date") if isinstance(rec.get("date"), str) else "?",
+        "total": round(sum(cr[k] for k in CREDIT_KEYS), 2),
+        **{k: cr[k] for k in CREDIT_KEYS},
+        "by_phase": {k: by[k] for k in CREDIT_PHASES + ("other",)},
+        "launches": {k: launches[k] for k in CREDIT_PHASES},
+        "per_launch": {k: round(by[k] / launches[k], 2) if launches[k] else None
+                       for k in CREDIT_PHASES},
+    }
+
+
 def _cost_ratios(rec: dict) -> dict:
     """Read-time ratios of one kind-sweep record (plan 261006 SC-11)."""
     tokens = _count(rec.get("tokens"))
@@ -484,6 +513,7 @@ def compute_cost(state: dict):
         "token_trend_mixed_paths": len(paths) > 1,
         "inconsistent_records": bad,
         "ratios": _cost_ratios(sweeps[-1]) if sweeps else None,
+        "credits": _credits(sweeps[-1]) if sweeps else None,
     }
 
 
@@ -554,6 +584,24 @@ def format_cost_ratios(cost: dict) -> str:
             f"{na(r['tokens_per_surfaced_finding'])}, tokens per applied proposal "
             f"{na(r['tokens_per_applied_proposal'])}; role shares {shares}"
             f"{' (inconsistent record)' if r['inconsistent'] else ''}")
+
+
+def format_cost_credits(cost: dict):
+    """The credits line under the ratio line, or None: what the last
+    kind-sweep record's kiro sweep spent, its delegated credits by phase,
+    and per phase the phase-agent launches and the credits per launch (a
+    phase relaunched often at a low figure per launch is one its budget
+    stop cuts short)."""
+    c = cost.get("credits")
+    if c is None:
+        return None
+
+    def phase(k):
+        per = "" if c["per_launch"][k] is None else f", {c['per_launch'][k]} per launch"
+        return f"{k} {c['by_phase'][k]} ({c['launches'][k]} launches{per})"
+    return (f"- Cost credits (kiro, last sweep {c['date']}): total {c['total']} (main {c['main']}, "
+            f"delegated {c['delegated']}, auxiliary {c['auxiliary']}); delegated by phase: "
+            + ", ".join(phase(k) for k in CREDIT_PHASES) + f", other {c['by_phase']['other']}")
 
 
 # --- Memory footprint (the session-start memory context budget) ---
@@ -1044,6 +1092,9 @@ def format_text(results: dict) -> str:
         lines.append(format_cost(cost))
         if cost["records"]:
             lines.append(format_cost_ratios(cost))
+            credits = format_cost_credits(cost)
+            if credits is not None:
+                lines.append(credits)
 
     # Memory footprint (the session-start memory context budget's word count)
     tax = results.get("memory_tax")
@@ -1903,6 +1954,38 @@ def run_fixture_cost_ratios(fixture_path, state_file, state, output, out_empty, 
         failures.append(f"FIXTURE cost ratios: a baseline-only state must print n/a\nGOT:\n{out_base}")
     if ratio_line(out_empty) is not None:
         failures.append(f"FIXTURE cost ratios: empty cost_records must print no ratio line\nGOT:\n{out_empty}")
+
+    # Credits line: only for a last sweep record with a well-formed credits.
+    def credit_line(text):
+        return next((l for l in text.split("\n") if l.startswith("- Cost credits")), None)
+    if credit_line(output) is not None:
+        failures.append(f"FIXTURE cost credits: a record without credits must print no line\nGOT:\n{credit_line(output)}")
+    good = {"main": 814.13, "delegated": 1755.84, "auxiliary": 73.07,
+            "by_phase": {"gather": 635.33, "synthesize": 892.92, "apply": 146.62, "other": 80.97},
+            "launches": {"gather": 7, "synthesize": 9, "apply": 0}}
+    cr = [dict(r) for r in state["cost_records"]]
+    cr[3] = dict(cr[3], tokens=None, credits=good)
+    res_cr = run_metrics(fixture_path, state_file, omit_support_set=True,
+                         _state_override=dict(state, cost_records=cr))
+    want_cr = ("- Cost credits (kiro, last sweep 2026-10-15): total 2643.04 (main 814.13, delegated "
+               "1755.84, auxiliary 73.07); delegated by phase: gather 635.33 (7 launches, 90.76 per "
+               "launch), synthesize 892.92 (9 launches, 99.21 per launch), apply 146.62 (0 launches), "
+               "other 80.97")
+    if credit_line(format_text(res_cr)) != want_cr:
+        failures.append(f"FIXTURE cost credits: line mismatch\nGOT:\n{credit_line(format_text(res_cr))}\nEXPECTED:\n{want_cr}")
+    got_cr = json.loads(format_json(res_cr)).get("cost", {}).get("credits") or {}
+    if got_cr.get("total") != 2643.04 or got_cr.get("per_launch") != {"gather": 90.76, "synthesize": 99.21, "apply": None}:
+        failures.append(f"FIXTURE cost credits: --json cost.credits mismatch\nGOT: {got_cr}")
+    for label, bad_cr in (("missing phase", dict(good, by_phase={"gather": 1, "synthesize": 2, "apply": 3})),
+                          ("bool total", dict(good, main=True)),
+                          ("decimal launches", dict(good, launches={"gather": 1.5, "synthesize": 9, "apply": 2})),
+                          ("not an object", "2643")):
+        bad = [dict(r) for r in state["cost_records"]]
+        bad[3] = dict(bad[3], credits=bad_cr)
+        line = credit_line(format_text(run_metrics(fixture_path, state_file, omit_support_set=True,
+                                                   _state_override=dict(state, cost_records=bad))))
+        if line is not None:
+            failures.append(f"FIXTURE cost credits: {label} must print no line\nGOT:\n{line}")
     return failures
 
 

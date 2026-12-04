@@ -1,0 +1,19 @@
+{
+ "description": "preflight --kiro: a probe that has not ended and a probe never launched each fail by name; a memory probe whose first line is not the file's fails.",
+ "now": "2026-10-12T12:00:00Z",
+ "steps": [
+  {
+   "argv": [
+    "preflight",
+    "--kiro"
+   ],
+   "exit": 1,
+   "stdout_contains": [
+    "preflight return: FAIL -- sub-execution c0000001-0000-4000-8000-000000000000 has not ended",
+    "preflight memory: FAIL -- the child's first line of ",
+    "preflight oversize: FAIL -- no qdream_child launch of this probe since ",
+    "preflight: FAIL (3 probe(s))"
+   ]
+  }
+ ]
+}

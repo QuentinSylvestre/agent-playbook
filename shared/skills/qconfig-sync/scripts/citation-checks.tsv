@@ -122,3 +122,4 @@ Failure gate	Failure gate	shared/skills/qdream/sweep-handoff.md	shared/skills/qd
 Orient order	Orient order	shared/skills/qdream/sweep-handoff.md	shared/skills/qdream/SKILL.md	shared/skills/qdream/sweep-orient.md	shared/skills/qdream/sweep-recovery.md
 Handoff files	Handoff files	shared/skills/qdream/sweep-handoff.md	shared/skills/qdream/sweep-gather.md	shared/skills/qdream/sweep-orient.md	shared/skills/qdream/sweep-decide-apply.md
 Store scratch folder	Store scratch folder	shared/skills/qdream/memory-rules.md	shared/AGENTS.md	shared/skills/qclose/SKILL.md	shared/skills/qconfig-sync/SKILL.md	shared/skills/qclaude-delegate/SKILL.md	shared/skills/qkiro-delegate/SKILL.md	providers/kiro/steering/kiro-guidelines.md
+ORI-PREFLIGHT	ORI-PREFLIGHT	shared/skills/qdream/sweep-orient.md	shared/skills/qdream/SKILL.md	shared/skills/qdream/sweep-handoff.md	providers/kiro/skills/qdream/sweep-orient.OVERLAY.md

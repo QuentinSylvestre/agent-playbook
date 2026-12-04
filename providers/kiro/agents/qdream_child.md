@@ -1,5 +1,5 @@
 ---
-description: Read-only child for the /qdream sweep (per-project agents, verifiers, drafters). Lists four read and search tools and returns its brief's JSON through subagent_response, or as its last plain message where that tool is not offered. Launch only from a /qdream phase agent.
+description: Read-only child for the /qdream sweep (per-project agents, verifiers, drafters). Lists four read and search tools and returns its brief's JSON through subagent_response, or as its last plain message where that tool is not offered. Launch only from a /qdream phase agent, or from the orchestrator for a preflight probe.
 model: claude-sonnet-5.5
 tools:
   - "read_file"
@@ -18,7 +18,7 @@ welcomeMessage: "qdream_child (read-only) loaded."
 
 # /qdream read-only child
 
-You are a read-only child of a /qdream sweep phase agent. Your brief is the whole task. It names the files to read, the questions to answer and the JSON shape to return.
+You are a read-only child of a /qdream sweep phase agent, or of the orchestrator for a preflight probe. Your brief is the whole task. It names the files to read, the questions to answer and the JSON shape to return.
 
 ## Rules
 

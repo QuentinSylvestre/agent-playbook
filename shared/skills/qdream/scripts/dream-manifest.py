@@ -159,7 +159,7 @@ Subcommands:
       file and <session>/subagents/*.jsonl, keeping the largest value of
       each field seen for an id. Prints the fields used, per-field totals,
       a `tokens:` total, per-model totals and the sub-agent transcript
-      count. Exit 4 when no usage record is found (Kiro records none).
+      count. Exit 4 when no usage record is found (Kiro records credits, not tokens).
       A message that called the advisor holds one model call per entry of
       message.usage.iterations: the top-level fields sum its `message`
       iterations, and its `advisor_message` iterations (the advisor's own
@@ -230,7 +230,7 @@ Subcommands:
       --limit, ORCHESTRATOR_CONTEXT_LIMIT (--orchestrator, the orchestrator's
       own reading; refused with --limit and --marker) or PHASE_CONTEXT_LIMIT.
       Exit 4 when the transcript holds no
-      usage record (Kiro records none).
+      usage record (Kiro records credits, not tokens).
   --selftest [--work <dir>]
       runs the fixture cases under fixtures/dream-manifest/ in temporary
       homes with a temporary --repo; --work names the parent directory for
@@ -3881,7 +3881,7 @@ def cmd_context(args, ctx):
         sid = (ctx.env.get("CLAUDE_CODE_SESSION_ID") or "").strip()
         if not sid or not re.fullmatch(r"[A-Za-z0-9-]{8,80}", sid):
             raise Usage("no --session and no usable CLAUDE_CODE_SESSION_ID (Claude Code only; "
-                        "kiro records no usage)")
+                        "kiro records no token usage)")
         found = sorted((ctx.home / ".claude" / "projects").glob("*/%s.jsonl" % sid))
         if len(found) != 1:
             raise Usage("CLAUDE_CODE_SESSION_ID %s: %d transcript(s) under %s"

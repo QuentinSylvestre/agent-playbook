@@ -407,6 +407,25 @@ Subcommands:
       transcript for a moment, and the caller decides (a label still missing
       after its own dispatch's completion notification is a failed child).
       Reads only. Exit 3 unless every label is final.
+  preflight --kiro [--briefs] [--kiro-sessions <dir>] [--session <sess_id>]
+      kiro-cli only, run by the orchestrator in Orient before `dispatch`.
+      --briefs writes three probe briefs to sweep/preflight/<name>.md (and
+      rewrites them on a re-run)
+      and prints one launch line each (`Dream Preflight Probe <name>. Read
+      and follow <brief>.`); the orchestrator launches each as a qdream_child
+      itself. Without --briefs it finds the newest launch of each probe since
+      manifest.json's snapshot_at in the session records and checks it with
+      the code `extract --kiro` checks a child with: `return` (the child's
+      JSON object reaches the collector), `memory` (the child read the first
+      user-memory file by the path a brief names; skipped when the manifest
+      lists none) and `oversize` (a return over 30,000 chars arrives whole;
+      `not exercised` or `not proven` when the child returned less or changed
+      the text, which is not a failure). Each line names the launch it
+      checked and its session; with KIRO_SESSION_ID set to a sess_<uuid>, or
+      --session, only that session's launches count, so a sweep resumed in a
+      new session needs new probes. Prints one line per probe, then `preflight: pass` (exit 0) or
+      `preflight: FAIL` (exit 1). No probe launched: exit 3. Without --kiro
+      it checks nothing (exit 0).
   gain --phase <name>
       Compares handoff/progress-<name>.json with the progress the newest
       phase-<name>-<n> brief started from (sweep/briefs/phase-<name>-<n>.
@@ -649,6 +668,7 @@ OUTPUT_CLASSES = {
     "rewritable": ("sweep/countverify.json", "sweep/coverage.json", "sweep/synth.json",
                    "sweep/synth.txt", "sweep/feeder.json", "sweep/blast/",
                    "sweep/hashes.json", "sweep/applied-ops.json", "sweep/working-map.json",
+                   "sweep/preflight/",
                    "sweep/drift-", "sweep/state-before.json", "sweep/state-pending.json",
                    "sweep/commits.json", "sweep/push-plan.json", "sweep/push-results.json",
                    "sweep/ops-generated.json", "sweep/orient-sha.json",
@@ -1982,6 +2002,119 @@ def kiro_return(path, cid, start, done):
                             "%r call: the child kept working after it, so that message is not "
                             "its return" % superseded)
     return None, None, why or preview_why
+
+
+# kiro-cli writes credits to the root session's messages.jsonl only (first
+# seen 2026-11-30, on kiro-cli 3.8.0): a session_metadata record with
+# key creditSplit holds {main, delegated, auxiliary}, cumulative for the
+# session. A sub-execution file holds no usage record, so what a phase agent
+# and its children spent is the growth of `delegated` between that agent's
+# sub_agent_start and sub_agent_complete (phase agents run one at a time).
+KIRO_CREDIT_KEYS = ("main", "delegated", "auxiliary")
+# A figure outside 0..KIRO_CREDIT_MAX is not a credit count (and would fail
+# verify-dream-state.py, whose bound is larger). KIRO_CREDIT_SLACK: how far
+# the rounded phase figures may exceed delegated; the validator allows 0.05.
+KIRO_CREDIT_MAX = 1e12
+KIRO_CREDIT_SLACK = 0.02
+
+
+def kiro_credits(base, work, snap):
+    """-> (credits, why). credits is the cost record's `credits` object for
+    this sweep on kiro: main, delegated and auxiliary since snap, delegated
+    credits by_phase (gather, synthesize, apply, and other for what no phase
+    agent's run spent) and the phase-agent launches per phase; or None with
+    why. Read from every session under base that launched, no earlier than
+    snap, a kiro_default phase agent with this work folder's Dream Phase
+    Agent Brief line. A lower bound: a session of the sweep that launched no
+    phase agent is not read. A session with no creditSplit record, or one
+    whose records do not have the expected shape (a creditSplit that is not
+    three numbers from 0 to KIRO_CREDIT_MAX, carries no time or decreases;
+    phase windows holding none of the delegated credits, or more than all of
+    them), gives None: the reader never guesses, and never returns an object
+    verify-dream-state.py would refuse."""
+    pmark = TEMPLATES["phase"][1]
+    total = dict.fromkeys(KIRO_CREDIT_KEYS, 0.0)
+    by_phase = dict.fromkeys(PHASES, 0.0)
+    launches = dict.fromkeys(PHASES, 0)
+    bound = 0
+    for _sid, sdir in kiro_session_dirs(base, None):
+        mfile = sdir / "messages.jsonl"
+        if mfile.is_symlink() or not mfile.is_file():
+            continue
+        if os.stat(str(mfile)).st_mtime < snap.timestamp() - KIRO_MTIME_SLACK:
+            continue
+        recs = kiro_records(mfile, strict=False)
+        phase_of = {}
+        for sid, (ts, st) in kiro_starts(recs).items():
+            if not kiro_after(ts, snap) or st.get("subAgentName") != KIRO_PHASE_AGENT:
+                continue
+            hit = [ph for ph in PHASES
+                   if prompt_text_matches(st.get("prompt"), (pmark,), ph, work, anywhere=True)]
+            if len(hit) == 1:
+                phase_of[sid] = hit[0]
+        if not phase_of:
+            continue
+        bound += 1
+        first = last = None      # the split before snap, and the newest one
+        opened = None            # the running phase agent: (id, phase, delegated at its start)
+        for ts, p in recs:
+            kind = p.get("type")
+            sid = p.get("subSessionId") if isinstance(p.get("subSessionId"), str) else None
+            cur = last["delegated"] if last else 0.0
+            if kind == "session_metadata" and p.get("key") == "creditSplit":
+                v = p.get("value")
+                # `not (0 <= x <= max)` is also true of NaN and of infinity.
+                if not isinstance(v, dict) or any(
+                        isinstance(v.get(k), bool) or not isinstance(v.get(k), (int, float))
+                        or not (0 <= v[k] <= KIRO_CREDIT_MAX) for k in KIRO_CREDIT_KEYS):
+                    return None, "a creditSplit record of an unknown shape in %s" % mfile
+                if not isinstance(ts, str) or dm.parse_time(ts) is None:
+                    return None, "a creditSplit record with no readable time in %s" % mfile
+                if last is not None and any(v[k] < last[k] - 1e-6 for k in KIRO_CREDIT_KEYS):
+                    return None, "creditSplit decreases, so it is not cumulative, in %s" % mfile
+                last = {k: float(v[k]) for k in KIRO_CREDIT_KEYS}
+                if not kiro_after(ts, snap):
+                    first = last
+            elif kind == "sub_agent_start":
+                # A session's sub-agents run one at a time, so any start ends
+                # the window of a phase agent that left no sub_agent_complete
+                # (kiro stopped mid-phase and the session went on).
+                if opened is not None:
+                    by_phase[opened[1]] += cur - opened[2]
+                    opened = None
+                if sid in phase_of:
+                    opened = (sid, phase_of[sid], cur)
+                    launches[phase_of[sid]] += 1
+            elif kind == "sub_agent_complete" and opened is not None and sid == opened[0]:
+                by_phase[opened[1]] += cur - opened[2]
+                opened = None
+        if last is None:
+            return None, "no creditSplit record (kiro-cli wrote none before 2026-11-30) " \
+                "in %s" % mfile
+        # A phase agent still running where the record ends.
+        if opened is not None:
+            by_phase[opened[1]] += last["delegated"] - opened[2]
+        for k in KIRO_CREDIT_KEYS:
+            total[k] += last[k] - (first[k] if first else 0.0)
+    if not bound:
+        return None, "no kiro session launched a phase agent of this work folder since %s " \
+            "(under %s)" % (dm.iso(snap), base)
+    out = {k: round(total[k], 2) for k in KIRO_CREDIT_KEYS}
+    named = {ph: round(by_phase[ph], 2) for ph in PHASES}
+    spent = sum(named.values())
+    # `other` is what is left, so by_phase sums to delegated within
+    # KIRO_CREDIT_SLACK, which is under the validator's own slack.
+    rest = round(out["delegated"] - spent, 2)
+    if rest < -KIRO_CREDIT_SLACK:
+        return None, "the phase agents' windows hold %s more delegated credits than the " \
+            "sweep spent" % -rest
+    if spent <= 0 and out["delegated"] > KIRO_CREDIT_SLACK:
+        return None, "the phase agents' windows hold none of the %s delegated credits " \
+            "(creditSplit written outside them?)" % out["delegated"]
+    named["other"] = max(0.0, rest)
+    out["by_phase"] = named
+    out["launches"] = launches
+    return out, None
 
 
 def first_user_text(path, limit=400):
@@ -3995,6 +4128,195 @@ def _show_value(v, full):
     if isinstance(v, dict) and not full:
         return {k: _show_value(x, full) for k, x in v.items()}
     return v
+
+
+# preflight --kiro: the three probes the orchestrator launches as qdream_child
+# before `dispatch`, each checked with the code `extract --kiro` checks a
+# child's return with. They answer the questions the 2026-12-01 kiro sweep
+# (kiro-cli 3.8.0) answered by failing mid-sweep: does a child's return reach
+# the collector, can a child read user memory by the path its brief names,
+# and does a return over kiro's 30,000-char limit arrive whole.
+PREFLIGHT_MARKER = "Dream Preflight Probe"
+PREFLIGHT_PROBES = ("return", "memory", "oversize")
+PREFLIGHT_FILL = "sweep/preflight/fill.txt"
+# One line of 5,100 numbered words, 30,599 chars: over KIRO_TRUNC_LIMIT.
+PREFLIGHT_FILL_TEXT = " ".join("w%04d" % i for i in range(5100))
+
+
+def preflight_rel(name):
+    return "sweep/preflight/%s.md" % name
+
+
+def preflight_memory_file(work, man):
+    """The first user-memory file of the manifest, as a child is told to
+    read it (child_read_path), or None when the manifest lists none."""
+    files = [f for f in user_memory_detail(work, man).get("files") or [] if _is_str(f)]
+    return child_read_path(files[0]) if files else None
+
+
+def preflight_briefs(work, man):
+    """-> {probe: brief text}; memory is absent when there is no user-memory
+    file to read."""
+    head = "> **%s**\n\nA probe, not a sweep task. Do only what this file says.\n\n" % PREFLIGHT_MARKER
+    one = "Reply with exactly one JSON object and nothing else, no code fence:\n\n"
+    out = {"return": head + one + '{"probe": "return", "ok": true}\n'}
+    mem = preflight_memory_file(work, man)
+    if mem is not None:
+        out["memory"] = (
+            head + "Call read_file once on `%s`. Try no other path.\n\n" % mem + one
+            + '{"probe": "memory", "first_line": "<the first line of that file, copied exactly>"}\n\n'
+            'If the read is refused or fails, reply with `{"probe": "memory", "error": "<the error '
+            'text>"}` instead.\n')
+    out["oversize"] = (
+        head + "Call read_file once on `%s`. It is one line of %d characters: the words w0000 to "
+        "w5099, in order, one space between them.\n\n" % (
+            native(Path(work) / PREFLIGHT_FILL), len(PREFLIGHT_FILL_TEXT))
+        + one + '{"probe": "oversize", "fill": "<that whole line, every word, copied exactly>"}\n')
+    return out
+
+
+def preflight_probe_of(prompt, work):
+    """The probe a sub_agent_start prompt launches for this work folder, else
+    None: one line `Dream Preflight Probe <name>. Read and follow <work>/
+    sweep/preflight/<name>.md.`."""
+    hits = set()
+    for ln in (prompt if isinstance(prompt, str) else "").splitlines():
+        ln = ln.strip()
+        for name in PREFLIGHT_PROBES:
+            prefix = "%s %s. Read and follow " % (PREFLIGHT_MARKER, name)
+            if ln.startswith(prefix) and ln.endswith(".") \
+                    and nk(Path(ln[len(prefix):-1])) == nk(Path(work) / preflight_rel(name)):
+                hits.add(name)
+    return hits.pop() if len(hits) == 1 else None
+
+
+def preflight_check(name, sdir, cid, start, done, work, man):
+    """-> (verdict, text) for one probe launch: verdict "ok", "note" (the
+    probe did not exercise what it is for) or "FAIL"."""
+    if done is None:
+        return "FAIL", "sub-execution %s has not ended: run preflight once every probe has returned" % cid
+    if done.get("status") != "success":
+        return "FAIL", "sub-execution %s ended with status %r" % (cid, done.get("status"))
+    subs = sdir / "sub-executions"
+    path = subs / ("%s.jsonl" % cid)
+    if not dm.is_inside(path, subs) or path.is_symlink() or not path.is_file():
+        return "FAIL", "no sub-execution file %s" % path
+    try:
+        tool = kiro_unsafe_tool(path)
+        if tool is not None:
+            return "FAIL", "the child called %r, a tool outside the read-only ones (%s): extract " \
+                "refuses every child that does" % (tool, ", ".join(KIRO_READONLY_TOOLS))
+        text, how, why = kiro_return(path, cid, start, done)
+    except Precond as e:
+        return "FAIL", str(e)
+    got = done.get("response")
+    size = len(got) if isinstance(got, str) else 0
+    # The memory probe trusts the first line the child reports, not the path
+    # of its read_file call: kiro's tool-call argument names differ by version.
+    if text is None:
+        # No "not exercised" here, however short the response: a preview
+        # kiro words differently is short too, and stands for a return over
+        # the limit that the collector could not read.
+        return "FAIL", "the collector reads no return from %s (%d chars received): %s" % (
+            cid, size, why or "its final message holds no JSON object")
+    obj = json_from_text(text)
+    if not isinstance(obj, dict) or obj.get("probe") != name:
+        return "FAIL", "the return of %s is not this probe's JSON object" % cid
+    if name == "return":
+        return "ok", "a child's return reaches the collector (source %s)" % how
+    if name == "memory":
+        mem = preflight_memory_file(work, man)
+        if _is_str(obj.get("error")):
+            return "FAIL", "a child cannot read %s: %s" % (mem, " ".join(obj["error"].split())[:300])
+        try:
+            with open(str(mem), "r", encoding="utf-8-sig") as fh:
+                first = fh.readline().strip()
+        except (OSError, UnicodeDecodeError, TypeError) as e:
+            return "FAIL", "%s cannot be read here to check the child's answer: %s" % (mem, e)
+        if not _is_str(obj.get("first_line")) or obj["first_line"].strip() != first:
+            return "FAIL", "the child's first line of %s is not the file's" % mem
+        return "ok", "a child reads user memory at %s" % mem
+    if len(text) <= KIRO_TRUNC_LIMIT:
+        return "note", "not exercised: the child returned %d chars, under the %d-char limit" % (
+            len(text), KIRO_TRUNC_LIMIT)
+    if obj.get("fill") != PREFLIGHT_FILL_TEXT:
+        return "note", "not proven: a return of %d chars arrived (source %s), but its fill is not " \
+            "the file's line, so the child's copy or the channel changed it" % (len(text), how)
+    return "ok", "a return of %d chars arrives whole (source %s)" % (len(text), how)
+
+
+def cmd_preflight(args, ctx):
+    """--briefs: write the probe briefs and print their launch lines. Else:
+    check the probes the orchestrator launched since manifest.json's
+    snapshot_at (the newest launch of each)."""
+    if not args.kiro:
+        print("preflight: nothing to check on this harness (the probes are kiro-cli's: pass --kiro)")
+        return EXIT_OK
+    work, man = open_work(ctx)
+    briefs = preflight_briefs(work, man)
+    s = Summary()
+    if args.briefs:
+        put(work, PREFLIGHT_FILL, PREFLIGHT_FILL_TEXT + "\n")
+        for name, text in briefs.items():
+            put(work, preflight_rel(name), text)
+        s.add("preflight: %d probe brief(s) in sweep/preflight/. Launch each line below yourself as one "
+              "%s sub-agent, the line as its whole prompt; then run `preflight --kiro`."
+              % (len(briefs), KIRO_CHILD_AGENT))
+        for name in briefs:
+            s.add("%s %s. Read and follow %s." % (PREFLIGHT_MARKER, name,
+                                                  native(Path(work) / preflight_rel(name))))
+        if "memory" not in briefs:
+            s.add("preflight memory: skipped (the manifest lists no user-memory file)")
+        s.emit()
+        return EXIT_OK
+    snap = dm.parse_time(man.get("snapshot_at")) if isinstance(man.get("snapshot_at"), str) else None
+    if snap is None:
+        raise Precond("manifest.json has no readable snapshot_at: the probes cannot be bound to "
+                      "this sweep")
+    base = kiro_sessions_root(ctx, args.kiro_sessions)
+    newest = {}
+    for _sid, sdir in kiro_session_dirs(base, kiro_hint(args)):
+        mfile = sdir / "messages.jsonl"
+        if mfile.is_symlink() or not mfile.is_file() \
+                or os.stat(str(mfile)).st_mtime < snap.timestamp() - KIRO_MTIME_SLACK:
+            continue
+        recs = kiro_records(mfile, strict=False)
+        for cid, (ts, st) in kiro_starts(recs).items():
+            name = preflight_probe_of(st.get("prompt"), work)
+            if name is None or not kiro_after(ts, snap) or not KIRO_SUBEXEC_RE.match(cid) \
+                    or st.get("subAgentName") != KIRO_CHILD_AGENT:
+                continue
+            when = dm.parse_time(ts)
+            if name not in newest or when > newest[name][0]:
+                done = [p for _t, p in recs if p.get("type") == "sub_agent_complete"
+                        and p.get("subSessionId") == cid]
+                newest[name] = (when, sdir, cid, st, done[-1] if done else None, _sid, ts)
+    if not newest:
+        raise Precond("no %s launch of a preflight probe of this work folder since %s under %s: "
+                      "run `preflight --kiro --briefs` and launch the lines it prints"
+                      % (KIRO_CHILD_AGENT, man.get("snapshot_at"), base))
+    failed = 0
+    for name in PREFLIGHT_PROBES:
+        if name not in briefs:
+            s.add("preflight %s: skipped (the manifest lists no user-memory file)" % name)
+            continue
+        if name not in newest:
+            verdict, text = "FAIL", "no %s launch of this probe since %s" % (
+                KIRO_CHILD_AGENT, man.get("snapshot_at"))
+        else:
+            _when, sdir, cid, st, done, sid, ts = newest[name]
+            try:
+                verdict, text = preflight_check(name, sdir, cid, st, done, work, man)
+            except Exception as e:  # a record of an unforeseen shape is a failed probe, said so
+                verdict, text = "FAIL", "the check could not read the probe's records (%s: %s)" % (
+                    type(e).__name__, " ".join(str(e).split())[:200])
+            text += " [launched %s in %s]" % (ts, sid)
+        failed += verdict == "FAIL"
+        s.add("preflight %s: %s%s" % (name, "" if verdict == "note" else verdict + " -- ", text))
+    s.add("preflight: %s" % ("FAIL (%d probe(s)): stop before `dispatch` and show the user the "
+                             "lines above" % failed if failed else "pass"))
+    s.emit()
+    return EXIT_FINDINGS if failed else EXIT_OK
 
 
 def cmd_show(args, ctx):
@@ -6631,6 +6953,11 @@ def parse_args(argv):
     p.add_argument("name")
     p = sp.add_parser("gain")
     p.add_argument("--phase", required=True)
+    p = sp.add_parser("preflight")
+    p.add_argument("--kiro", action="store_true")
+    p.add_argument("--briefs", action="store_true")
+    p.add_argument("--kiro-sessions")
+    p.add_argument("--session")
     p = sp.add_parser("standing")
     p.add_argument("--decision", required=True)
     p.add_argument("--decision-sha", required=True)
@@ -6670,7 +6997,7 @@ COMMANDS = {"singletons": cmd_singletons, "similar": cmd_similar, "dirty": cmd_d
             "aggregate": cmd_aggregate, "feeder": cmd_feeder, "blast": cmd_blast,
             "drift": cmd_drift, "guard": cmd_guard, "handoff": cmd_handoff, "wait": cmd_wait,
             "gate": cmd_gate, "orient": cmd_orient, "decisions": cmd_decisions,
-            "gather": cmd_gather, "gain": cmd_gain, "show": cmd_show,
+            "gather": cmd_gather, "gain": cmd_gain, "preflight": cmd_preflight, "show": cmd_show,
             "standing": cmd_standing}
 
 
@@ -6713,6 +7040,9 @@ REQUIRED_CASES = [
     # brief
     "brief-unfilled-token", "brief-render", "brief-no-content-inlined", "brief-render-live",
     # extract
+    "preflight-kiro-pass", "preflight-kiro-failures", "preflight-kiro-guards",
+    "preflight-kiro-no-launch", "preflight-kiro-partial", "preflight-kiro-binding",
+    "preflight-kiro-verdicts", "kiro-credits-unit",
     "extract-claude-transcript", "extract-inbox", "extract-no-json", "extract-error-vs-notes",
     "extract-verifier-kind", "extract-drafter-kind", "extract-legacy-return-no-notes",
     "gate-render-replay-budget",
@@ -8519,7 +8849,97 @@ def _unit_gov_tools_grant(root, home, ctx):
     return fails
 
 
+def _unit_kiro_credits(root, home, ctx):
+    """kiro_credits on generated session records: each refusal by its reason,
+    and the figures of the shapes it accepts."""
+    fails = []
+    work = root / "kc-work"
+    snap = dm.parse_time("2026-10-12T11:00:00Z")
+    uid = "00000000-0000-4000-8000-0000000000%02d"
+
+    def rec(hm, **payload):
+        return {"id": "r", "timestamp": "2026-10-12T%s:00Z" % hm, "payload": payload}
+
+    def split(hm, main, delegated, aux):
+        return rec(hm, type="session_metadata", key="creditSplit",
+                   value={"main": main, "delegated": delegated, "auxiliary": aux})
+
+    def start(hm, n, phase=None, agent=KIRO_PHASE_AGENT):
+        prompt = "do something" if phase is None else "%s %s. Read and follow %s." % (
+            TEMPLATES["phase"][1], phase.split("-")[0],
+            native(Path(work) / "sweep" / "briefs" / ("phase-%s.md" % phase)))
+        return rec(hm, type="sub_agent_start", subSessionId=uid % n, subAgentName=agent, prompt=prompt)
+
+    def done(hm, n):
+        return rec(hm, type="sub_agent_complete", subSessionId=uid % n, status="success")
+
+    notime = split("11:06", 1, 4, 0)
+    del notime["timestamp"]
+    odd = start("11:07", 12, "gather-2")
+    odd["payload"]["subSessionId"] = ["not", "a", "string"]
+    cases = [
+        ("baseline subtracted, other is the rest",
+         [split("10:00", 5, 10, 1), start("11:05", 11, "gather-1"), split("11:06", 6, 14, 1),
+          done("11:07", 11), start("11:08", 12, None, KIRO_CHILD_AGENT), split("11:09", 7, 15.5, 1.25),
+          done("11:10", 12)],
+         {"main": 2.0, "delegated": 5.5, "auxiliary": 0.25,
+          "by_phase": {"gather": 4.0, "synthesize": 0.0, "apply": 0.0, "other": 1.5},
+          "launches": {"gather": 1, "synthesize": 0, "apply": 0}}),
+        ("a phase agent with no completion ends at the next launch",
+         [start("11:05", 11, "gather-1"), split("11:06", 0, 5, 0), start("11:07", 12, "gather-2"),
+          split("11:08", 0, 9, 0), done("11:09", 12), start("11:10", 13, "synthesize-1"),
+          split("11:11", 0, 10, 0), done("11:12", 13)],
+         {"by_phase": {"gather": 9.0, "synthesize": 1.0, "apply": 0.0, "other": 0.0},
+          "launches": {"gather": 2, "synthesize": 1, "apply": 0}}),
+        ("only kiro_default with the phase line is a phase agent",
+         [start("11:05", 11, "gather-1"), split("11:06", 0, 4, 0), done("11:07", 11),
+          start("11:08", 12, None), split("11:09", 0, 7, 0), done("11:10", 12),
+          start("11:11", 13, "gather-2", KIRO_CHILD_AGENT), split("11:12", 0, 9, 0), done("11:13", 13)],
+         {"by_phase": {"gather": 4.0, "synthesize": 0.0, "apply": 0.0, "other": 5.0},
+          "launches": {"gather": 1, "synthesize": 0, "apply": 0}}),
+        ("a record with a subSessionId that is no string is passed over",
+         [start("11:05", 11, "gather-1"), split("11:06", 0, 4, 0), odd, done("11:08", 11)],
+         {"by_phase": {"gather": 4.0, "synthesize": 0.0, "apply": 0.0, "other": 0.0}}),
+        ("decreasing", [start("11:05", 11, "gather-1"), split("11:06", 2, 4, 0), split("11:07", 2, 3, 0)],
+         "creditSplit decreases"),
+        ("negative", [start("11:05", 11, "gather-1"), split("11:06", 2, -4, 0)], "unknown shape"),
+        ("bool", [start("11:05", 11, "gather-1"), split("11:06", 2, 4, True)], "unknown shape"),
+        ("nan", [start("11:05", 11, "gather-1"), split("11:06", float("nan"), 4, 0)], "unknown shape"),
+        ("huge", [start("11:05", 11, "gather-1"), split("11:06", 2, 1e19, 0)], "unknown shape"),
+        ("no time", [start("11:05", 11, "gather-1"), notime], "no readable time"),
+        ("no record", [start("11:05", 11, "gather-1"), done("11:07", 11)], "no creditSplit record"),
+        ("split written after the window",
+         [start("11:05", 11, "gather-1"), done("11:07", 11), split("11:08", 1, 5, 0)],
+         "hold none of the 5.0 delegated credits"),
+        ("a phase launch before the snapshot binds nothing",
+         [start("10:05", 11, "gather-1"), split("11:06", 1, 5, 0), done("11:07", 11)],
+         "no kiro session launched a phase agent"),
+        ("another work folder's phase line binds nothing",
+         [dict(start("11:05", 11, "gather-1"), payload=dict(
+             start("11:05", 11, "gather-1")["payload"],
+             prompt="%s gather. Read and follow %s." % (TEMPLATES["phase"][1], native(
+                 root / "elsewhere" / "sweep" / "briefs" / "phase-gather-1.md")))),
+          split("11:06", 1, 5, 0)],
+         "no kiro session launched a phase agent"),
+    ]
+    for n, (label, lines, want) in enumerate(cases):
+        base = root / ("kc-%02d" % n)
+        sid = "sess_" + uid % n
+        d = base / "0123456789abcdef" / sid
+        d.mkdir(parents=True)
+        (d / "session.json").write_text(json.dumps({"id": sid}), encoding="utf-8")
+        (d / "messages.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+        got, why = kiro_credits(base, str(work), snap)
+        if isinstance(want, str):
+            if got is not None or want not in (why or ""):
+                fails.append("kiro_credits %s: expected a refusal naming %r, got %r / %r" % (label, want, got, why))
+        elif got is None or any(got.get(k) != v for k, v in want.items()):
+            fails.append("kiro_credits %s: expected %r, got %r / %r" % (label, want, got, why))
+    return fails
+
+
 UNITS = {
+    "kiro-credits": _unit_kiro_credits,
     "applied-shown": _unit_applied_shown,
     "drift-git-refusal-clears": _unit_drift_git_refusal_clears,
     "child-write-tools": _unit_child_write_tools,

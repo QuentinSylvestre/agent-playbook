@@ -17,6 +17,11 @@ All notable changes to this project are recorded here. The format follows
   uninstall removes them. `/qconfig-sync` reports their state and warns when the memory hook is
   missing.
 - `/qconfig-sync` and CI now run the `render.py` selftest, which the runner had left out.
+- `/qdream` on kiro-cli runs a preflight before it dispatches: three read-only probes, checked by
+  `dream-sweep.py preflight --kiro` with the code that later collects every child's return.
+- A kiro sweep's cost record holds `credits` (main, delegated, auxiliary, delegated credits and
+  phase-agent launches per phase), read from the Kiro session records. The sweep Report and
+  `/qmemory-eval` print them.
 
 ### Changed
 

@@ -1,0 +1,16 @@
+{
+ "description": "preflight --kiro with no probe launched since snapshot_at is exit 3 and says to run --briefs.",
+ "now": "2026-10-12T12:00:00Z",
+ "steps": [
+  {
+   "argv": [
+    "preflight",
+    "--kiro"
+   ],
+   "exit": 3,
+   "stdout_contains": [
+    "run `preflight --kiro --briefs`"
+   ]
+  }
+ ]
+}

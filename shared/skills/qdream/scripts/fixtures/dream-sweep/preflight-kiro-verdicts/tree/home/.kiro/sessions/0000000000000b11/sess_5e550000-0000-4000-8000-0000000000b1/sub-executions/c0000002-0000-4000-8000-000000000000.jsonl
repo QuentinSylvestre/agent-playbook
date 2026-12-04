@@ -1,0 +1,2 @@
+{"id": "s-0", "timestamp": "2026-10-12T12:06:10.000Z", "payload": {"type": "tool_call", "toolName": "read_file", "args": {}, "subExecutionId": "c0000002-0000-4000-8000-000000000000", "executionId": "e0000000-0000-4000-8000-000000000001"}}
+{"id": "s-say", "timestamp": "2026-10-12T12:06:30.000Z", "payload": {"type": "assistant", "operationType": "Say", "content": "{\"probe\": \"return\", \"ok\": true}", "subExecutionId": "c0000002-0000-4000-8000-000000000000", "executionId": "e0000000-0000-4000-8000-000000000001"}}

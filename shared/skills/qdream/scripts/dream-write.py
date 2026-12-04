@@ -3586,6 +3586,37 @@ def lesson_record(r):
     return {k: v for k, v in r.items() if k != "item"} if isinstance(r, dict) else r
 
 
+def fill_credits(run, cost, orient):
+    """Fill the cost record's `credits` on kiro, where no transcript counts
+    tokens: what the sweep spent since the Orient snapshot, read from the
+    kiro session records that launched this work folder's phase agents
+    (dream-sweep.py kiro_credits). No kiro session store, no such session, or
+    records of another shape: no `credits` key and a line saying why. Never
+    a failure: the cost record is written either way."""
+    base = Path(run.ctx.home) / ".kiro" / "sessions"
+    snap = orient.get("snapshot_at")
+    snap = dm.parse_time(snap) if isinstance(snap, str) else None
+    if os.path.islink(str(base)) or not base.is_dir():
+        return      # no kiro session store on this machine: nothing to read, nothing to say
+    if snap is None:
+        run.notes.append("credits: not recorded -- orient.json has no readable snapshot_at")
+        return
+    try:
+        got, why = ds.kiro_credits(base, run.work, snap)
+    except Exception as e:  # a record of any unforeseen shape: no credits, never a failed apply
+        got, why = None, "%s: %s" % (type(e).__name__, e)
+    if got is None:
+        run.notes.append("credits: not recorded -- %s" % ascii_safe(why, 200))
+        return
+    cost["credits"] = got
+    run.notes.append("credits (kiro): main %s, delegated %s (%s), auxiliary %s; phase-agent "
+                     "launches %s" % (
+                         got["main"], got["delegated"],
+                         ", ".join("%s %s" % kv for kv in got["by_phase"].items()),
+                         got["auxiliary"],
+                         ", ".join("%s %d" % kv for kv in got["launches"].items())))
+
+
 def fill_tokens(run, cost, orient):
     """Fill the cost record's tokens and tokens_by_role from the transcripts
     orient.json's orchestrator_sessions name (each a transcript path; the
@@ -3594,15 +3625,19 @@ def fill_tokens(run, cost, orient):
     file holds. An entry that is not a readable transcript: tokens null.
     No transcript path at all (an empty list, or session ids only): the
     inputs file's values stay. weighted_tokens and phase_weighted_tokens come
-    from the transcripts only, never from the inputs file. Each outcome adds a
-    line to the summary."""
+    from the transcripts only, never from the inputs file. With no transcript
+    path (kiro), `credits` is filled from the kiro session record
+    (fill_credits); it too never comes from the inputs file. Each outcome
+    adds a line to the summary."""
     cost.pop("weighted_tokens", None)
     cost.pop("phase_weighted_tokens", None)
+    cost.pop("credits", None)
     sess = orient.get("orchestrator_sessions") or []
     paths = [s for s in sess if isinstance(s, str) and s.lower().endswith(".jsonl")]
     if not paths:
         run.notes.append("tokens: orient.json names no transcript path; the cost record keeps "
                          "the tokens of state-inputs.json (%s)" % cost.get("tokens"))
+        fill_credits(run, cost, orient)
         return
     total, roles, why = 0, dict.fromkeys(dm.BASELINE_ROLES, 0), None
     if len(paths) != len(sess):
@@ -5318,6 +5353,9 @@ REQUIRED_CASES = [
     # plan 261027 SC-5: the ops generator
     "ops-generate", "ops-generated-file-bound", "ops-tier-and-refusals",
     "ops-proposal-problem-unit",
+    # kiro credits in the cost record
+    "state-apply-credits-from-kiro-sessions", "state-apply-credits-unknown-shape-no-key",
+    "state-apply-credits-no-record-no-key", "fill-credits-unit",
 ]
 
 FIXTURE_DATE = "2026-10-01T00:00:00Z"
@@ -6931,7 +6969,54 @@ def _unit_lock_reclaim(root, home, ctx):
     return fails
 
 
+def _unit_fill_credits(root, home, ctx):
+    """fill_credits never fails the apply: an exception in the reader, a
+    refusal, or an unreadable snapshot_at each leave no `credits` key and one
+    note; a credits object the inputs gave is not kept by fill_tokens."""
+    fails = []
+    khome = root / "fc-home"
+    (khome / ".kiro" / "sessions").mkdir(parents=True)
+    saved = ds.kiro_credits
+
+    def run_with(reader, snapshot="2026-10-12T11:00:00Z"):
+        run = types.SimpleNamespace(ctx=types.SimpleNamespace(home=khome), work=str(root / "fc-work"),
+                                    notes=[])
+        cost = {"tokens": None, "credits": {"main": 987654}}
+        ds.kiro_credits = reader
+        try:
+            fill_tokens(run, cost, {"orchestrator_sessions": [], "snapshot_at": snapshot})
+        finally:
+            ds.kiro_credits = saved
+        return cost, run.notes
+
+    def boom(base, work, snap):
+        raise TypeError("unhashable type: 'list'")
+
+    good = {"main": 1.0, "delegated": 2.0, "auxiliary": 0.0,
+            "by_phase": {"gather": 2.0, "synthesize": 0.0, "apply": 0.0, "other": 0.0},
+            "launches": {"gather": 1, "synthesize": 0, "apply": 0}}
+    for label, reader, snapshot, want_key, note in (
+            ("reader raises", boom, "2026-10-12T11:00:00Z", False, "credits: not recorded -- TypeError"),
+            ("reader refuses", lambda b, w, s: (None, "no creditSplit record"), "2026-10-12T11:00:00Z",
+             False, "credits: not recorded -- no creditSplit record"),
+            ("unreadable snapshot", lambda b, w, s: (good, None), "yesterday", False,
+             "credits: not recorded -- orient.json has no readable snapshot_at"),
+            ("reader answers", lambda b, w, s: (good, None), "2026-10-12T11:00:00Z", True,
+             "credits (kiro): main 1.0, delegated 2.0")):
+        try:
+            cost, notes = run_with(reader, snapshot)
+        except Exception as e:
+            fails.append("fill_credits %s: raised %s: %s" % (label, type(e).__name__, e))
+            continue
+        if ("credits" in cost) != want_key or (want_key and cost["credits"] != good):
+            fails.append("fill_credits %s: credits key %r" % (label, cost.get("credits")))
+        if not any(note in n for n in notes):
+            fails.append("fill_credits %s: no note %r in %r" % (label, note, notes))
+    return fails
+
+
 UNITS = {
+    "fill-credits": _unit_fill_credits,
     "lock-reclaim": _unit_lock_reclaim,
     "pid-alive": _unit_pid_alive,
     "node-file": _unit_node_file,

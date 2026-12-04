@@ -1,0 +1,22 @@
+{
+ "description": "preflight --kiro: a probe whose sub-agent ended with another status than success fails, whatever it returned; a probe that returned another probe's JSON object fails; an oversize return that arrived whole but whose fill is not the file's line is `not proven`, never ok.",
+ "now": "2026-10-12T12:00:00Z",
+ "steps": [
+  {
+   "argv": [
+    "preflight",
+    "--kiro"
+   ],
+   "exit": 1,
+   "stdout_contains": [
+    "preflight return: FAIL -- sub-execution c0000001-0000-4000-8000-000000000000 ended with status 'error'",
+    "preflight memory: FAIL -- the return of c0000002-0000-4000-8000-000000000000 is not this probe's JSON object",
+    "preflight oversize: not proven: a return of ",
+    "preflight: FAIL (2 probe(s))"
+   ],
+   "stdout_not_contains": [
+    "preflight oversize: ok"
+   ]
+  }
+ ]
+}

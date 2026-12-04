@@ -1,0 +1,8 @@
+{
+ "description": "fill_credits never fails the apply: a reader that raises, a reader that refuses and an unreadable snapshot_at each leave no credits key and one note; a credits object given in the inputs is never kept.",
+ "now": "2026-10-12T12:00:00Z",
+ "units": [
+  "fill-credits"
+ ],
+ "steps": []
+}

@@ -114,7 +114,7 @@ A full sweep loads each sweep file (beside this SKILL.md) when its phase starts,
 |---|---|---|
 | `sweep-handoff.md` | — | First: at Orient, and in every phase agent |
 | `sweep-recovery.md` | ORI-RECOVER | Full sweep, only when `memory/.dream-journal.jsonl` is non-empty and no paused sweep is resumed; it runs at step 3 of `sweep-handoff.md § Orient order` |
-| `sweep-orient.md` | ORI-STATE, ORI-DISCOVER, ORI-ROUTE, ORI-READMEM, ORI-DISPATCH | Phase 1 — Orient |
+| `sweep-orient.md` | ORI-STATE, ORI-DISCOVER, ORI-ROUTE, ORI-READMEM, ORI-PREFLIGHT, ORI-DISPATCH | Phase 1 — Orient |
 | `sweep-gather.md` | GAT-SESSIONS, GAT-ARCHETYPES, GAT-PLANS, GAT-CLASSIFY, GAT-DRIFT, GAT-SIGNALS, GAT-NATIVE | Phase 2 — Gather |
 | `sweep-synthesize.md` | SYN-GATE, SYN-OUTCOME, SYN-WRITE, SYN-STALE, SYN-RECONCILE, SYN-PATTERN, SYN-ARCHPROMO, SYN-PROMOTE, SYN-REPEATS, SYN-SKILLS, SYN-INSIGHTS, SYN-HIGHERORDER | Phase 3 — Synthesize |
 | `sweep-decide-apply.md` | DEC-PROPOSALS, DEC-RETIRE, DEC-GATE, APP-ADJUDICATE, APP-STATE, APP-COMMIT, APP-CLEAN, APP-METRICS | Synthesize (DEC-PROPOSALS, DEC-RETIRE); the orchestrator (Phase 4a, the gate, the Report); Apply (Phase 5) |

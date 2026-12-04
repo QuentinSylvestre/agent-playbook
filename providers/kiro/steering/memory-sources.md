@@ -61,8 +61,8 @@ Not every `payload.type == "user"` record was typed by the user. kiro-cli writes
 
 **Skip** (verbose, low signal):
 - `payload.type == "tool_result"` — tool output bloat
-- `payload.type == "usage_summary"` — performance stats only; it carries **no token counts** (`promptTurnSummaries` empty in all 1,220 records, same scan), so a Kiro sweep records `tokens: null`
-- `payload.type == "session_metadata"` — runtime internals
+- `payload.type == "usage_summary"` — performance stats; it carries **no token counts**, so a Kiro sweep records `tokens: null`. Since 2026-11-30 (kiro-cli 3.8.0) its `promptTurnSummaries[].usage` holds the credits of each turn
+- `payload.type == "session_metadata"` — runtime internals. Key `creditSplit` (root session only, since 2026-11-30) is the session's cumulative credits `{main, delegated, auxiliary}`; `dream-write.py state apply` reads it for the cost record's `credits` (`shared/skills/qdream/memory-rules.md § State File Format`)
 - `payload.type == "steering_inclusion"` (in sub-execution files) — loaded governance text
 
 ### Workspace hash resolution

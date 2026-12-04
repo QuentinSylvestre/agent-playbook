@@ -1,0 +1,16 @@
+{
+ "description": "preflight --kiro counts only a qdream_child launch of this work folder's probe line made since snapshot_at: a launch before the snapshot (an earlier sweep's line is the same text), a kiro_default launch and another work folder's line are each passed over, so nothing is left and the command is exit 3.",
+ "now": "2026-10-12T12:00:00Z",
+ "steps": [
+  {
+   "argv": [
+    "preflight",
+    "--kiro"
+   ],
+   "exit": 3,
+   "stdout_contains": [
+    "run `preflight --kiro --briefs`"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "description": "preflight --kiro fails, exit 1, and names what broke: a return probe whose final message holds no JSON object (the collector reads no return), a memory probe whose child reports the read refused, and an oversize probe whose preview has no saved file behind it. Each line says which probe failed.",
+ "now": "2026-10-12T12:00:00Z",
+ "steps": [
+  {
+   "argv": [
+    "preflight",
+    "--kiro"
+   ],
+   "exit": 1,
+   "stdout_contains": [
+    "preflight return: FAIL -- the collector reads no return from ",
+    "preflight memory: FAIL -- a child cannot read ",
+    "kiro-scope:workspace-escape",
+    "preflight oversize: FAIL -- the collector reads no return from ",
+    "oversize preview",
+    "preflight: FAIL (3 probe(s))"
+   ],
+   "stdout_not_contains": [
+    "not exercised"
+   ]
+  }
+ ]
+}

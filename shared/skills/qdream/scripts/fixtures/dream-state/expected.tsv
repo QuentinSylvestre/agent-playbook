@@ -137,3 +137,13 @@ v3-cost-phase-weighted-equal.json	0	-	ok: cost_records (2 records)
 v3-cost-phase-weighted-negative.json	1	-	FAIL: cost_records[0] -- phase_weighted_tokens must be a non-negative integer no larger than weighted_tokens, which it requires
 v3-cost-phase-weighted-bool.json	1	-	FAIL: cost_records[0] -- phase_weighted_tokens must be a non-negative integer no larger than weighted_tokens, which it requires
 v3-cost-phase-weighted-string.json	1	-	FAIL: cost_records[0] -- phase_weighted_tokens must be a non-negative integer no larger than weighted_tokens, which it requires
+v3-cost-credits-valid.json	0	-	ok: cost_records (2 records)
+v3-cost-credits-integers.json	0	-	ok: cost_records (2 records)
+v3-cost-credits-bad-sum.json	1	-	FAIL: cost_records[1] -- credits.by_phase must sum to credits.delegated
+v3-cost-credits-missing-phase.json	1	-	FAIL: cost_records[1] -- credits must be {main, delegated, auxiliary, by_phase, launches} with non-negative numbers, by_phase over gather, synthesize, apply and other, and launches (non-negative integers) over gather, synthesize and apply
+v3-cost-credits-bool.json	1	-	FAIL: cost_records[1] -- credits must be {main, delegated, auxiliary, by_phase, launches} with non-negative numbers, by_phase over gather, synthesize, apply and other, and launches (non-negative integers) over gather, synthesize and apply
+v3-cost-credits-negative.json	1	-	FAIL: cost_records[1] -- credits must be {main, delegated, auxiliary, by_phase, launches} with non-negative numbers, by_phase over gather, synthesize, apply and other, and launches (non-negative integers) over gather, synthesize and apply
+v3-cost-credits-launches-decimal.json	1	-	FAIL: cost_records[1] -- credits must be {main, delegated, auxiliary, by_phase, launches} with non-negative numbers, by_phase over gather, synthesize, apply and other, and launches (non-negative integers) over gather, synthesize and apply
+v3-cost-credits-extra-key.json	1	-	FAIL: cost_records[1] -- credits must be {main, delegated, auxiliary, by_phase, launches} with non-negative numbers, by_phase over gather, synthesize, apply and other, and launches (non-negative integers) over gather, synthesize and apply
+v3-cost-credits-phase-negative.json	1	-	FAIL: cost_records[1] -- credits must be {main, delegated, auxiliary, by_phase, launches} with non-negative numbers, by_phase over gather, synthesize, apply and other, and launches (non-negative integers) over gather, synthesize and apply
+v3-cost-credits-launches-extra-key.json	1	-	FAIL: cost_records[1] -- credits must be {main, delegated, auxiliary, by_phase, launches} with non-negative numbers, by_phase over gather, synthesize, apply and other, and launches (non-negative integers) over gather, synthesize and apply

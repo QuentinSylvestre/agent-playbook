@@ -1,0 +1,31 @@
+{
+ "description": "preflight --kiro: an oversize probe that returned under 30,000 chars is `not exercised`, never a failure; a return probe that called a tool outside the read-only ones fails, as extract would refuse it; with no user-memory file in the manifest, --briefs writes two briefs and the memory probe is skipped.",
+ "now": "2026-10-12T12:00:00Z",
+ "steps": [
+  {
+   "argv": [
+    "preflight",
+    "--kiro",
+    "--briefs"
+   ],
+   "exit": 0,
+   "stdout_contains": [
+    "preflight: 2 probe brief(s)",
+    "preflight memory: skipped"
+   ]
+  },
+  {
+   "argv": [
+    "preflight",
+    "--kiro"
+   ],
+   "exit": 1,
+   "stdout_contains": [
+    "preflight return: FAIL -- the child called 'fs_write'",
+    "preflight memory: skipped (the manifest lists no user-memory file)",
+    "preflight oversize: not exercised: the child returned ",
+    "preflight: FAIL (1 probe(s))"
+   ]
+  }
+ ]
+}
