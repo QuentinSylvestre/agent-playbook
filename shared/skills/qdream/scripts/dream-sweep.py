@@ -421,9 +421,9 @@ Subcommands:
       lists none) and `oversize` (a return over 30,000 chars arrives whole;
       `not exercised` or `not proven` when the child returned less or changed
       the text, which is not a failure). Each line names the launch it
-      checked and its session; with KIRO_SESSION_ID set to a sess_<uuid>, or
-      --session, only that session's launches count, so a sweep resumed in a
-      new session needs new probes. Prints one line per probe, then `preflight: pass` (exit 0) or
+      checked and its session. Only launches made since --briefs last ran
+      count, so a sweep resumed in a new session, which runs --briefs again,
+      needs new probes. Prints one line per probe, then `preflight: pass` (exit 0) or
       `preflight: FAIL` (exit 1). No probe launched: exit 3. Without --kiro
       it checks nothing (exit 0).
   gain --phase <name>
@@ -2103,7 +2103,10 @@ def kiro_credits(base, work, snap):
     named = {ph: round(by_phase[ph], 2) for ph in PHASES}
     spent = sum(named.values())
     # `other` is what is left, so by_phase sums to delegated within
-    # KIRO_CREDIT_SLACK, which is under the validator's own slack.
+    # KIRO_CREDIT_SLACK, which is under the validator's own slack. One
+    # window at a time and a split that never decreases keep the phases'
+    # sum at or under delegated but for rounding (at most 0.02), so the
+    # first refusal below is a backstop no record of this shape reaches.
     rest = round(out["delegated"] - spent, 2)
     if rest < -KIRO_CREDIT_SLACK:
         return None, "the phase agents' windows hold %s more delegated credits than the " \
@@ -4139,6 +4142,9 @@ def _show_value(v, full):
 PREFLIGHT_MARKER = "Dream Preflight Probe"
 PREFLIGHT_PROBES = ("return", "memory", "oversize")
 PREFLIGHT_FILL = "sweep/preflight/fill.txt"
+# When --briefs last ran: only probes launched since then are checked, so a
+# sweep resumed in a new session cannot pass on the earlier session's probes.
+PREFLIGHT_ISSUED = "sweep/preflight/issued.json"
 # One line of 5,100 numbered words, 30,599 chars: over KIRO_TRUNC_LIMIT.
 PREFLIGHT_FILL_TEXT = " ".join("w%04d" % i for i in range(5100))
 
@@ -4211,8 +4217,8 @@ def preflight_check(name, sdir, cid, start, done, work, man):
         return "FAIL", str(e)
     got = done.get("response")
     size = len(got) if isinstance(got, str) else 0
-    # The memory probe trusts the first line the child reports, not the path
-    # of its read_file call: kiro's tool-call argument names differ by version.
+    # The memory probe trusts the first line the child reports; the path its
+    # read_file call named is not checked.
     if text is None:
         # No "not exercised" here, however short the response: a preview
         # kiro words differently is short too, and stands for a return over
@@ -4257,6 +4263,7 @@ def cmd_preflight(args, ctx):
     s = Summary()
     if args.briefs:
         put(work, PREFLIGHT_FILL, PREFLIGHT_FILL_TEXT + "\n")
+        put(work, PREFLIGHT_ISSUED, json.dumps({"issued_at": dm.iso(ctx.now)}) + "\n")
         for name, text in briefs.items():
             put(work, preflight_rel(name), text)
         s.add("preflight: %d probe brief(s) in sweep/preflight/. Launch each line below yourself as one "
@@ -4273,6 +4280,14 @@ def cmd_preflight(args, ctx):
     if snap is None:
         raise Precond("manifest.json has no readable snapshot_at: the probes cannot be bound to "
                       "this sweep")
+    since = snap
+    try:
+        with open(str(Path(work) / PREFLIGHT_ISSUED), "r", encoding="utf-8") as fh:
+            issued = dm.parse_time(json.load(fh).get("issued_at"))
+        if issued is not None and issued > since:
+            since = issued
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass    # --briefs has not run in this work folder: the snapshot alone bounds the probes
     base = kiro_sessions_root(ctx, args.kiro_sessions)
     newest = {}
     for _sid, sdir in kiro_session_dirs(base, kiro_hint(args)):
@@ -4283,7 +4298,7 @@ def cmd_preflight(args, ctx):
         recs = kiro_records(mfile, strict=False)
         for cid, (ts, st) in kiro_starts(recs).items():
             name = preflight_probe_of(st.get("prompt"), work)
-            if name is None or not kiro_after(ts, snap) or not KIRO_SUBEXEC_RE.match(cid) \
+            if name is None or not kiro_after(ts, since) or not KIRO_SUBEXEC_RE.match(cid) \
                     or st.get("subAgentName") != KIRO_CHILD_AGENT:
                 continue
             when = dm.parse_time(ts)
@@ -4294,7 +4309,7 @@ def cmd_preflight(args, ctx):
     if not newest:
         raise Precond("no %s launch of a preflight probe of this work folder since %s under %s: "
                       "run `preflight --kiro --briefs` and launch the lines it prints"
-                      % (KIRO_CHILD_AGENT, man.get("snapshot_at"), base))
+                      % (KIRO_CHILD_AGENT, dm.iso(since), base))
     failed = 0
     for name in PREFLIGHT_PROBES:
         if name not in briefs:
@@ -4302,7 +4317,7 @@ def cmd_preflight(args, ctx):
             continue
         if name not in newest:
             verdict, text = "FAIL", "no %s launch of this probe since %s" % (
-                KIRO_CHILD_AGENT, man.get("snapshot_at"))
+                KIRO_CHILD_AGENT, dm.iso(since))
         else:
             _when, sdir, cid, st, done, sid, ts = newest[name]
             try:
@@ -7042,7 +7057,8 @@ REQUIRED_CASES = [
     # extract
     "preflight-kiro-pass", "preflight-kiro-failures", "preflight-kiro-guards",
     "preflight-kiro-no-launch", "preflight-kiro-partial", "preflight-kiro-binding",
-    "preflight-kiro-verdicts", "kiro-credits-unit",
+    "preflight-kiro-verdicts", "kiro-credits-unit", "preflight-kiro-reissued",
+    "preflight-kiro-odd-record",
     "extract-claude-transcript", "extract-inbox", "extract-no-json", "extract-error-vs-notes",
     "extract-verifier-kind", "extract-drafter-kind", "extract-legacy-return-no-notes",
     "gate-render-replay-budget",

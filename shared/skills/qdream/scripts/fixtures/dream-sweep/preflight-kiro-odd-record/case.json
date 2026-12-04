@@ -1,0 +1,22 @@
+{
+ "description": "preflight --kiro: a probe whose completion record holds a response that is a list, not text, is a FAIL line from the collector's own refusal, never a traceback; the other probes are still checked.",
+ "now": "2026-10-12T12:00:00Z",
+ "steps": [
+  {
+   "argv": [
+    "preflight",
+    "--kiro"
+   ],
+   "exit": 1,
+   "stdout_contains": [
+    "preflight return: FAIL -- refused: c0000001-0000-4000-8000-000000000000",
+    "preflight memory: ok",
+    "preflight oversize: ok",
+    "preflight: FAIL (1 probe(s))"
+   ],
+   "stderr_not_contains": [
+    "Traceback"
+   ]
+  }
+ ]
+}

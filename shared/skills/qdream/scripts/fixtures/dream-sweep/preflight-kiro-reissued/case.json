@@ -1,0 +1,16 @@
+{
+ "description": "preflight --kiro counts only probes launched since --briefs last ran (sweep/preflight/issued.json): a sweep resumed in a new session runs --briefs again, and the earlier session's passing probes, launched after snapshot_at but before that, no longer count. Exit 3.",
+ "now": "2026-10-12T12:00:00Z",
+ "steps": [
+  {
+   "argv": [
+    "preflight",
+    "--kiro"
+   ],
+   "exit": 3,
+   "stdout_contains": [
+    "since 2026-10-12T12:30:00Z"
+   ]
+  }
+ ]
+}
