@@ -319,6 +319,7 @@ If later rollout/migration/cleanup phases remain open, the status update and com
 - All exit criteria for the just-completed phase are either ticked `- [x]` or explicitly deferred to a later phase (Standard/Major only; Light's narrative Verification suffices)
 - User did not request specific phases only
 - QA verdict is PASS, SKIP or BLOCKED (user declined) — not FAIL or an unescalated BLOCKED
+- Every `execution-contingent` item that names the just-completed phase is settled: its result is in the phase's implementation notes, and the item is moved to the Design Decisions table without the label (Light: stated in the step it affects). An item the phase did not settle, or a result that leaves a choice open, is a blocker for the user
 
 Print a brief transition summary: `Phase N complete (<health>). Continuing to Phase N+1...` where `<health>` is the actual review health (Green or Yellow).
 
@@ -392,7 +393,9 @@ New sessions do not generate REVISIT markers — they follow the Sub-agent unava
 
 Before declaring the implementation complete, enumerate all `(deferred from Phase N)` entries across the plan. Any that remain unchecked at the final review are treated as blockers requiring user decision: mark resolved, convert to a follow-up plan, or escalate. Do NOT silently accept unsatisfied deferrals.
 
-Also enumerate every execution-contingent item the plan recorded in its Risk Assessment table or open questions (`shared/skills/qplan/SKILL.md` Step 2, Open items). For each, record beside the item the result of the phase or probe named to settle it. An item whose phase ran without settling it, or whose result leaves a choice open, is a blocker requiring user decision, like an unchecked deferral.
+#### Execution-contingent items (every tier with a project file)
+
+Before declaring the implementation complete, search the plan for the label `execution-contingent` (`/qplan` writes it on each item that only partial implementation can settle; `shared/skills/qplan/SKILL.md` Step 2, Open items). Step 8 closes each item when its phase completes, so any item still carrying the label is a blocker requiring user decision, like an unchecked deferral.
 
 #### Auto-fix loop
 

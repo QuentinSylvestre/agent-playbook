@@ -295,12 +295,12 @@ When `/qreview` is called as a library by `/qdev` Step 5/9 or `/qplan` Step 4, t
 
 `/qreview` is also a user-invokable slash command. Three input forms are supported:
 
-- **`/qreview`** (no args) — review the pending diff on the current branch against its merge base. The pending diff includes new untracked files (`git ls-files --others --exclude-standard`), which `git diff` does not show; name any you leave out.
-- **`/qreview <plan-path>`** — review a draft plan at the given path. Uses the `/qplan Step 4 Standard/Major` standards subset and persona rule.
+- **`/qreview`** (no args) — review the pending diff on the current branch against its merge base. The pending diff includes new untracked files (`git ls-files --others --exclude-standard`, within `--scope` when given), which `git diff` does not show. Leave out, without opening them, credential-shaped files (by name: `.env`, key and token files) and generated or binary files, and name each file left out. Name the remaining paths in each reviewer brief, to be read by path. A review of uncommitted or untracked content runs in the working copy, since an isolated worktree holds a commit: where Mutation-testing isolation (Sub-agent execution) would apply, dispatch the reviewers sequentially.
+- **`/qreview <plan-path>`** — review a draft plan at the given path. Uses the `/qplan Step 4 Standard/Major` standards subset and persona rule, and its Gap-critic lens for the Architect.
 - **`/qreview --scope <path>`** — restrict review to a subtree of the working tree (used with `/qreview` no-args mode to scope down a large diff).
 
 Personas follow the `/qreview` user-invoked row of Persona-selection rules; pick the domain-relevant persona from the diff's (or plan's) highest-risk aspect, the way `/qdev` Step 5 does.
 
-User-invoked mode emits **findings only** — no auto-fix, no code edits. The user reviews the findings table and decides what to do. On a clean working tree with no merge-base divergence (no diff to review), `/qreview` exits with a clear "no changes to review" message; it does not error.
+User-invoked mode emits **findings only** — no auto-fix, no code edits. The user reviews the findings table and decides what to do. On a working tree with no merge-base divergence, no uncommitted change and no untracked file (nothing to review), `/qreview` exits with a clear "no changes to review" message; it does not error.
 
 The user-invoked dispatch constructs its sub-agent brief per the Spawn brief contract — including the reviewer-stance bullet — and follows the Sub-agent fan-out rules and Sub-agent execution like any other call site.
