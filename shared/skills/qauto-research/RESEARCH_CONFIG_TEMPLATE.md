@@ -97,7 +97,7 @@ The branch prefix `research/` is hardcoded and not configurable. The dedicated w
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `enabled` | boolean | Yes | Whether to add a stop hook to the user-level hook config for auto-continuation (Kiro agent config or Claude Code `settings.json`). Set `false` for manual re-invocation. |
+| `enabled` | boolean | Yes | Whether to add a stop hook for auto-continuation (a Kiro workspace hook file or Claude Code `settings.json`). Set `false` for manual re-invocation. |
 
 ---
 

@@ -212,7 +212,7 @@ Conventions for writing a `SKILL.md`: quoted `argument-hint` values (never bare 
 
 ## Structure Requires a Consumer
 
-New structure in playbook artifacts (schemas, IDs, notations, machine-checkable grammars) must name a consumer of one of three sanctioned types: a deterministic tool that parses it, the weak-model provider layer that relies on it, or the `/qdream` consolidation sweep — and invoking the third requires naming the concrete sweep pass and the specific field it iterates, so it cannot become a blanket exemption. Structure whose only reader is a frontier model outside those three types stays prose. **When proposing new formalism, name the consumer.** Full rule and its relation to the Leanness review standard: `shared/AUTHORING.md § Structure Requires a Consumer`.
+New structure in playbook artifacts (schemas, IDs, notations, machine-checkable grammars) must name a consumer of one of two sanctioned types: a deterministic tool that parses it, or the `/qdream` consolidation sweep — and invoking the second requires naming the concrete sweep pass and the specific field it iterates, so it cannot become a blanket exemption. Structure whose only reader is a frontier model outside those two types stays prose. **When proposing new formalism, name the consumer.** Full rule and its relation to the Leanness review standard: `shared/AUTHORING.md § Structure Requires a Consumer`.
 
 The playbook map and the citation-check guard cite this section by name; **renaming this heading breaks those citations** — search for the literal heading string before renaming.
 

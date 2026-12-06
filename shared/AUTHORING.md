@@ -38,18 +38,17 @@ When a measurement is written into governance, record the **surface, version and
 ## Structure Requires a Consumer
 
 Structure in playbook artifacts (schemas, IDs, notations, machine-checkable
-grammars) must have a consumer, of one of three sanctioned types: a
-deterministic tool that parses it, the weak-model provider layer that relies on
-it, or the **consolidation-sweep consumer** — the `/qdream` sweep that
+grammars) must have a consumer, of one of two sanctioned types: a
+deterministic tool that parses it, or the **consolidation-sweep consumer** — the `/qdream` sweep that
 deterministically iterates a structure (the episodic ledger, support-set
 pointers, per-entry memory metadata) on every run, even though the reader is
-itself a frontier model. This third type sanctions structure whose value is
+itself a frontier model. This second type sanctions structure whose value is
 that the sweep walks it mechanically and consistently across sessions, not that
 an ad-hoc frontier reader parses it once. To invoke it, the proposer must name
 the concrete sweep pass that reads the structure and the specific field it
 iterates — a bare "the sweep reads it" does not qualify, so the type cannot
 become a blanket exemption. Structure whose only reader is a
-frontier model outside these three consumer types stays prose. Complements the
+frontier model outside these two consumer types stays prose. Complements the
 Proportionality/Leanness review standard (`shared/skills/qreview/SKILL.md §
 Standards union`): this rule prevents at authoring time what Leanness prunes at
 review time. When proposing new formalism, name the consumer.

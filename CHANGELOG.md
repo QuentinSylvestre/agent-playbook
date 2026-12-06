@@ -53,11 +53,15 @@ All notable changes to this project are recorded here. The format follows
   deploys as a link. The 16 `OVERLAY.md` files and the `kiro-governance-discipline.md` steering
   file, which restated rules for a weaker model, are deleted. The kiro-cli mechanics they also
   held moved to two on-demand steering files: `qdream-kiro-sweep.md` (the `/qdream` full sweep)
-  and `kiro-skill-mechanics.md` (reviews through `run_workflow`, the `/qauto-research` hook).
+  and `kiro-skill-mechanics.md` (reviews through `run_workflow`).
 - The overlay merge and generated copies in setup, `deploy_model.py` and `verify-deployment.py`,
   with the `AMBIGUOUS_SKILL` status. The first setup run after the update retires each generated
   copy an older run wrote and links the skill; until then `verify-deployment` reports it as
-  `NOT_SYMLINK`. On kiro-cli, Major-tier per-phase reviews now follow the shared default effort.
+  `NOT_SYMLINK`.
+- The kiro-cli v2 Stop hook in `/qauto-research` (`hooks.stop` in the agent JSON). The skill
+  now gives the workspace hook file `<workspace>/.kiro/hooks/qauto-research.json`.
+- "The weak-model provider layer" as a sanctioned consumer in `Structure Requires a Consumer`:
+  two types remain, a deterministic tool and the `/qdream` consolidation sweep.
 
 ### Fixed
 

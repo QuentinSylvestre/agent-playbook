@@ -40,7 +40,7 @@ Explore the project to build context for the research configuration:
 2. Identify build systems (Makefile, CMakeLists.txt, package.json, Cargo.toml, etc.)
 3. Identify test scripts and evaluation harnesses (test runners, benchmark scripts, measurement tools)
 4. Identify hardware interfaces if applicable (serial ports, debug probes, flashing tools)
-5. Check for existing per-artifact state from any previous setup and prompt per artifact (see § Setup re-runnability below). The five artifacts are: (a) `research.md` at the workspace root, (b) the `research/<tag>` branch, (c) the dedicated worktree at the configured path, (d) the id=0 baseline entry in `research-log.jsonl`, (e) the stop hook in the user-level hook config (§ Step 10 names it per provider).
+5. Check for existing per-artifact state from any previous setup and prompt per artifact (see § Setup re-runnability below). The five artifacts are: (a) `research.md` at the workspace root, (b) the `research/<tag>` branch, (c) the dedicated worktree at the configured path, (d) the id=0 baseline entry in `research-log.jsonl`, (e) the stop hook in the hook config (§ Step 10 names it per provider).
 
 Present a brief summary of what you found and confirm with the user before proceeding.
 
@@ -262,41 +262,37 @@ Report the measured baseline metric values to the user before continuing.
 
 **Conditional**: only create the hook if `hook.enabled` is `true` in the generated `research.md`. If `hook.enabled` is `false` (e.g., user prefers manual control), skip hook creation and inform the user they must manually re-invoke `/qauto-research run` after each experiment.
 
-When `hook.enabled` is `true`, add a stop hook to the provider's **user-level** hook configuration. The location and the continuation mechanism differ by provider:
+When `hook.enabled` is `true`, add a stop hook to the provider's hook configuration. The location and the continuation mechanism differ by provider:
 
 | Provider | Hook config | How the hook keeps the session going |
 |---|---|---|
-| Kiro | `hooks.stop` in `~/.kiro/agents/<agent-name>.json` | Text the hook prints becomes the next prompt |
-| Claude Code | `hooks.Stop` in `~/.claude/settings.json` | Exit code `2`: Claude Code blocks the stop and feeds stderr back to the model. Printing to stdout alone does **not** continue the session |
+| Kiro (kiro-cli) | the workspace hook file `<workspace>/.kiro/hooks/qauto-research.json` | Text the hook prints becomes the next prompt |
+| Claude Code | `hooks.Stop` in the user-level `~/.claude/settings.json` | Exit code `2`: Claude Code blocks the stop and feeds stderr back to the model. Printing to stdout alone does **not** continue the session |
 
 Both hooks fire only when on a `research/*` branch with a `research.md` present.
 
-**Kiro** — add a `stop` hook entry (kiro-cli v3 uses a workspace hook file instead: `providers/kiro/steering/kiro-skill-mechanics.md § /qauto-research Stop hook`):
+**Kiro** — create `<workspace>/.kiro/hooks/qauto-research.json` (create `.kiro/hooks/` first when it is absent). kiro-cli loads every `<workspace>/.kiro/hooks/*.json` when a session starts, so the hook is scoped to this workspace and the file belongs to this research run alone:
 
 ```json
 {
-  "hooks": {
-    "stop": [
-      {
-        "command": "powershell -NoProfile -Command \"if (Test-Path research.md) { $branch = git branch --show-current 2>$null; if ($branch -match '^research/') { Write-Output 'AUTO-RESEARCH ACTIVE: Read research.md and the last 10 entries of research-log.jsonl, check stop conditions (max iterations, max time, objective thresholds, plateau, consecutive crashes), and if not met, continue with /qauto-research run. If stop conditions are met, remove the auto-research stop hook from the agent config and report final results.' } }\""
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "qauto-research auto-continue",
+      "trigger": "Stop",
+      "action": {
+        "type": "command",
+        "command": "powershell -NoProfile -Command \"if (Test-Path research.md) { $branch = git branch --show-current 2>$null; if ($branch -match '^research/') { Write-Output 'AUTO-RESEARCH ACTIVE: Read research.md and the last 10 entries of research-log.jsonl, check stop conditions (max iterations, max time, objective thresholds, plateau, consecutive crashes), and if not met, continue with /qauto-research run. If stop conditions are met, remove .kiro/hooks/qauto-research.json and report final results.' } }\""
       }
-    ]
-  }
+    }
+  ]
 }
 ```
 
-On Linux/macOS, use the bash equivalent:
+On Linux/macOS, replace the `command` value with the bash equivalent (escape its double quotes for JSON):
 
-```json
-{
-  "hooks": {
-    "stop": [
-      {
-        "command": "bash -c 'if [ -f research.md ]; then branch=$(git branch --show-current 2>/dev/null); if [[ \"$branch\" == research/* ]]; then echo \"AUTO-RESEARCH ACTIVE: Read research.md and the last 10 entries of research-log.jsonl, check stop conditions (max iterations, max time, objective thresholds, plateau, consecutive crashes), and if not met, continue with /qauto-research run. If stop conditions are met, remove the auto-research stop hook from the agent config and report final results.\"; fi; fi'"
-      }
-    ]
-  }
-}
+```bash
+bash -c 'if [ -f research.md ]; then branch=$(git branch --show-current 2>/dev/null); if [[ "$branch" == research/* ]]; then echo "AUTO-RESEARCH ACTIVE: Read research.md and the last 10 entries of research-log.jsonl, check stop conditions (max iterations, max time, objective thresholds, plateau, consecutive crashes), and if not met, continue with /qauto-research run. If stop conditions are met, remove .kiro/hooks/qauto-research.json and report final results."; fi; fi'
 ```
 
 **Claude Code** — add a `Stop` entry. Claude Code runs hook commands through bash, using Git Bash on Windows, so one form covers every platform. On a Windows machine without Git Bash, Claude Code falls back to PowerShell; there, adapt the Kiro PowerShell command to write the message to stderr and `exit 2`:
@@ -322,10 +318,10 @@ The hook blocks every stop until it is removed, so removing it (Run mode § Step
 
 **Hook lifecycle**:
 - The hook is **self-gating**: it only produces output (and thus triggers continuation) when both `research.md` exists in the cwd AND the current branch matches `research/*`. Outside research contexts, the hook is a no-op.
-- **Disabling**: the skill removes the hook entry from the hook config when stop conditions are met. The user can also remove it manually or simply switch off the research branch.
-- The hook lives in the **user-level** hook config (not project-local), so it works across all projects without per-project setup.
+- **Disabling**: when stop conditions are met, the skill removes the hook: on Kiro it deletes `<workspace>/.kiro/hooks/qauto-research.json`, on Claude Code it removes the entry from `~/.claude/settings.json`. The user can also remove it manually or simply switch off the research branch.
+- On Claude Code the hook lives in the **user-level** settings (not project-local), so it works across all projects without per-project setup. On Kiro it is a file in the workspace.
 
-**If the hook config already has a stop-hook array** (`hooks.stop` on Kiro, `hooks.Stop` on Claude Code): append the new entry. Do not overwrite existing stop hooks.
+**If `~/.claude/settings.json` already has a `hooks.Stop` array**: append the new entry. Do not overwrite existing stop hooks. On Kiro the hook has its own file, so other hook files are never touched.
 
 **Hook installation failure semantics**: if hook installation fails (e.g., the hook config file is read-only, its JSON/TOML syntax is already invalid, the provider's config directory is missing, or the write is otherwise rejected): print a loud warning that **includes the underlying error verbatim**, e.g., `"Stop hook installation FAILED — <underlying error message verbatim>. Setup is otherwise complete (research.md, branch, worktree, baseline entry are all in place), but auto-continuation will not work. Either install the hook manually or re-run /qauto-research setup after fixing the hook config."` — and continue. Setup does NOT abort on hook installation failure: the user can still run `/qauto-research run` and complete experiments manually, just without hook-driven auto-continuation. The verbatim-error inclusion is mandatory so the user can diagnose whether the failure is transient (e.g., temporary file-lock) or systemic (e.g., malformed JSON).
 
@@ -359,7 +355,7 @@ CLI flags take precedence over values in `research.md`.
      - If the log file exists but is not parseable JSONL: abort with the same message: "Baseline log missing or corrupted at `<path>/research-log.jsonl`. Re-run /qauto-research setup."
      - If the log file exists and parses but the first line does not have `id: 0` and `status: "baseline"`: abort with "Baseline log missing id=0 entry at `<path>/research-log.jsonl`. Re-run /qauto-research setup."
 3. **Determine state** — read `research-log.jsonl` (which exists and was validated in the previous sub-step). Read the last 10 entries to rebuild context. Identify the last-known-good commit (the most recent entry with `status: keep` or `status: baseline`). Verify the worktree HEAD matches that commit. If it does not, reset to it only when no tracked file has uncommitted changes (`git status --porcelain --untracked-files=no` is empty) and every commit between last-known-good and HEAD is an unlogged `experiment(research):` commit (an experiment interrupted before Step 6). Otherwise stop and show the user `git status` and `git log <last-good-sha>..HEAD`: the work there was not made by this loop and a reset would destroy it.
-4. **Verify hook** — if `hook.enabled` is `true`, confirm the stop hook is present in the user-level hook config (§ Step 10). If missing (e.g., user removed it manually, or Setup's Step 10 install failed and the user did not re-install), print a multi-line WARNING block and proceed in single-session mode:
+4. **Verify hook** — if `hook.enabled` is `true`, confirm the stop hook is present in the hook config (§ Step 10). If missing (e.g., user removed it manually, or Setup's Step 10 install failed and the user did not re-install), print a multi-line WARNING block and proceed in single-session mode:
 
    ```
    WARNING: Auto-continuation hook is missing from the hook config.
@@ -477,7 +473,7 @@ Notes:
 - If the session is ending and `hook.enabled` is `false`: print a pause summary (experiments completed so far, current best metrics) and exit. The user must manually re-invoke `/qauto-research run` to continue.
 
 **If a stop condition triggered**:
-1. If `hook.enabled` is `true`: remove the auto-research stop hook entry from the user-level hook config to prevent further re-invocations. If the stop-hook array becomes empty after removal, remove it; remove the `hooks` key only if nothing else is left under it.
+1. If `hook.enabled` is `true`: remove the auto-research stop hook to prevent further re-invocations. On Kiro, delete `<workspace>/.kiro/hooks/qauto-research.json`. On Claude Code, remove the entry from `~/.claude/settings.json`; if the stop-hook array becomes empty after removal, remove it; remove the `hooks` key only if nothing else is left under it.
 2. Print the summary report (see below)
 3. Exit
 
