@@ -272,6 +272,7 @@ This step is always performed by the orchestrator, never by the implementation s
 
 4. **Document divergences** -- for Standard/Major, copy each entry from the sub-agent's `divergences` list into the "Implementation Divergences from Plan" section. For Light/inline, write these yourself.
    **Mechanical harness-capture**: if this phase recorded a governance violation (self-caught or user-caught), a QA BLOCKED verdict, or a spec deviation in its implementation notes, write the corresponding `## Harness Improvement Opportunities` entry (per `shared/AGENTS.md § Harness Improvement Capture`) NOW, in this same project-file update — a verbal "I'll note this as a harness friction item" without the write is the failure mode this item exists to prevent.
+   **Settle execution-contingent items**: for each item labelled `execution-contingent` that names this phase, write the phase's result in the implementation notes and move the item to the Design Decisions table without the label (Light: state it in the step it affects). If the phase's return does not show the result, or the result leaves a choice open, leave the label in place; Step 8 stops on it.
 5. **Update review resolutions** -- for any review findings fixed this phase, update the Resolution column.
 6. **Apply deferred exit criteria** (Standard/Major, when `exit_criteria_deferred` is non-empty): for each deferred item, add the entry to the target phase's exit criteria list per the Step 7 deferral paragraph.
 7. **Append a review log entry**:
@@ -320,7 +321,7 @@ If later rollout/migration/cleanup phases remain open, the status update and com
 - All exit criteria for the just-completed phase are either ticked `- [x]` or explicitly deferred to a later phase (Standard/Major only; Light's narrative Verification suffices)
 - User did not request specific phases only
 - QA verdict is PASS, SKIP or BLOCKED (user declined) — not FAIL or an unescalated BLOCKED
-- Every `execution-contingent` item that names the just-completed phase is settled: its result is in the phase's implementation notes, and the item is moved to the Design Decisions table without the label (Light: stated in the step it affects). An item the phase did not settle, or a result that leaves a choice open, is a blocker for the user
+- No item labelled `execution-contingent` still names the just-completed phase (Step 7 settles each one; an item left is a blocker for the user)
 
 Print a brief transition summary: `Phase N complete (<health>). Continuing to Phase N+1...` where `<health>` is the actual review health (Green or Yellow).
 
@@ -396,7 +397,7 @@ Before declaring the implementation complete, enumerate all `(deferred from Phas
 
 #### Execution-contingent items (every tier with a project file)
 
-Before declaring the implementation complete, search the plan for the label `execution-contingent` (`/qplan` writes it on each item that only partial implementation can settle; `shared/skills/qplan/SKILL.md` Step 2, Open items). Step 8 closes each item when its phase completes, so any item still carrying the label is a blocker requiring user decision, like an unchecked deferral.
+Before declaring the implementation complete, search the plan for the label `execution-contingent` (`/qplan` writes it on each item that only partial implementation can settle; `shared/skills/qplan/SKILL.md` Step 2, Open items). Step 7 settles each item when its phase completes, so any item still carrying the label is a blocker requiring user decision, like an unchecked deferral. For a plan written before `/qplan` used the label, also read its Risk Assessment table and open questions for an item that only partial implementation could settle.
 
 #### Auto-fix loop
 

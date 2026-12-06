@@ -301,6 +301,6 @@ When `/qreview` is called as a library by `/qdev` Step 5/9 or `/qplan` Step 4, t
 
 Personas follow the `/qreview` user-invoked row of Persona-selection rules; pick the domain-relevant persona from the diff's (or plan's) highest-risk aspect, the way `/qdev` Step 5 does.
 
-User-invoked mode emits **findings only** — no auto-fix, no code edits. The user reviews the findings table and decides what to do. On a working tree with no merge-base divergence, no uncommitted change and no untracked file (nothing to review), `/qreview` exits with a clear "no changes to review" message; it does not error.
+User-invoked mode emits **findings only** — no auto-fix, no code edits. The user reviews the findings table and decides what to do. On a working tree with no merge-base divergence, no uncommitted change and no untracked file remaining after the leave-outs (nothing to review; still name the files left out), `/qreview` exits with a clear "no changes to review" message; it does not error.
 
 The user-invoked dispatch constructs its sub-agent brief per the Spawn brief contract — including the reviewer-stance bullet — and follows the Sub-agent fan-out rules and Sub-agent execution like any other call site.

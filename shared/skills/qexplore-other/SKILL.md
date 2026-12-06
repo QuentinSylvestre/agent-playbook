@@ -28,7 +28,7 @@ If a question can be answered by exploring local files (a checked-in PRD, an inf
 
 Apply the convergence test from `shared.md` before declaring the interview complete.
 
-**Heilmeier Catechism (completeness test).** Before the assumptions checkpoint, check that the conversation has answered each of its questions: what you are trying to do, in plain words; how it is done today, and the limits of that; what is new in the approach, and why it should work; who cares, and what changes if it succeeds; the risks; the cost; how long it will take; and the mid-term and final checks of success. Ask a missing one, one at a time. Mark one that does not apply as such, with the reason. The answers go into the summary's Problem and Decisions sections.
+**Heilmeier Catechism (completeness test).** Before the assumptions checkpoint, check that the conversation has answered each of its questions: what you are trying to do, in plain words; how it is done today, and the limits of that; what is new in the approach, and why it should work; who cares, and what changes if it succeeds; the risks; the cost; how long it will take; and the mid-term and final checks of success. Ask a missing one, one at a time, per the active depth level. Mark one that does not apply as such, with the reason. The answers go into the summary's Problem and Decisions sections.
 
 ### Step 2: Summarize
 

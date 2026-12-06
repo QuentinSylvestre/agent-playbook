@@ -42,6 +42,7 @@ This section holds the parallel-group execution machinery linked from Steps 4-8.
 
 **8. Group-aware auto-continue**: After Steps 5-7 complete for ALL phases in the group, evaluate auto-continue:
 - If ANY phase has Red health, unresolved High findings, or pending escalations or proposed-accept proposals → STOP
+- Step 8's other conditions apply to every phase in the group
 - If ALL pass → auto-continue to next phase/group
 - Transition summary: `Phases N,M complete (<health summary>). Continuing to Phase P...`
 
