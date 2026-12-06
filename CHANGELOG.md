@@ -60,6 +60,8 @@ All notable changes to this project are recorded here. The format follows
   `NOT_SYMLINK`.
 - The kiro-cli v2 Stop hook in `/qauto-research` (`hooks.stop` in the agent JSON). The skill
   now gives the workspace hook file `<workspace>/.kiro/hooks/qauto-research.json`.
+- The Kiro rules that forced every `/qreview` to full effort and every `/qcouncil` to its Full
+  pipeline. Kiro now follows the shared defaults per plan tier.
 - "The weak-model provider layer" as a sanctioned consumer in `Structure Requires a Consumer`:
   two types remain, a deterministic tool and the `/qdream` consolidation sweep.
 

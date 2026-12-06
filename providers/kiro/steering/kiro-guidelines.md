@@ -165,16 +165,6 @@ When asked to check whether a file is up-to-date, has changed, or matches anothe
 
 The same applies to reading a skill file before running it. When `fs_read` returns a notice that the content was truncated (for example "to fit the available context"), the skill has loaded only in part. Before executing the skill's first step, re-read the file in parts (by line range or offset) until every line has been seen. Do not run a skill on a partial load.
 
-## Review Effort
-
-All `/qreview` skill executions MUST use full effort. No abbreviated, shallow, or reduced-scope reviews. Every review runs the full process with all applicable personas at full depth, regardless of change size, time pressure, or perceived simplicity. No exceptions.
-
-## Council Tier
-
-All `/qcouncil` invocations run the Full pipeline (advocate-prosecutor-juror + assumption challenger + sensitivity analysis). The Light council tier does not apply to kiro.
-
-Default per plan tier: `shared/AGENTS.md § Workflow` (One effort vocabulary).
-
 ## Disposable Work Separation
 
 Code with a known expiry (one-time migrations, data repairs, temporary workarounds, diagnostic tools) must not be integrated into the product's permanent surface area (CLI flags, modules, API endpoints, test suites). Implement it as throwaway infrastructure that can be deleted without touching the product. Examples: standalone scripts, temporary files, one-off notebooks.
