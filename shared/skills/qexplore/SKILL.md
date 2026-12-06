@@ -186,9 +186,11 @@ ledger, and convergence/oscillation behavior are defined in
 
 For each category: (a) confirm it's resolved by the discussion or codebase analysis, (b) ask one final question if a gap remains, or (c) at depths below high, record a stated assumption in the Step 3 ledger (per `shared/skills/qexplore/shared.md` § Exploration depth).
 
+The audit covers the Heilmeier Catechism: the Problem validity, Design space, Cost impact and Completion signals rows carry its questions, with risks in Step 3's contract item 5 and duration left to `/qplan`.
+
 | Category | What to check |
 |---|---|
-| **Problem validity** | How is this handled today, and why is that not enough? Does the approach fix the underlying cause, or a symptom of it? If today's handling is enough, or the approach treats a symptom, put that to the user as stop, re-scope or continue before any other category. |
+| **Problem validity** | How is this handled today, and why is that not enough? Who is affected, and what changes for them if this succeeds? Does the approach fix the underlying cause, or a symptom of it? If today's handling is enough, or the approach treats a symptom, put that to the user as stop, re-scope or continue before any other category. |
 | **Design space** | Are there fundamental architectural choices (e.g., language design, storage format, execution model, framework selection) where multiple valid approaches exist? For each, identify at least 2 options with concrete trade-offs before asking the user to choose. Does the chosen option add coupling or state that will be costly to maintain? |
 | **Data model** | Are entities, relationships, and storage needs clear? Any schema changes? |
 | **Migration & rollout** | Does this feature replace or change existing behavior? If so, what is the migration strategy (big bang, incremental, shadow/parallel)? Is backward compatibility required? What is the rollback plan? |
