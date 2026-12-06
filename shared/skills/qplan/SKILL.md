@@ -100,7 +100,7 @@ Ask the user to confirm, then skip the review step (Step 4). Suggest `/qdev` whe
 **If a project file already exists** (written by `/qexplore`):
 
 1. Read the existing file — it will contain an Intent section.
-2. Preserve the Intent section as-is, and an `Execution` header line as written. Append the planning sections below the `---` separator after the Intent section.
+2. Preserve the Intent section as-is, and an `Execution` header line as written. State that line beside the tier chosen in Step 1, and ask the user only when the two clash (for example one review cycle per phase on a Major plan). Append the planning sections below the `---` separator after the Intent section.
 3. Update the status from "Exploring" to "Draft".
 
 Default to the project-governed plan location. If governance is silent, resolve the project-file root through `shared/skills/qdream/memory-rules.md § Resolution contract`, artifact class *project files*; archived project files go to `<resolved-root>/done/` via `/qclose`. The contract returns the `plans/` of the workspace's store, created by the first write without a prompt (step 2); the workspace's own `plans/` only in a no-create folder (step 3) -- do not ask, proceed with that default.
@@ -291,7 +291,7 @@ Run `### Report (both modes)` below. **Review-mode addendum**: additionally pres
 
 **Design-level High**: when a High disputes the design itself (the approach, the scope, or the merit of a resolved decision, not the plan's fidelity to them or its wording), say so when you escalate it, whichever cycle it appears in, and offer re-exploration alongside fixing the plan in place: `/qexplore`, naming `<plan-path>` as the plan to re-plan.
 
-**Cold read (Standard/Major)**: when the loop ends at ready state, run `/qreview`'s Cold read (plan targets) once on the plan text and give its gaps one fix pass, as that section describes. Light and Trivial plans skip it.
+**Cold read (Standard/Major)**: when the loop ends at ready state, run `/qreview`'s Cold read (plan targets) once on the plan text. Its gaps get one fix pass: the fix states the decision in the plan, or escalates it when it is a design call. A fix that changes what a phase does, not how it is worded, goes back through one more persona cycle (outside the cycle cap, with no second cold read) or to the user. If the loop ends without ready state, do not run the cold read, and say so in the Report. Light and Trivial plans skip it.
 
 If sub-agent dispatch fails, follow `/qreview`'s Sub-agent unavailability gate (hard stop, user decision required).
 
@@ -304,7 +304,7 @@ Commit the project file using Conventional Commits format `docs(<plan-slug>): <b
 Present to the user:
 - Project file path
 - Review summary: cycles run, findings resolved, remaining findings
-- The cold reader's paraphrase, verbatim, and any difference from the Intent you see (Standard/Major)
+- The cold reader's paraphrase, verbatim, and any difference from the Intent you see, or that the cold read did not run (Standard/Major)
 - Blockers requiring user action
 - Suggest `/qdev <plan-path>` when the plan is ready
 

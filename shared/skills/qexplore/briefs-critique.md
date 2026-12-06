@@ -50,6 +50,6 @@ plainly: the user decides.
 Do not rewrite the approach. Do not write code.
 
 Tool surface: read-only file reads and searches. No file writes, no further
-sub-agent dispatch, no network. Return the report as text. If you cannot
+sub-agent dispatch, no network. Budget: about 25 tool calls. Return the report as text. If you cannot
 finish, return what you have and name the lenses you did not cover.
 ```

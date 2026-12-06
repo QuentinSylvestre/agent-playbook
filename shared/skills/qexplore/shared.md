@@ -4,7 +4,7 @@ Rules that govern every question asked by `/qexplore` and `/qexplore-other`. Rea
 
 ## Per-question discipline
 
-- **One question at a time.** Even if you have many questions in mind, surface them one at a time as the conversation reveals which matters most. Depth-first. Exception: a Probe-gate consent request may ride with the first question in the same message; it is a yes/no on side effects, not a competing question.
+- **One question at a time.** Even if you have many questions in mind, surface them one at a time as the conversation reveals which matters most. Depth-first. Exception: a Probe-gate consent request may ride with the first question in the same message; it is a yes/no on side effects, not a competing question. The Execution settings proposal rides with the assumptions checkpoint the same way (`/qexplore` Step 2).
 - **Check before you ask.** An empirically verifiable assumption is checked, not asked: if a file read, grep, version query, or live request you can run right now would answer it, run it and report the result instead of surfacing it as a question or a to-confirm-later assumption. Questions are for what only the user knows (intent, priorities, constraints outside the repo).
 - **Recommend an answer.** Every question carries a recommended answer. If confidence is low or medium, tag it on a separate line (using the walk's decision-unit label — see `## Question numbering`; default `Q`):
 
