@@ -5,5 +5,4 @@ MISSING	memory/topics/kiro-cli.md	providers/kiro/steering/kiro-cli-local-data.md
 MISSING	memory/topics/http-testing.md	providers/claude/README.md:not-always-loaded;shared/skills/qqa/SKILL.md:no-reference
 MISSING	memory/topics/powershell.md	providers/kiro/steering/memory-sources.md:not-always-loaded
 MISSING	memory/topics/git.md	providers/claude/steering/memory-sources.md:not-always-loaded
-MISSING	memory/topics/electron-vite.md	providers/kiro/skills/qrecover-file/SKILL.md:not-always-loaded
-SUMMARY	ok=0	waived=0	missing=8
+SUMMARY	ok=0	waived=0	missing=7

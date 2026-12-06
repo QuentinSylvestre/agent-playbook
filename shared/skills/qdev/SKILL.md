@@ -156,7 +156,7 @@ Reviewers must not flag the Progress Tracker, Status line, or Implementation Div
 
 #### Effort declaration
 
-Default effort: the `Execution` header line when it sets one, else standard — including Major-tier plans. The user may still escalate individual higher-risk phases to `effort: full` via inline instruction. Kiro sessions keep the prior full-depth default — see `providers/kiro/skills/qreview/OVERLAY.md`.
+Default effort: the `Execution` header line when it sets one, else standard — including Major-tier plans. The user may still escalate individual higher-risk phases to `effort: full` via inline instruction.
 
 #### Persona selection
 
@@ -343,7 +343,7 @@ Existing review log entries describe past reviews, not the current session's rev
 
 After all phases are complete, run a holistic review using **one sub-agent per review persona**, dispatched per `/qreview`'s Sub-agent fan-out rules.
 
-**Non-deferrable on self-assessed context pressure**: the Step 9 final review and the remaining acceptance / cold-read exit criteria (Step 9b) are never deferred to a "fresh session" on a self-assessed "context depth" / "token budget" judgment. Before claiming a context constraint, **measure the actual remaining budget**; when it is ample, dispatch the review and exit-criteria sub-agents now rather than deferring. Each persona and cold-read runs as its own sub-agent with its own budget, so orchestrator context pressure is not a valid reason to skip them. (Mechanical reinforcement of `providers/kiro/steering/kiro-governance-discipline.md § Context-constraint excuses` in the shared skill.)
+**Non-deferrable on self-assessed context pressure**: the Step 9 final review and the remaining acceptance / cold-read exit criteria (Step 9b) are never deferred to a "fresh session" on a self-assessed "context depth" / "token budget" judgment. Before claiming a context constraint, **measure the actual remaining budget**; when it is ample, dispatch the review and exit-criteria sub-agents now rather than deferring. Each persona and cold-read runs as its own sub-agent with its own budget, so orchestrator context pressure is not a valid reason to skip them.
 
 Before constructing the final review briefs, make sure `/qreview`'s SKILL.md is still in context: reload it if the context was compacted since the per-phase reviews, or if you can no longer quote the Spawn brief contract.
 
@@ -435,7 +435,7 @@ Pass the project file path as context so `/qqa` can derive the change scope.
 
 After applying final fixes, stage and commit all remaining changes using Conventional Commits format `<type>(<plan-slug>): <description>` where `<type>` matches the nature of the fix (typically `fix` or `refactor`) and `<plan-slug>` is the literal slug computed at Step 1. For truly inline plans (no project file), use the inline-only format `<type>: <description>` without a scope. Do not push.
 
-**Deploy-terminal plans**: when a deployment/rollout phase (e.g., a `/qconfig-sync` propagation phase) precedes this final review, any Step 9 auto-fix to authored content re-drifts the just-deployed copies. In that case the completion summary MUST flag that a follow-up re-sync is needed to propagate the Step 9 changes, naming the providers that hold generated copies (overlay-bearing Kiro skills, which deploy as merged copies on every platform; symlinked deployments reflect edits automatically). Alternatively, plans whose final phase is deployment may sequence the holistic review before the deploy phase to avoid the redeploy round-trip.
+**Deploy-terminal plans**: when a deployment/rollout phase (e.g., a `/qconfig-sync` propagation phase) precedes this final review, any Step 9 auto-fix to authored content re-drifts the just-deployed copies. In that case the completion summary MUST flag that a follow-up re-sync is needed to propagate the Step 9 changes, naming the providers that hold generated copies (symlinked deployments reflect edits automatically). Alternatively, plans whose final phase is deployment may sequence the holistic review before the deploy phase to avoid the redeploy round-trip.
 
 Append the review log entry using this template:
 

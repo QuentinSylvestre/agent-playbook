@@ -14,7 +14,7 @@ Run the plan-file grammar's deterministic checks against one project file and re
 
 ## The checks
 
-These names are the cross-file citation vocabulary. Every other file (success criteria, call sites, the kiro overlay) cites these names; this section is where their meaning is defined. Names, not numbers.
+These names are the cross-file citation vocabulary. Every other file (success criteria, call sites) cites these names; this section is where their meaning is defined. Names, not numbers.
 
 - **`filename-grammar`** — the plan's basename matches `^[0-9]{6}_[A-Z0-9_]+\.md$` (`YYMMDD_UPPER_SNAKE.md`). PASS for that form. WARN, with the rename, for an active plan carrying the archive convention's time prefix (`YYMMDD-HHMM_NAME.md`) outside `plans/done/`: the plan is still validated. Any other non-matching basename is rejected by the applicability guard (below) with exit 2.
 - **`status-grammar`** — the `> **Status**:` line matches `<State>` or `<State> — <detail>`, where `<State>` ∈ `Exploring | Draft | In Progress | Complete` and `<detail>` is freeform. The match is anchored (a legacy hybrid such as `Complete (implementation + review) — …` is nonconforming, not prefix-passing) and tolerates the optional trailing template lifecycle comment every current plan carries. A missing status line is nonconforming. Emits **FAIL** (see the WARN→FAIL rollout note below for the one-time WARN phase used during introduction).
@@ -80,7 +80,7 @@ SUMMARY<TAB>pass=N warn=N fail=N                     (final line)
 
 ## Failure semantics
 
-**This section is the single owner of FAIL-handling behavior and guard-override discipline.** Call sites and the kiro overlay cite it by name; they never restate it.
+**This section is the single owner of FAIL-handling behavior and guard-override discipline.** Call sites cite it by name; they never restate it.
 
 On a FAIL (script exit 1): **halt**. Present the failing `CHECK` line(s) to the user **verbatim**. The user decides how to proceed. The orchestrator never interprets a FAIL, never works around it, and never re-runs the validator with modified arguments to make the failure disappear. A WARN is surfaced but is not a halt condition.
 

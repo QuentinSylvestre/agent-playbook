@@ -3,7 +3,7 @@
 
 Run through setup.ps1 (Windows) or setup.sh (elsewhere): each finds Python 3.8+ and runs this file
 with the system interpreter in isolated mode (-I), passing its flags through. One implementation for
-every platform; the deploy model (manifest, overlay merge, template render, generated-copy list, lock
+every platform; the deploy model (manifest, template render, lock
 grammar) lives in shared/skills/qconfig-sync/scripts/deploy_model.py, which verify-deployment.py
 checks a deployment against.
 
@@ -28,15 +28,15 @@ never a file the deploy lock names, and never a byte copy of shared/AGENTS.md.
 Home: %USERPROFILE% on Windows (Python ignores HOME there), $HOME elsewhere. A test sandbox sets both,
 plus APPDATA and XDG_CONFIG_HOME.
 
-Kiro overlay merge: for a shared skill, kiro deltas under providers/kiro/skills/<name>/ are appended to
-the deployed copy (OVERLAY.md to SKILL.md, <stem>.OVERLAY.md to <stem>.md; SKILL.OVERLAY.md is
-forbidden). Any overlay makes the skill a generated copy, since one file inside a linked folder cannot
-be overwritten.
+Kiro skills are links, like every other provider's. Until 2026-12 a shared skill with a Kiro overlay
+was deployed as a generated copy (the shared files plus the appended overlay); such a copy left by an
+older run is retired through its lock rows, and the link takes its place.
 
 Deploy lock (~/.agent-playbook/deploy-lock.tsv): names every regular file setup wrote, seed files
 excepted, so a re-run can tell its own unedited files from yours. UTF-8, LF, no BOM; line 1 the
 header; rows kind<TAB>path<TAB>value sorted by code point, one per path and kind class (backup,
-setting, file). Kinds: copy-dir-recursive and merge-file (files of a generated Kiro copy), copy-file and
+setting, file). Kinds: copy-dir-recursive and merge-file (files of a generated Kiro copy an older setup wrote;
+never written now, only retired), copy-file and
 template-file (manifest rows), backup (a .bak setup made; value the sha256 of the .bak, - for a
 folder), setting (kiro-cli/chat.defaultAgent with the value it replaced, - for none; or
 gemini/context.fileName with the prior list). Paths are ~/ with forward slashes. Untrusted input: a
@@ -527,7 +527,6 @@ def make_link(target, link, is_dir):
 
 HOME = ""
 LOCK_FILE = LOCK_JOURNAL = ""
-LOCK_READABLE = False
 LOCK_UNREADABLE = False
 BACKUP_FAILED = 0
 LOCK_HELD = set()       # F(key) of paths this run had to leave alone: never retired
@@ -567,7 +566,7 @@ def wants(name):
 
 
 def read_deploy_lock():
-    global LOCK_READABLE, LOCK_UNREADABLE
+    global LOCK_UNREADABLE
     del LOCK_OLD[:]
     LOCK_OLD_VALUE.clear()
     rows = []
@@ -580,7 +579,6 @@ def read_deploy_lock():
         except (OSError, UnicodeDecodeError):
             parsed = None
         if parsed is not None:
-            LOCK_READABLE = True
             rows = parsed
         else:
             LOCK_UNREADABLE = True
@@ -1091,35 +1089,6 @@ def write_owned_file(kind, dest, data):
     add_lock_row(kind, key, want)
 
 
-def fixture_leftovers(source_dir, dest):
-    """Files under a fixtures folder of the copy at dest, which setup no longer deploys but an older
-    setup did: {rel: (hash, own)}, own when equal to the source file at the same path."""
-    out = {}
-    if not is_dir_entry(dest):
-        return out
-    files, stack = [], [(dest, False)]
-    while stack:
-        d, in_fx = stack.pop()
-        for e in os.scandir(d):
-            full = pj(d, e.name)
-            if is_reparse(full):
-                continue
-            if e.is_dir(follow_symlinks=False):
-                if F(e.name) != F("__pycache__"):
-                    stack.append((full, in_fx or e.name == "fixtures"))
-            elif in_fx:
-                files.append(full)
-    if not files:
-        return out
-    dh = sha_map(files)
-    for f in files:
-        rel = f[len(dest) + 1:]
-        s = pj(source_dir, rel)
-        own = is_regular_file(s) and file_sha(s) == dh[f]
-        out[rel.replace("\\", "/")] = (dh[f], own)
-    return out
-
-
 def lock_retire(prefix):
     """Rows of the previous lock under prefix that this run did not record (their source is gone):
     each file is removed when unchanged since setup wrote it, else backed up; then the empty folders
@@ -1174,92 +1143,6 @@ def lock_retire(prefix):
         say("  REMOVED: %d unchanged file(s) under fixtures/ folders in %s (setup no longer deploys fixtures/ folders)" % (nfx, top))
     for sd in touched:
         remove_empty_dirs(sd)
-
-
-def generated_expected(source_dir, overlay_dir, name):
-    return dm.generated_expected(source_dir, overlay_dir, WIN, warn=warn,
-                                 note=lambda line: say("  SKIPPED EMPTY OVERLAY: " + name))
-
-
-def deploy_generated_copy(source_dir, dest, overlay_dir, name):
-    prefix = "~/.kiro/skills/%s/" % name
-    exp = generated_expected(source_dir, overlay_dir, name)
-    return deploy_generated_copy_to(dest, name, prefix, exp, fixture_leftovers(source_dir, dest))
-
-
-def deploy_generated_copy_to(dest, name, prefix, exp, fx):
-    """An overlay-bearing skill as a generated copy: every expected file's bytes are known first, then
-    only the files that differ are written, each under the ownership rule. A folder at dest that the
-    lock names no file of is setup's when every file in it sits at a path setup writes for the skill
-    (or is a fixtures file equal to its source); any other such folder is yours: KEPT."""
-    cur = {}     # F(rel) -> hash
-    if is_reparse(dest):
-        if engine_link(dest):
-            say("  REMOVE SYMLINK: %s (now a generated copy)" % dest)
-            if not remove_dir_link(dest):
-                return False
-        elif not clear_way_for(dest):
-            return False
-    elif path_exists(dest) and not is_container(dest):
-        if not clear_way_for(dest):
-            return False
-    elif path_exists(dest):
-        for f, h in sha_map(dm.files_no_follow(dest, WIN)).items():
-            cur[F(f[len(dest) + 1:].replace("\\", "/"))] = h
-    locked = {}
-    for c in LOCK_OLD:
-        if c[0] in ("copy-dir-recursive", "merge-file") and c[1].startswith(prefix):
-            locked[F(c[1][len(prefix):])] = c[2]
-    plan = []
-    for rel, e in exp.items():
-        plan.append((own_action(e.hash, cur.get(F(rel), "-"), locked.get(F(rel), "-")), rel))
-    exp_keys = set(F(r) for r in exp)
-    foreign = len([k for k in cur if k not in exp_keys])
-    foreign += len([v for v in fx.values() if not v[1]])
-    if (len(cur) + len(fx)) > 0 and not locked and foreign > 0:
-        say("  KEPT: %s is your own folder; the playbook's %s skill is not deployed there (rename or remove it, then re-run setup, to get the playbook's)" % (dest, name))
-        return False
-    need_dir(dest)
-    if is_reparse(dest) and not O.dry_run:
-        # never write a copy through a link: its files would land wherever the link points
-        fail_path("ERROR: %s is a link, not a folder; the %s skill is not deployed there" % (dest, name))
-        return False
-    n_write = n_backup = n_keep = 0
-    for a, rel in plan:
-        e = exp[rel]
-        full = pj(dest, rel)
-        if a != "keep":
-            if not no_link_parent(full, dest):
-                say("  SKIPPED: %s (a folder above it is a link)" % full)
-                continue
-            if a == "backup" or (a == "write" and path_exists(full)):
-                if backup_path(full) != 0:
-                    continue
-                n_backup += 1
-
-            def write(full=full, e=e):
-                os.makedirs(parent(full), exist_ok=True)
-                if e.src:
-                    shutil.copyfile(e.src, full)
-                else:
-                    write_bytes(full, e.data)
-            act("write " + full, write)
-            n_write += 1
-        else:
-            n_keep += 1
-        add_lock_row(e.kind, prefix + rel, e.hash)
-    fx_rm = sorted(r for r, v in fx.items() if v[1] and F(r) not in locked)
-    if fx_rm:
-        say("  REMOVED: %d unchanged file(s) under fixtures/ folders in %s (setup no longer deploys fixtures/ folders)" % (len(fx_rm), dest))
-        for rel in fx_rm:
-            full = pj(dest, rel)
-            act("remove " + full, lambda full=full: os.unlink(full))
-        remove_empty_dirs(dest)
-    if n_write == 0:
-        say("  OK: %s (generated copy, %d files)" % (dest, n_keep))
-    else:
-        say("  UPDATED: %s (generated copy: %d written, %d backed up, %d unchanged)" % (dest, n_write, n_backup, n_keep))
-    return True
 
 
 def free_real_skill_dir(name):
@@ -1402,26 +1285,14 @@ def uninstall_mode(mode):
 
 def uninstall_generated_copies():
     """The files of the generated Kiro copies the lock names: each removed when unchanged since setup
-    wrote it, else kept; then the empty folders go and setup's backups there are restored. With no
-    readable lock, a file is removed only when it equals what setup would write there now."""
+    wrote it, else kept; then the empty folders go and setup's backups there are restored. Setup no
+    longer writes such copies, so with no readable lock nothing there is known to be setup's: kept."""
     skills_root = pj(HOME, ".kiro/skills")
     names, todo, want = [], [], []
     for c in LOCK_OLD:
         if c[0] not in ("copy-dir-recursive", "merge-file") or not c[1].startswith("~/.kiro/skills/"):
             continue
         want.append((c[1], c[2]))
-    if not LOCK_READABLE:
-        overlay_root = pj(REPO, "providers/kiro/skills")
-        for name, full in list_dirs(pj(SHARED_DIR, "skills")):
-            ov = pj(overlay_root, name)
-            if not os.path.exists(pj(full, "SKILL.md")) or not dm.has_any_overlay(ov):
-                continue
-            exp = generated_expected(full, ov, name)
-            for rel, e in exp.items():
-                want.append(("~/.kiro/skills/%s/%s" % (name, rel), e.hash))
-            for rel, (h, own) in fixture_leftovers(full, pj(skills_root, name)).items():
-                if own:
-                    want.append(("~/.kiro/skills/%s/%s" % (name, rel), h))
     for key, h in want:
         n = key.split("/")[3]
         if n not in names:
@@ -1973,8 +1844,7 @@ def deploy_kiro():
     elif old:
         add_lock_row("setting", LOCK_SETTING_KEY, old)
 
-    # Kiro IDE: steering and plain skills are links into the repo; overlay-bearing skills are generated
-    # copies on every platform (the merge overwrites one file inside the skill folder).
+    # Kiro IDE: steering and skills are links into the repo.
     say("=== Kiro IDE ===")
     steering = pj(HOME, ".kiro/steering")
     skills = pj(HOME, ".kiro/skills")
@@ -1991,27 +1861,21 @@ def deploy_kiro():
 
     managed = []
     say("  Shared skills:")
-    overlay_root = pj(REPO, "providers/kiro/skills")
+    kiro_root = pj(REPO, "providers/kiro/skills")
     for name, full in list_dirs(pj(SHARED_DIR, "skills")):
         if not os.path.exists(pj(full, "SKILL.md")):
             continue
-        ov = pj(overlay_root, name)
         dest = pj(skills, name)
-        if dm.has_any_overlay(ov):
-            deploy_generated_copy(full, dest, ov, name)
-        else:
-            # a real folder here: a generated copy left by an older overlay, or yours
-            if is_dir_entry(dest) and not free_real_skill_dir(name):
-                continue
-            link_dir(full, dest)
+        # a real folder here: a generated copy an older setup wrote for a Kiro overlay, or yours
+        if is_dir_entry(dest) and not free_real_skill_dir(name):
+            continue
+        link_dir(full, dest)
         managed.append(name)
-    if os.path.exists(overlay_root):
+    if os.path.exists(kiro_root):
         say("  Kiro-specific skills:")
-        for name, full in list_dirs(overlay_root):
+        for name, full in list_dirs(kiro_root):
             if not os.path.exists(pj(full, "SKILL.md")):
                 continue
-            if dm.has_any_overlay(pj(overlay_root, name)):
-                continue   # a shared-skill overlay, merged above
             dest = pj(skills, name)
             if is_dir_entry(dest) and not free_real_skill_dir(name):
                 continue
@@ -2064,6 +1928,13 @@ def deploy_kiro():
         if os.path.isdir(sd) and not os.listdir(sd):
             act("remove " + sd, lambda sd=sd: os.rmdir(sd))
             say("  REMOVED stale dir: " + sd)
+    # A steering file removed from the repo leaves its link dangling: no lock row names a link.
+    if os.path.isdir(steering):
+        for n in sorted(os.listdir(steering)):
+            st = pj(steering, n)
+            if is_reparse(st) and not os.path.exists(st) and engine_link(st):
+                remove_file(st)
+                say("  REMOVED stale: %s (dangling)" % st)
 
     say()
     say("=== Verify v3 deployment ===")

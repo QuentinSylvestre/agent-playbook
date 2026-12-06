@@ -271,7 +271,7 @@ When `hook.enabled` is `true`, add a stop hook to the provider's **user-level** 
 
 Both hooks fire only when on a `research/*` branch with a `research.md` present.
 
-**Kiro** — add a `stop` hook entry:
+**Kiro** — add a `stop` hook entry (kiro-cli v3 uses a workspace hook file instead: `providers/kiro/steering/kiro-skill-mechanics.md § /qauto-research Stop hook`):
 
 ```json
 {

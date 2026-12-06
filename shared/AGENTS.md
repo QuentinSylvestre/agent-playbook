@@ -220,13 +220,13 @@ The playbook map and the citation-check guard cite this section by name; **renam
 
 `shared/` is cross-provider — symlinked identically everywhere, so keep it provider-agnostic. `providers/<name>/` is provider-specific.
 
-**Authoring boundary**: shared `SKILL.md` = lean, harness-neutral; `providers/kiro/skills/<name>/OVERLAY.md` = kiro-only discipline delta; `providers/kiro/steering/` = kiro environment rules. Overlays cite shared anchors by **section name or stable step ID, not raw step number**.
+**Authoring boundary**: shared `SKILL.md` = lean, harness-neutral, the same for every provider; `providers/kiro/steering/` = kiro environment rules and the kiro-cli mechanics of shared skills. Steering cites shared anchors by **section name or stable step ID, not raw step number**.
 
-Full layout and overlay-merge conventions: `AGENTS.md § Repository Layout` at the config repo root — project-scoped, not deployed.
+Full layout: `AGENTS.md § Repository Layout` at the config repo root — project-scoped, not deployed.
 
 ## Symlink Safety
 
-Governance files and `skills/` may be symlinks from provider config directories (`~/.claude/`, `~/.codex/`, `~/.gemini/`, `~/.kiro/`) into the config repo. Always edit them **in place** — never delete and recreate. If a symlink has been replaced by a regular file, alert the user immediately. **Overlay-bearing Kiro skills are generated copies** (`shared + overlay`, rebuilt by setup on every platform): edit the config repo source, never the generated file under `~/.kiro/skills/`.
+Governance files and `skills/` may be symlinks from provider config directories (`~/.claude/`, `~/.codex/`, `~/.gemini/`, `~/.kiro/`) into the config repo. Always edit them **in place** — never delete and recreate. If a symlink has been replaced by a regular file, alert the user immediately.
 
 Full detail: `AGENTS.md § Symlink Safety` at the config repo root — project-scoped, not deployed.
 

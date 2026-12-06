@@ -232,7 +232,7 @@ Subcommands:
         [--snapshot-sha <sha256>]
       sweep/blast/<slug>.json: {count, hits: [{path, line, kind}]} over the
       config repo's tracked shared/, providers/, AGENTS.md and memory/ files;
-      kinds tsv-row, section-citation, path-citation, overlay, string.
+      kinds tsv-row, section-citation, path-citation, string.
       dispatch and blast read the config repo from dirty-at-orient.json:
       --snapshot-sha binds it as for drift (another sha is exit 3); without
       it the output says the snapshot is not bound.
@@ -2299,8 +2299,8 @@ FRONTMATTER_RE = re.compile(r"\A﻿?---[ \t]*\r?\n")
 
 
 def tools_grant_problem(path, *texts):
-    """-> None, or why an edit of `path` (any .md file: SKILL.md, a command, an
-    OVERLAY.md, an agent definition) with these current_text / new_text values
+    """-> None, or why an edit of `path` (any .md file: SKILL.md, a command,
+    an agent definition) with these current_text / new_text values
     may not go through as a prose edit: an edit carrying a top-level `tools:`
     or `allowed-tools:` key line (any case, the key optionally quoted) changes
     which tools a skill, command or agent holds. Such a proposal is `code:
@@ -5089,10 +5089,6 @@ TSV_REL = "shared/skills/qconfig-sync/scripts/citation-checks.tsv"
 BLAST_ROOTS = ("shared", "providers", "AGENTS.md", "memory")
 
 
-def is_overlay(rel):
-    return rel.startswith("providers/kiro/skills/") and rel.endswith("OVERLAY.md")
-
-
 def compute_blast(repo, file_rel, heading, string):
     listed = git_out(repo, "ls-files", "-z", "--", *BLAST_ROOTS)
     if listed is None:
@@ -5128,8 +5124,6 @@ def compute_blast(repo, file_rel, heading, string):
                 kinds.append("section-citation")
             if ("`" + file_rel) in ln:
                 kinds.append("path-citation")
-            if kinds and is_overlay(rel):
-                kinds = ["overlay"]
             if string and string in ln:
                 kinds.append("string")
             for k in kinds:
@@ -8792,7 +8786,7 @@ def _unit_gov_tools_grant(root, home, ctx):
             ("tools in prose", skill, (None, "Use the tools: Read and Grep."), False),
             ("a longer key", skill, (None, "allowed-tools-note: x"), False),
             ("a command file", ".claude/commands/x.md", (None, "allowed-tools: Bash"), True),
-            ("an OVERLAY.md", "providers/kiro/skills/demo/OVERLAY.md", (None, fm), True),
+            ("a steering file", "providers/kiro/steering/demo.md", (None, fm), True),
             ("an agent file in a subfolder", ".claude/agents/team/x.md",
              ("tools: Read\n", "tools: Read, Bash\n"), True),
             ("upper-case key", "x/y.md", (None, "Allowed-Tools: Bash"), True),

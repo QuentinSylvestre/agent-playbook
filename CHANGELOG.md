@@ -47,6 +47,18 @@ All notable changes to this project are recorded here. The format follows
 - `/qdream`'s sweep Report shows the share of weighted tokens its phase agents spent, recorded
   as `phase_weighted_tokens` in the state file's cost record.
 
+### Removed
+
+- Kiro overlays. A shared skill is now the same file on every provider, and every Kiro skill
+  deploys as a link. The 16 `OVERLAY.md` files and the `kiro-governance-discipline.md` steering
+  file, which restated rules for a weaker model, are deleted. The kiro-cli mechanics they also
+  held moved to two on-demand steering files: `qdream-kiro-sweep.md` (the `/qdream` full sweep)
+  and `kiro-skill-mechanics.md` (reviews through `run_workflow`, the `/qauto-research` hook).
+- The overlay merge and generated copies in setup, `deploy_model.py` and `verify-deployment.py`,
+  with the `AMBIGUOUS_SKILL` status. The first setup run after the update retires each generated
+  copy an older run wrote and links the skill; until then `verify-deployment` reports it as
+  `NOT_SYMLINK`. On kiro-cli, Major-tier per-phase reviews now follow the shared default effort.
+
 ### Fixed
 
 - A store repo created by setup now ignores `scratch/`, and no longer reserves `visualizations/`.

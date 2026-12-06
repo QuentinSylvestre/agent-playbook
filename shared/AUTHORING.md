@@ -3,11 +3,11 @@
 Authoring-time governance for the agent-playbook repo: conventions for writing a
 `SKILL.md` and a guard script, the rule for writing a measured claim, and the
 rule governing when new formalism is allowed at all. Read this when creating or
-substantially editing a skill, an overlay, a guard script, or a governance file
+substantially editing a skill, a steering file, a guard script, or a governance file
 — not during ordinary work in a consuming project.
 
 Topic memory for this work: `memory/topics/playbook-authoring.md` holds the user's learned
-patterns for editing governance, skills, overlays, guard scripts and the memory sweep. Read it
+patterns for editing governance, skills, steering, guard scripts and the memory sweep. Read it
 alongside this file.
 
 Lazily loaded. `shared/AGENTS.md` keeps the two section headings (`## SKILL.md
@@ -23,7 +23,7 @@ here, so existing citations to those heading names continue to resolve.
 - **State when NOT to use a skill**: where misuse is plausible, a non-applicability note routes to the correct alternative.
 - **A `description` says what the skill does and when to pick it over its nearest neighbour**, plus any precondition or destructive effect a caller must know before invoking it. Rationale, history, the full when-NOT-to-use routing and anything another skill's description already says go in the body. Every session's skill listing carries the description, and the model triggers on it, so each word is a fixed cost. Apply it when a description is next edited; existing descriptions are not findings until then.
 - **Closed-set choices name a positive fallback**: when the model picks from a fixed set (tier, persona, verdict), name the specific in-set member the choice falls back to — `Senior engineer` for personas, `Standard` for plan tier. Define the fallback by what it **is**, never by what it is not: "anything unrecognised" names no member, so an out-of-set answer quietly becomes a new category.
-- **Write a shared skill as deviations from the model's default behaviour, not as a tutorial.** A frontier model already knows the topic; name the default habits to steer away from and what to do instead. Kiro overlays are the sanctioned exception (`shared/AGENTS.md § Repository Layout`). This is the authoring-time counterpart of the Proportionality/Leanness review standard (`shared/skills/qreview/SKILL.md § Standards union`). Measured on one eval (codex GPT-5.6, Rust Zstd, 160 runs per condition, 2026-09, danluu.com/agentic-testing): a 5-bullet nudge skill had the highest share of fully correct runs, while a 20k-token tutorial skill raised cost 26–41% without improving correctness.
+- **Write a shared skill as deviations from the model's default behaviour, not as a tutorial.** A frontier model already knows the topic; name the default habits to steer away from and what to do instead. This is the authoring-time counterpart of the Proportionality/Leanness review standard (`shared/skills/qreview/SKILL.md § Standards union`). Measured on one eval (codex GPT-5.6, Rust Zstd, 160 runs per condition, 2026-09, danluu.com/agentic-testing): a 5-bullet nudge skill had the highest share of fully correct runs, while a 20k-token tutorial skill raised cost 26–41% without improving correctness.
 
 ## Script Authoring
 

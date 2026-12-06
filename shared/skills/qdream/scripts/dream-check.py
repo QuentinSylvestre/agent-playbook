@@ -7,9 +7,7 @@ Subcommands:
       Word counts (whitespace-separated tokens, as `wc -w` in a UTF-8 locale;
       a C locale skips lone non-ASCII tokens such as an em dash) of the core
       skill load and the lightweight load (core plus the named sections,
-      extracted fence-aware), with the Kiro additions (kiro core: core plus
-      the core OVERLAY.md; kiro lightweight: lightweight plus both overlays)
-      reported for information. Compared with the pinned budgets; while they are
+      extracted fence-aware). Compared with the pinned budgets; while they are
       unpinned it prints the numbers and exits 0. Exit 1 only over a pinned
       budget or when a named section is missing. Also prints a `memory` row:
       the words of <repo>/memory/MEMORY.md + HIGHER_ORDER.md (counted by
@@ -148,9 +146,6 @@ LIGHTWEIGHT_SECTIONS = [
      ("### Provenance re-open & auto-demotion",)),
     ("shared/AGENTS.md", "### Write-time quality gates", ()),
 ]
-# Kiro appends these to the deployed files, so they load with them.
-KIRO_EXTRA = [("providers/kiro/skills/qdream/OVERLAY.md", None, ()),
-              ("providers/kiro/skills/qdream/memory-rules.OVERLAY.md", None, ())]
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
 
@@ -379,15 +374,6 @@ def budget_report(repo, core_budget, light_budget, memory_budget=None):
         light += n
         parts.append("  lightweight %s § %s%s: %d" % (
             rel, sec, (" (without %s)" % ", ".join(ex)) if ex else "", n))
-    kiro = kiro_core = 0
-    for rel, sec, ex in KIRO_EXTRA:
-        p = Path(repo) / rel
-        if p.is_file():
-            n = words(load_part(repo, rel, sec, ex))
-            kiro += n
-            if rel == KIRO_EXTRA[0][0]:
-                kiro_core = n
-            parts.append("  kiro %s: %d" % (rel, n))
     code = EXIT_OK
     for name, got, pinned in (("core", core, core_budget), ("lightweight", light, light_budget)):
         if pinned is None:
@@ -408,10 +394,6 @@ def budget_report(repo, core_budget, light_budget, memory_budget=None):
         else:
             lines.append("budget: memory %d/%d%s%s (memory/MEMORY.md + memory/HIGHER_ORDER.md; warn only)"
                          % (mem_words, memory_budget, " OVER" if mem_words > memory_budget else "", note))
-    lines.append("budget: kiro core %d words (core + %d of the Kiro core OVERLAY.md; information only)"
-                 % (core + kiro_core, kiro_core))
-    lines.append("budget: kiro lightweight %d words (lightweight + %d of Kiro overlays; information only)"
-                 % (light + kiro, kiro))
     return code, lines + parts
 
 
@@ -648,7 +630,7 @@ def _case_budget():
             row = [ln for ln in lines if ln.startswith("budget: memory ")]
             if row != ["budget: memory unavailable (OSError: qmemory-eval.py not found; warn only)"]:
                 fails.append("counter failure: row %r" % row)
-            if not any(ln.startswith("budget: kiro lightweight ") for ln in lines):
+            if not any(ln.startswith("budget: lightweight ") for ln in lines):
                 fails.append("counter failure dropped the other lines")
     finally:
         dm.memory_budget = saved
@@ -733,8 +715,7 @@ def load_block_commands(core_text):
 
 def _case_load_block():
     """LIGHTWEIGHT_SECTIONS must equal the extract commands of the core's
-    first Load fence; the Kiro fence's sections must exist in the Kiro
-    memory-rules overlay."""
+    first Load fence, the only fence of the Load step."""
     fails = []
     # A ctx with a home that holds no work folder: this case never reads the
     # real HOME's manifest, so a deployed copy fails here (naming the cause)
@@ -746,21 +727,13 @@ def _case_load_block():
                  ["needs the config repo's checkout; run the selftest from "
                   "shared/skills/qdream/scripts (%s)" % e])]
     fences = load_block_commands(dm.read_text(repo / "shared/skills/qdream/SKILL.md"))
-    if len(fences) < 2:
-        fails.append("expected the Load fence and the Kiro fence, found %d fence(s)" % len(fences))
+    fences = [f for f in fences if f]
+    if len(fences) != 1:
+        fails.append("expected the Load fence alone, found %d fence(s)" % len(fences))
     else:
         want = [(f, s, tuple(ex)) for f, s, ex in LIGHTWEIGHT_SECTIONS]
         if fences[0] != want:
             fails.append("LIGHTWEIGHT_SECTIONS %r != core Load block %r" % (want, fences[0]))
-        overlay = dm.read_text(repo / KIRO_EXTRA[1][0])
-        for f, s, ex in fences[1]:
-            if f != "shared/skills/qdream/memory-rules.md":
-                fails.append("Kiro fence reads %r, expected memory-rules.md" % f)
-            try:
-                if section_text(overlay, s, ex) is None:
-                    fails.append("Kiro fence section %r not in %s" % (s, KIRO_EXTRA[1][0]))
-            except Failure as e:
-                fails.append(str(e))
     return [("budget/load-block-matches-lightweight-sections", fails)]
 
 

@@ -28,14 +28,13 @@ templates and seeds. Each row has a kind:
 - `copy-file`: copied.
 
 Skills are dynamic. Each provider gets one link per shared skill inside its own `skills/` folder,
-never a link of the whole folder, so its other skills stay. A Kiro skill with an overlay is a
-generated copy: shared `SKILL.md` + `OVERLAY.md`.
+never a link of the whole folder, so its other skills stay.
 
 Three scripts keep the deployment honest:
 
 - `setup/setup.py` deploys, on every platform (`setup.sh` and `setup.ps1` only find Python and run
-  it). It writes from `deploy_model.py`, which owns the manifest, the overlay merge, the template
-  render and the deploy lock.
+  it). It writes from `deploy_model.py`, which owns the manifest, the template render and the
+  deploy lock.
 - `verify-deployment.py` checks a deployment against the manifest, through the same module. Golden
   files written by the old shell installers pin the module's merge and render bytes.
 - `setup/test_setup.py` deploys into sandbox homes and checks the ownership, co-existence, re-run

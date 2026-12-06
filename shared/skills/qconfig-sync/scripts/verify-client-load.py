@@ -13,7 +13,7 @@ frontmatter the client rejects, a client-side disabled list, a stale cache).
 Clients checked: those the pointer file `~/.agent-playbook/config` names in `providers=` (override the file
 with --pointer). A client is checked only when its binary is on PATH. Expected skills, per client: every
 shared/skills/*/SKILL.md folder (not `synced`, not a dot or `.bucket-` folder), plus for Kiro every
-providers/kiro/skills/* folder that has a SKILL.md and no OVERLAY.md (a standalone Kiro skill). This is the
+providers/kiro/skills/* folder that has a SKILL.md (a Kiro-only skill). This is the
 set verify-skills.py checks and the set setup deploys.
 
 Statuses, one tab-separated line each:
@@ -196,7 +196,7 @@ def expected_skills(repo, client):
     if client == "kiro":
         roots.append(("providers/kiro/skills", True))
     names = set()
-    for root_rel, standalone_only in roots:
+    for root_rel, _kiro_only in roots:
         root = os.path.join(repo, *root_rel.split("/"))
         if not os.path.isdir(root):
             continue
@@ -205,8 +205,6 @@ def expected_skills(repo, client):
                 continue
             d = os.path.join(root, folder)
             if not os.path.isfile(os.path.join(d, "SKILL.md")):
-                continue
-            if standalone_only and os.path.exists(os.path.join(d, "OVERLAY.md")):
                 continue
             names.add(folder)
     return sorted(names)
@@ -427,16 +425,13 @@ def selftest():
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(data)
 
-    def make_repo(shared, kiro_standalone=(), kiro_overlay=(), extra=None):
+    def make_repo(shared, kiro_standalone=(), extra=None):
         counter[0] += 1
         root = os.path.join(tmp, "repo%d" % counter[0])
         write(os.path.join(root, "shared", "AGENTS.md"), "x\n")
         for n in shared:
             write(os.path.join(root, "shared", "skills", n, "SKILL.md"), "---\nname: %s\n---\n" % n)
         for n in kiro_standalone:
-            write(os.path.join(root, "providers", "kiro", "skills", n, "SKILL.md"), "---\nname: %s\n---\n" % n)
-        for n in kiro_overlay:
-            write(os.path.join(root, "providers", "kiro", "skills", n, "OVERLAY.md"), "overlay\n")
             write(os.path.join(root, "providers", "kiro", "skills", n, "SKILL.md"), "---\nname: %s\n---\n" % n)
         for rel in (extra or ()):
             write(os.path.join(root, *rel.split("/")), "x\n")
@@ -499,12 +494,12 @@ def selftest():
         return [l.split("\t") for l in out if l.startswith(status + "\t")]
 
     shared = sorted(set(g_names))
-    repo = make_repo(shared + ["qonly-in-repo"], kiro_standalone=["qkirostd"], kiro_overlay=["qdev"],
+    repo = make_repo(shared + ["qonly-in-repo"], kiro_standalone=["qkirostd"],
                      extra=["shared/skills/synced/notes.md", "shared/skills/.hidden/SKILL.md",
                             "shared/skills/.bucket-x/SKILL.md", "shared/skills/qnoskill/README.md"])
     chk("discovery: shared skills with a SKILL.md only (no synced, dot, bucket or SKILL-less folder)",
         expected_skills(repo, "gemini") == sorted(shared + ["qonly-in-repo"]), "%r" % expected_skills(repo, "gemini"))
-    chk("discovery: Kiro adds a standalone skill and skips an overlay folder",
+    chk("discovery: Kiro adds its own skills",
         expected_skills(repo, "kiro") == sorted(shared + ["qonly-in-repo", "qkirostd"]), "%r" % expected_skills(repo, "kiro"))
 
     # evaluate(parsers) -> list of failed case names; used for the real parsers and for each mutant

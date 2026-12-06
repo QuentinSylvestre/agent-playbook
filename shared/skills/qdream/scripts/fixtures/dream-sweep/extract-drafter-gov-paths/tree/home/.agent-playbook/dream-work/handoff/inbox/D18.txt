@@ -10,7 +10,7 @@ Done.
   "blast_count": 0,
   "blast_edits": [
     {
-      "path": "providers/kiro/skills/demo/OVERLAY.md",
+      "path": "providers/kiro/steering/demo.md",
       "heading": "H",
       "current_text": "old",
       "new_text": "new"

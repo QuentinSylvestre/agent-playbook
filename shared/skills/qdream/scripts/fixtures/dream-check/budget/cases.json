@@ -6,8 +6,6 @@
   "budget_lines": [
     "budget: core 18 words -- unpinned",
     "budget: lightweight 90 words -- unpinned",
-    "budget: kiro core 21 words",
-    "budget: kiro lightweight 97 words",
     "budget: memory 17 words -- unpinned (warn only)",
     "lightweight shared/skills/qdream/memory-rules.md § ## Memory File Format (without ### [improvement_signal] sub-form, ### Governance-conflict adjudication): 24",
     "lightweight shared/skills/qdream/memory-rules.md § ## Dedup Check Procedure (without ### Native-memory harvest dedup): 12",

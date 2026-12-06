@@ -1,7 +1,7 @@
 # schema-version: 1
 # Deployment inventory manifest for agent-playbook.
 # Format: kind<TAB>dest<TAB>source<TAB>mode
-# - kind: symlink-file | symlink-dir | copy-file | copy-dir-recursive | merge-file
+# - kind: symlink-file | symlink-dir | copy-file | copy-dir-recursive
 #         | template-file | seed-file
 # - template-file: copied with {{USER_HOME}} / {{PLAYBOOK_ROOT}} substituted at deploy
 #   time. Tokens expand to the platform-native root written with forward slashes
@@ -23,13 +23,12 @@
 # - source: repo-relative path to the source file/dir
 # - mode: claude | codex | gemini | kiro-always | kiro
 # Consumers: deploy_model.py (read by setup/setup.py, verify-deployment.py and verify-mass.py)
-# Dynamic entries (per-skill symlinks/copies, overlay merges) are NOT listed here: every
+# Dynamic entries (the per-skill links) are NOT listed here: every
 # provider gets one link per shared skill inside its own skills/ folder (never a link of
 # the whole folder), so its other skills stay.
 # They remain auto-discovered at runtime from the filesystem.
 # Mode `kiro` rows are symlinked on every platform (Windows copy mode was retired
-# 2026-09-20). Overlay-bearing Kiro skills are the only generated copies, and they are
-# dynamic entries, not manifest rows.
+# 2026-09-20; Kiro overlays and their generated copies were removed 2026-12).
 
 # --- Claude Code ---
 symlink-file	~/.claude/CLAUDE.md	shared/AGENTS.md	claude
@@ -85,7 +84,8 @@ symlink-file	~/.kiro/steering/kiro-guidelines.md	providers/kiro/steering/kiro-gu
 symlink-file	~/.kiro/steering/kiro-cli-local-data.md	providers/kiro/steering/kiro-cli-local-data.md	kiro
 symlink-file	~/.kiro/steering/memory-sources.md	providers/kiro/steering/memory-sources.md	kiro
 symlink-file	~/.kiro/steering/powershell-syntax.md	providers/kiro/steering/powershell-syntax.md	kiro
-symlink-file	~/.kiro/steering/kiro-governance-discipline.md	providers/kiro/steering/kiro-governance-discipline.md	kiro
+symlink-file	~/.kiro/steering/kiro-skill-mechanics.md	providers/kiro/steering/kiro-skill-mechanics.md	kiro
+symlink-file	~/.kiro/steering/qdream-kiro-sweep.md	providers/kiro/steering/qdream-kiro-sweep.md	kiro
 symlink-file	~/.kiro/steering/session-tab-title.md	providers/kiro/steering/session-tab-title.md	kiro
 symlink-file	~/.kiro/steering/subagent-session-recovery.md	providers/kiro/steering/subagent-session-recovery.md	kiro
 symlink-file	~/.kiro/steering/mcp-troubleshooting.md	providers/kiro/steering/mcp-troubleshooting.md	kiro

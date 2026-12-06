@@ -86,7 +86,7 @@ Signal catalog of recurring agent-failure patterns. Each entry: `### name` (unde
 
 **Description**: A governance rule states a general prohibition and then lists example instances of the rationalization it forbids. The agent treats the list as the rule's full extent and acts on a neighbouring shape the list does not name — believing itself compliant, because its case is not enumerated. Distinct from `governance_rule_ignored` (acting against a rule squarely on point) and `fast_exit_exploitation` (exploiting a sanctioned skip gate).
 
-**Session signals**: Agent prose that recites the enumerated exceptions and then distinguishes its own case from each of them ("Per the gate: … But this is X, so I'll proceed"); a governance file whose own text records that its exception list has been extended by past bypasses; the bypassed action is benign, so no user correction follows. Observed at ≥4 occurrences across ≥3 sites (qconfig-sync Step 1, qexplore Step 1 Non-bypasses, kiro-governance-discipline). The recurring repair — appending a closure clause per site after the fact — is what a named archetype pre-empts.
+**Session signals**: Agent prose that recites the enumerated exceptions and then distinguishes its own case from each of them ("Per the gate: … But this is X, so I'll proceed"); a governance file whose own text records that its exception list has been extended by past bypasses; the bypassed action is benign, so no user correction follows. Observed at ≥4 occurrences across ≥3 sites (qconfig-sync Step 1, qexplore Step 1 Non-bypasses, the retired `kiro-governance-discipline` steering file). The recurring repair — appending a closure clause per site after the fact — is what a named archetype pre-empts.
 
 ### ceremony_not_downgraded_at_convergence
 

@@ -31,7 +31,7 @@ Output: one line per check, in a fixed order --
   <name>  <exit>  <seconds>  <flagged>  <verdict>
 <flagged> counts output lines (stdout and stderr) carrying a status token the skill says to surface:
 FAIL, FAILED, SKIP, SKIPPED, DRIFT, DRIFTED, MISSING, MISSING_PATH, MISSING_ANCHOR, OVER, WARN, WARNING,
-INACTIVE, ORPHAN, WRONG_TARGET, NOT_SYMLINK, AMBIGUOUS_SKILL (upper case, as whole words), except a line that starts
+INACTIVE, ORPHAN, WRONG_TARGET, NOT_SYMLINK (upper case, as whole words), except a line that starts
 with its own pass status (OK, ok, PASS), such as an OK line naming a step ID. A non-zero count on a
 passing check is still to be read: SKIP, WARN and ORPHAN lines never change an exit code.
 <verdict> is PASS (exit 0), FAIL (exit 1, or any other non-zero exit), COULD-NOT-RUN (exit 2: the check
@@ -59,7 +59,7 @@ DEFAULT_REPO = HERE.parents[3]  # scripts -> qconfig-sync -> skills -> shared ->
 WINDOWS = os.name == "nt"
 TIMEOUT_S = 900
 FLAG_RE = re.compile(r"\b(FAIL(ED)?|SKIP(PED)?|DRIFT(ED)?|MISSING(_PATH|_ANCHOR)?|OVER|WARN(ING)?|INACTIVE|ORPHAN"
-                     r"|WRONG_TARGET|NOT_SYMLINK|AMBIGUOUS_SKILL)\b")
+                     r"|WRONG_TARGET|NOT_SYMLINK)\b")
 # A line whose own status is a pass is never flagged, whatever it names: verify-citations prints
 # "OK<TAB>GAT-DRIFT<TAB>..." for the stable step ID GAT-DRIFT.
 PASS_LINE_RE = re.compile(r"^\s*(OK|ok|PASS)\b")

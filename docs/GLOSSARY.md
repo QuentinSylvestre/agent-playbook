@@ -29,5 +29,4 @@ governance avoids them; so should contributions. The canonical list for the memo
 | **Handoff file** | A work-folder file carrying sweep state between phases. Not "checkpoint". |
 | **Drafter** | The read-only agent that prepares gate proposal text. Not "writer". |
 | **Project file / plan** | The Markdown plan `/qplan` writes and `/qdev` executes, archived by `/qclose`. |
-| **Overlay** | `providers/kiro/skills/<name>/OVERLAY.md` (or `<stem>.OVERLAY.md`): Kiro-only text appended to a shared skill file at deploy time. |
 | **Guard script** | A stdlib-only Python check with its own `--selftest`, run by `run-checks.py` and CI. |

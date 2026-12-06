@@ -30,7 +30,7 @@ per-run assertions are kept. The twin comparisons (setup-parity, merge, render a
 checks) are not ported: deploy_model.py's golden files replace merge and render.
 
   deploy       parity_sec_setup_verify (SETUP-VERIFY: a fresh deploy verifies clean under
-               verify-deployment.py, no MISSING/WRONG_TARGET/NOT_SYMLINK/DRIFTED/AMBIGUOUS_SKILL; the
+               verify-deployment.py, no MISSING/WRONG_TARGET/NOT_SYMLINK/DRIFTED; the
                all-OK case; NO-REWRITE: a second run, started through the repo's 8.3 short path when it
                has one, rewrites nothing) and the inventory check at the top of the script, replaced:
                every path `verify-deployment.py --list` names exists after a fresh deploy, and the
@@ -90,7 +90,7 @@ VENV_PY = os.path.join(VENV_DIR, "Scripts", "python.exe") if WIN else os.path.jo
 BOOT_DIR = REPO   # replaced by --bootstraps
 SETUP = os.path.join(HERE, "setup.py")   # replaced by --setup
 PROVIDERS3 = "claude,codex,gemini"
-BAD_VERIFY = re.compile(r"^(MISSING|WRONG_TARGET|NOT_SYMLINK|DRIFTED|AMBIGUOUS_SKILL)\t", re.M)
+BAD_VERIFY = re.compile(r"^(MISSING|WRONG_TARGET|NOT_SYMLINK|DRIFTED)\t", re.M)
 
 
 # --- results ---------------------------------------------------------------------------------
@@ -267,7 +267,7 @@ def assert_real_dir_chain(p, top):
     cur = p
     while len(cur) > len(top) and F(cur) != F(top):
         if os.path.islink(cur):
-            raise RuntimeError("fixture assumption broken: %s is a link (expected a generated copy)" % cur)
+            raise RuntimeError("fixture assumption broken: %s is a link (expected a real folder)" % cur)
         nxt = os.path.dirname(cur)
         if nxt == cur:
             break
@@ -679,25 +679,50 @@ def scenario_dry_run(c):
 
 # --- scenario: ownership (the chain) -----------------------------------------------------------------------
 
+def own_real_dir(sk, name):
+    """A real, empty-or-new folder at a Kiro skill name: the link setup made there is taken away first, so
+    no fixture write can reach into the repo."""
+    p = os.path.join(sk, name)
+    if os.path.islink(p):
+        remove_link(p)
+    os.makedirs(p, exist_ok=True)
+    assert_real_dir_chain(p, os.path.dirname(sk))
+    return p
+
+
+def own_legacy_copy(box, name, rels):
+    """A generated copy as a setup before 2026-12 left it: a real folder holding the shared skill's files
+    rels, each named by a lock row (SKILL.md as merge-file, the rest as copy-dir-recursive)."""
+    sk = os.path.join(box.home, ".kiro", "skills")
+    p = own_real_dir(sk, name)
+    for rel in rels:
+        dst = os.path.join(p, *rel.split("/"))
+        cp(os.path.join(REPO, "shared", "skills", name, *rel.split("/")), dst)
+        lock_add(box.home, "merge-file" if rel == "SKILL.md" else "copy-dir-recursive",
+                 "~/.kiro/skills/%s/%s" % (name, rel), sha(dst))
+    return p
+
+
+FXD = "scripts/fixtures/dream-check/budget"
+LEGACY_RX = r"^(copy-dir-recursive|merge-file)\t~/\.kiro/skills/%s/"
+
+
 def own_plant(box):
     sb, k = box.home, os.path.join(box.home, ".kiro")
     sk = os.path.join(k, "skills")
-    for name in ("qdev", "qreview", "qexplore", "qplan", "qdream", "qextract", "qtest", "qqa"):
-        assert_real_dir_chain(os.path.join(sk, name), k)
-        if os.path.islink(os.path.join(sk, name)):
-            raise RuntimeError("%s is a link, not a generated copy" % name)
-    # 1. a file of yours inside a generated copy
+    for name in ("qdev", "qreview", "qdream", "qcouncil", "qhandoff", "qclose"):
+        if not os.path.islink(os.path.join(sk, name)):
+            raise RuntimeError("%s is not a link after a first deploy" % name)
+    # 1. an older generated copy, every file unchanged (one under fixtures/): retired, and the skill linked
+    own_legacy_copy(box, "qdream", ["SKILL.md", "memory-rules.md", FXD + "/cases.json"])
+    # 2. an older generated copy, unchanged, beside a file of yours: kept whole
+    own_legacy_copy(box, "qdev", ["SKILL.md", "recovery.md"])
     wt(os.path.join(sk, "qdev", "my-notes.md"), "mine\n")
-    # 2. a file of a generated copy, edited
-    cp(os.path.join(sk, "qdev", "SKILL.md"), box.aux("qdev-skill.orig"))
-    ab(os.path.join(sk, "qdev", "SKILL.md"), b"edited qdev\n")
-    cp(os.path.join(sk, "qdev", "SKILL.md"), box.aux("qdev-skill.edited"))
-    # 3. a folder of yours at an overlay-bearing skill's name, with no lock rows
-    rmtree_safe(os.path.join(sk, "qreview"))
-    wt(os.path.join(sk, "qreview", "SKILL.md"), "user qreview\n")
-    wt(os.path.join(sk, "qreview", "my-own.md"), "my own\n")
-    cp(os.path.join(REPO, "shared", "skills", "qreview", "full-effort.md"), os.path.join(sk, "qreview", "full-effort.md"))
-    lock_drop_prefix(sb, "~/.kiro/skills/qreview/")
+    # 3. a folder of yours at a skill's name, with no lock rows, one file equal to the shared one
+    p = own_real_dir(sk, "qreview")
+    wt(os.path.join(p, "SKILL.md"), "user qreview\n")
+    wt(os.path.join(p, "my-own.md"), "my own\n")
+    cp(os.path.join(REPO, "shared", "skills", "qreview", "full-effort.md"), os.path.join(p, "full-effort.md"))
     # 4. a copy-file row, edited
     wt(os.path.join(k, "AUTHORING.md"), "edited authoring\n")
     # 5. a foreign symlink at a link path
@@ -715,84 +740,52 @@ def own_plant(box):
     # 7. a locked file whose source is gone, edited since setup wrote it
     wt(os.path.join(sk, "qgone2", "SKILL.md"), "edited gone\n")
     lock_add(sb, "merge-file", "~/.kiro/skills/qgone2/SKILL.md", sha(os.path.join(sk, "qgone", "SKILL.md")))
-    # 8. a locked file setup wrote in an older version, unedited: replaced, no backup
-    cp(os.path.join(sk, "qexplore", "SKILL.md"), box.aux("qexplore-skill.orig"))
-    wt(os.path.join(sk, "qexplore", "SKILL.md"), "an older merge\n")
-    lock_drop_line(sb, "\t~/.kiro/skills/qexplore/SKILL.md\t")
-    lock_add(sb, "merge-file", "~/.kiro/skills/qexplore/SKILL.md", sha(os.path.join(sk, "qexplore", "SKILL.md")))
-    # 9. a folder of yours with a SKILL.md at a plain skill's name (a link there before)
-    p = os.path.join(sk, "qcouncil")
-    if os.path.islink(p):
-        remove_link(p)
-    wt(os.path.join(p, "SKILL.md"), "user qcouncil\n")
-    # 10. an older generated copy the lock names no file of, every file at a path setup writes, one edited
-    cp(os.path.join(sk, "qplan", "SKILL.md"), box.aux("qplan-skill.orig"))
-    wt(os.path.join(sk, "qplan", "SKILL.md"), "an older qplan\n")
-    lock_drop_prefix(sb, "~/.kiro/skills/qplan/")
-    # 11. a plain skill's folder holding a file setup wrote, unchanged, beside a file of yours
-    p = os.path.join(sk, "qhandoff")
-    if os.path.islink(p):
-        remove_link(p)
-    cp(os.path.join(REPO, "shared", "skills", "qhandoff", "SKILL.md"), os.path.join(p, "SKILL.md"))
+    # 8. a folder of yours with a SKILL.md at a skill's name (a link there before)
+    wt(os.path.join(own_real_dir(sk, "qcouncil"), "SKILL.md"), "user qcouncil\n")
+    # 9. a skill's folder holding one file an older setup wrote, unchanged, beside a file of yours
+    p = own_legacy_copy(box, "qhandoff", ["SKILL.md"])
     wt(os.path.join(p, "mine.md"), "mine\n")
-    lock_add(sb, "copy-dir-recursive", "~/.kiro/skills/qhandoff/SKILL.md", sha(os.path.join(p, "SKILL.md")))
-    #     the same with the file setup wrote edited since
-    p = os.path.join(sk, "qclose")
-    if os.path.islink(p):
-        remove_link(p)
+    # 10. an older generated copy with no file of yours, one of its files edited since setup wrote it
+    p = own_real_dir(sk, "qclose")
     shared_close = rb(os.path.join(REPO, "shared", "skills", "qclose", "SKILL.md"))
     wb(os.path.join(p, "SKILL.md"), shared_close + b"edited qclose\n")
     cp(os.path.join(p, "SKILL.md"), box.aux("qclose-skill.edited"))
-    wt(os.path.join(p, "mine.md"), "mine\n")
-    lock_add(sb, "copy-dir-recursive", "~/.kiro/skills/qclose/SKILL.md", hashlib.sha256(shared_close).hexdigest())
-    # 12. a file of a generated copy whose name and lock row differ from the source only in letter case
-    if WIN:
-        f = os.path.join(sk, "qtest", "plan-process.md")
-        os.rename(f, os.path.join(sk, "qtest", "x.tmp"))
-        os.rename(os.path.join(sk, "qtest", "x.tmp"), os.path.join(sk, "qtest", "PLAN-process.md"))
-        lock_drop_line(sb, "\t~/.kiro/skills/qtest/plan-process.md\t")
-        lock_add(sb, "copy-dir-recursive", "~/.kiro/skills/qtest/PLAN-process.md", sha(os.path.join(sk, "qtest", "PLAN-process.md")))
-    # 13. an edited template-file row
+    lock_add(sb, "merge-file", "~/.kiro/skills/qclose/SKILL.md", hashlib.sha256(shared_close).hexdigest())
+    # 11. an edited template-file row
     cp(os.path.join(k, "agents", "kiro_default.md"), box.aux("kiro-default.orig"))
     ab(os.path.join(k, "agents", "kiro_default.md"), b"edited template\n")
     cp(os.path.join(k, "agents", "kiro_default.md"), box.aux("kiro-default.edited"))
-    # 14. a folder above a generated copy's file is a link: that file is skipped
-    os.makedirs(box.aux("linked-refs"))
-    refs = os.path.join(sk, "qextract", "references")
-    rmtree_safe(refs)
-    make_link(box.aux("linked-refs"), refs, True)
-    # 15. a lock row for a seed file (setup never writes one): never retired
+    # 12. a lock row for a seed file (setup never writes one): never retired
     lock_add(sb, "copy-file", "~/.kiro/settings/mcp.json", sha(os.path.join(k, "settings", "mcp.json")))
-    # 16. a retired playbook name (the frozen stale list) holding a file of yours: backed up
+    # 13. a retired playbook name (the frozen stale list) holding a file of yours: backed up
     wt(os.path.join(k, "agents", "kiro_default.json"), "my json\n")
-    # 17. an older copy's fixtures/ files with lock rows: the unchanged ones go, an edited one to .bak
-    fxr = os.path.join("scripts", "fixtures", "dream-check", "budget")
-    for f in ("cases.json", "tree/memory/MEMORY.md", "tree/memory/HIGHER_ORDER.md"):
-        dst = os.path.join(sk, "qdream", fxr, *f.split("/"))
-        cp(os.path.join(REPO, "shared", "skills", "qdream", fxr, *f.split("/")), dst)
-        lock_add(sb, "copy-dir-recursive", "~/.kiro/skills/qdream/%s/%s" % (fxr.replace(os.sep, "/"), f), sha(dst))
-    ab(os.path.join(sk, "qdream", fxr, "cases.json"), b"edited fixture\n")
-    cp(os.path.join(sk, "qdream", fxr, "cases.json"), box.aux("fixture.edited"))
-    # 18. an older copy of setup's the lock names no file of, plus a file of yours under fixtures/
-    lock_drop_prefix(sb, "~/.kiro/skills/qqa/")
-    wt(os.path.join(sk, "qqa", "fixtures", "mine.json"), "mine\n")
-
-
-FXD = os.path.join("scripts", "fixtures", "dream-check", "budget")
+    # 14. a steering link into the repo whose source is gone, and a dangling link of yours beside it
+    make_link(os.path.join(REPO, "providers", "kiro", "steering", "retired-by-test.md"),
+              os.path.join(k, "steering", "retired-by-test.md"), False)
+    make_link(os.path.join(sb, "no-such-target.md"), os.path.join(k, "steering", "my-dangling.md"), False)
 
 
 def own_check_deploy(c, box, R, stub):
     sb, k = box.home, os.path.join(box.home, ".kiro")
     sk = os.path.join(k, "skills")
     c.check("collision-run-exit0", R.rc == 0, R.tail)
-    c.check("your-file-in-generated-copy-left", own_is(os.path.join(sk, "qdev", "my-notes.md"), "mine")
-            and absent(os.path.join(sk, "qdev", "my-notes.md.bak")), "a file of yours inside a generated copy is left in place")
-    c.check("edited-generated-file-to-bak", same(os.path.join(sk, "qdev", "SKILL.md.bak"), box.aux("qdev-skill.edited"))
-            and same(os.path.join(sk, "qdev", "SKILL.md"), box.aux("qdev-skill.orig")),
-            "an edited file of a generated copy goes to .bak and is rewritten")
-    c.check("your-folder-at-overlay-skill-KEPT", own_is(os.path.join(sk, "qreview", "SKILL.md"), "user qreview")
+    qd = os.path.join(sk, "qdream")
+    c.check("unchanged-legacy-copy-retired-and-linked", is_link(qd) and link_to(qd, "shared/skills/qdream")
+            and not rx(lock_text(sb), LEGACY_RX % "qdream") and R.has(r"LINKED: .*qdream")
+            and R.has(r"REMOVED: 1 unchanged file\(s\) under fixtures/ folders in .*qdream")
+            and not R.has(r"(WARN|KEPT): .*skills.qdream "),
+            "an older generated copy left unchanged is retired through its lock rows and the skill is linked")
+    qv = os.path.join(sk, "qdev")
+    c.check("legacy-copy-beside-your-file-kept-whole", not is_link(qv) and own_is(os.path.join(qv, "my-notes.md"), "mine")
+            and same(os.path.join(qv, "SKILL.md"), os.path.join(REPO, "shared", "skills", "qdev", "SKILL.md"))
+            and same(os.path.join(qv, "recovery.md"), os.path.join(REPO, "shared", "skills", "qdev", "recovery.md"))
+            and len(list_files(qv)) == 3 and R.has(r"WARN: .*qdev holds files of yours beside files setup wrote")
+            and lock_has(sb, "merge-file", "~/.kiro/skills/qdev/SKILL.md")
+            and lock_has(sb, "copy-dir-recursive", "~/.kiro/skills/qdev/recovery.md"),
+            "an older generated copy holding a file of yours is kept whole, with a warning and its lock rows")
+    c.check("your-folder-at-skill-name-KEPT", own_is(os.path.join(sk, "qreview", "SKILL.md"), "user qreview")
             and own_is(os.path.join(sk, "qreview", "my-own.md"), "my own") and count_entries(os.path.join(sk, "qreview")) == 4
-            and R.has(r"KEPT: .*qreview"), "a folder of yours at an overlay skill's name is KEPT, untouched, though one file equals setup's")
+            and R.has(r"KEPT: .*qreview"), "a folder of yours at a skill's name is KEPT, untouched, though one file equals the shared one")
     c.check("edited-copy-file-to-bak", own_is(os.path.join(k, "AUTHORING.md.bak"), "edited authoring")
             and same(os.path.join(k, "AUTHORING.md"), os.path.join(REPO, "shared", "AUTHORING.md")),
             "an edited copy-file row goes to .bak and is rewritten")
@@ -806,68 +799,43 @@ def own_check_deploy(c, box, R, stub):
             "a deleted skill's fixtures/ file is retired as one whose source is gone")
     c.check("edited-gone-source-to-bak", absent(os.path.join(sk, "qgone2", "SKILL.md"))
             and own_is(os.path.join(sk, "qgone2", "SKILL.md.bak"), "edited gone"), "an edited file whose source is gone goes to .bak")
-    c.check("locked-unedited-replaced-no-backup", same(os.path.join(sk, "qexplore", "SKILL.md"), box.aux("qexplore-skill.orig"))
-            and absent(os.path.join(sk, "qexplore", "SKILL.md.bak")), "a locked unedited file is replaced with no backup")
     qc = os.path.join(sk, "qcouncil")
     c.check("your-kiro-skill-folder-KEPT", os.path.isdir(qc) and not is_link(qc) and own_is(os.path.join(qc, "SKILL.md"), "user qcouncil")
             and R.has(r"KEPT: .*qcouncil"), "a Kiro skill folder of yours with a SKILL.md is KEPT")
-    c.check("older-copy-no-lock-rows-is-setups", own_is(os.path.join(sk, "qplan", "SKILL.md.bak"), "an older qplan")
-            and same(os.path.join(sk, "qplan", "SKILL.md"), box.aux("qplan-skill.orig"))
-            and lock_has(sb, "merge-file", "~/.kiro/skills/qplan/SKILL.md"),
-            "an older copy with no lock rows and only setup's paths is setup's: the edited file goes to .bak")
     qh = os.path.join(sk, "qhandoff")
-    c.check("plain-skill-setup-file-beside-yours-kept-whole",
+    c.check("skill-setup-file-beside-yours-kept-whole",
             same(os.path.join(qh, "SKILL.md"), os.path.join(REPO, "shared", "skills", "qhandoff", "SKILL.md"))
             and own_is(os.path.join(qh, "mine.md"), "mine") and not is_link(qh) and R.has(r"WARN: .*qhandoff.*no longer updated there")
-            and lock_has(sb, "copy-dir-recursive", "~/.kiro/skills/qhandoff/SKILL.md"),
-            "a plain skill's folder with setup's file beside yours is kept whole, with a warning and its lock row")
+            and lock_has(sb, "merge-file", "~/.kiro/skills/qhandoff/SKILL.md"),
+            "a skill's folder with setup's file beside yours is kept whole, with a warning and its lock row")
     qcl = os.path.join(sk, "qclose")
-    c.check("plain-skill-edited-setup-file-kept-no-backup", same(os.path.join(qcl, "SKILL.md"), box.aux("qclose-skill.edited"))
-            and absent(os.path.join(qcl, "SKILL.md.bak")) and own_is(os.path.join(qcl, "mine.md"), "mine")
-            and R.has(r"WARN: .*qclose.*no longer updated there"),
-            "a plain skill's folder with an edited file of setup's beside yours is kept whole, nothing backed up")
-    if WIN:
-        c.check("letter-case-only-name-difference", os.path.isfile(os.path.join(sk, "qtest", "PLAN-process.md"))
-                and same(os.path.join(sk, "qtest", "PLAN-process.md"), os.path.join(REPO, "shared", "skills", "qtest", "plan-process.md"))
-                and absent(os.path.join(sk, "qtest", "plan-process.md.bak")) and absent(os.path.join(sk, "qtest", "PLAN-process.md.bak")),
-                "a file whose name differs from its source only in letter case is neither backed up nor retired")
-    else:
-        c.skip("letter-case-only-name-difference", "NTFS only: elsewhere letter case makes another file")
+    c.check("legacy-copy-edited-file-kept-no-backup", not is_link(qcl) and same(os.path.join(qcl, "SKILL.md"), box.aux("qclose-skill.edited"))
+            and len(list_files(qcl)) == 1 and R.has(r"WARN: .*qclose.*no longer updated there")
+            and lock_has(sb, "merge-file", "~/.kiro/skills/qclose/SKILL.md"),
+            "an older generated copy with an edited file is kept whole, nothing backed up, with a warning and its lock row")
     c.check("edited-template-to-bak", same(os.path.join(k, "agents", "kiro_default.md.bak"), box.aux("kiro-default.edited"))
             and same(os.path.join(k, "agents", "kiro_default.md"), box.aux("kiro-default.orig")),
             "an edited template-file row goes to .bak and is rendered again")
-    c.check("file-under-linked-folder-skipped", not os.listdir(box.aux("linked-refs"))
-            and R.has(r"SKIPPED: .*references.*a folder above it is a link"),
-            "a file under a linked folder of a generated copy is skipped, never written through the link")
     c.check("seed-lock-row-never-retires-seed", os.path.isfile(os.path.join(k, "settings", "mcp.json"))
             and "settings/mcp.json" not in lock_text(sb), "a lock row for a seed file never retires the seed (and is not kept)")
     c.check("retired-name-with-your-file-to-bak", own_is(os.path.join(k, "agents", "kiro_default.json.bak"), "my json")
             and absent(os.path.join(k, "agents", "kiro_default.json"))
             and lock_has(sb, "backup", "~/.kiro/agents/kiro_default.json"), "a retired playbook name holding a file of yours goes to .bak")
-    fxd = os.path.join(sk, "qdream", FXD)
-    fx_root = os.path.join(sk, "qdream", "scripts", "fixtures")
-    c.check("older-copy-locked-fixtures-files", same(os.path.join(fxd, "cases.json.bak"), box.aux("fixture.edited"))
-            and absent(os.path.join(fxd, "cases.json")) and absent(os.path.join(fxd, "tree"))
-            and len(list_files(fx_root)) == 1 and R.has(r"REMOVED: 2 unchanged file\(s\) under fixtures/ folders in ")
-            and R.has(r"NOTE: .*cases.json changed since setup wrote it and setup no longer deploys fixtures/ folders")
-            and not R.has(r"qdream.scripts.fixtures.*\(its source is gone\)")
-            and lock_has(sb, "backup", "~/.kiro/skills/qdream/scripts/fixtures/dream-check/budget/cases.json")
-            and not rx(lock_text(sb), r"^(copy-dir-recursive|merge-file)\t~/\.kiro/skills/qdream/scripts/fixtures/"),
-            "an older copy's locked fixtures/ files: the unchanged ones go on one summary line, an edited one to .bak")
-    stray = []
-    for f in list_files(sk):
-        rel = f[len(sk) + 1:].replace(os.sep, "/")
-        if "/fixtures/" in "/" + rel and not f.endswith(".bak") and rel != "qqa/fixtures/mine.json":
-            stray.append(rel)
-    c.check("no-generated-copy-holds-a-fixtures-file", not stray, lambda: "fixtures/ files setup wrote: %s" % stray[:5])
-    c.check("your-fixtures-file-folder-KEPT", own_is(os.path.join(sk, "qqa", "fixtures", "mine.json"), "mine")
-            and R.has(r"KEPT: .*qqa") and "\t~/.kiro/skills/qqa/" not in lock_text(sb),
-            "a folder the lock names nothing of, with a fixtures/ file of yours, is KEPT")
+    c.check("dangling-steering-link-into-repo-removed", absent(os.path.join(k, "steering", "retired-by-test.md"))
+            and R.has(r"REMOVED stale: .*retired-by-test.md \(dangling\)") and is_link(os.path.join(k, "steering", "my-dangling.md")),
+            "a steering link into the repo whose source is gone is removed; a dangling link of yours is left")
+    stray = [f[len(sk) + 1:].replace(os.sep, "/") for f in list_files(sk)
+             if "/fixtures/" in "/" + f[len(sk) + 1:].replace(os.sep, "/")]
+    c.check("no-real-skill-folder-holds-a-fixtures-file", not stray, lambda: "fixtures/ files left: %s" % stray[:5])
     c.check("lock-records-backups-drops-retired-and-KEPT",
             lock_has(sb, "backup", "~/.kiro/AUTHORING.md") and lock_has(sb, "backup", "~/.kiro/steering/agents.md", "-")
             and "qgone/" not in lock_text(sb) and "\t~/.kiro/skills/qreview/" not in lock_text(sb)
             and absent(journal_path(sb)),
             "the lock records the backups and drops the retired and KEPT paths, and the journal is gone")
+    V = box.verify()
+    c.check("verify-reports-lock-named-folder-NOT_SYMLINK", rx(V.out, r"^NOT_SYMLINK\t.*skills.qhandoff\b")
+            and rx(V.out, r"^NOT_SYMLINK\t.*skills.qdev\b") and not rx(V.out, r"^NOT_SYMLINK\t.*skills.(qreview|qcouncil|qdream)\b"),
+            lambda: "verify: %s" % [l for l in V.out.split("\n") if "NOT_SYMLINK" in l][:6])
     if stub.used:
         c.check("chat-defaultagent-set-and-prior-recorded",
                 rx(stub.calls(), r"^settings --global chat\.defaultAgent kiro_default$")
@@ -881,20 +849,14 @@ def own_plant_hold(box):
     """Edits for the failed-backup step, then the file held open. Returns (release, skip_reason)."""
     sb, k = box.home, os.path.join(box.home, ".kiro")
     sk = os.path.join(k, "skills")
-    ab(os.path.join(sk, "qexplore-other", "SKILL.md"), b"edited held\n")
-    cp(os.path.join(sk, "qexplore-other", "SKILL.md"), box.aux("held.edited"))
-    ab(os.path.join(sk, "qbrowser-test", "SKILL.md"), b"edited browser\n")
-    cp(os.path.join(sk, "qbrowser-test", "SKILL.md"), box.aux("browser.edited"))
-    wt(os.path.join(sk, "qbrowser-test", "SKILL.md.bak"), "my own backup\n")
+    target = os.path.join(k, "agents", "qdream_child.md")
+    ab(target, b"edited held\n")
+    cp(target, box.aux("held.edited"))
+    # an edited file whose source is gone, beside a .bak that is not setup's
+    wt(os.path.join(sk, "qgone3", "SKILL.md"), "edited gone3\n")
+    wt(os.path.join(sk, "qgone3", "SKILL.md.bak"), "my own backup\n")
+    lock_add(sb, "merge-file", "~/.kiro/skills/qgone3/SKILL.md", "0" * 64)
     wt(os.path.join(k, "AUTHORING.md"), "edited2 authoring\n")
-    try:
-        os.unlink(os.path.join(sk, "qdream", FXD, "cases.json.bak"))
-    except OSError:
-        pass
-    lock_drop_prefix(sb, "~/.kiro/skills/qdream/")
-    for f in ("cases.json", "tree/memory/MEMORY.md"):
-        cp(os.path.join(REPO, "shared", "skills", "qdream", FXD, *f.split("/")), os.path.join(sk, "qdream", FXD, *f.split("/")))
-    target = os.path.join(sk, "qexplore-other", "SKILL.md")
     if WIN:
         import ctypes
         from ctypes import wintypes
@@ -922,28 +884,26 @@ def own_plant_hold(box):
 def own_check_hold(c, box, R, stub, held_skip):
     sb, k = box.home, os.path.join(box.home, ".kiro")
     sk = os.path.join(k, "skills")
+    held = os.path.join(k, "agents", "qdream_child.md")
     if held_skip:
         c.skip("failed-backup", held_skip + "; the failed-backup checks are skipped")
     else:
         c.check("failed-backup-is-an-error-and-nonzero", R.rc not in (0, None)
-                and R.has(r"ERROR: could not back up .*qexplore-other.SKILL.md; left unchanged"), R.tail)
-        c.check("unbackupable-file-left-unchanged", same(os.path.join(sk, "qexplore-other", "SKILL.md"), box.aux("held.edited"))
-                and absent(os.path.join(sk, "qexplore-other", "SKILL.md.bak"))
-                and "\t~/.kiro/skills/qexplore-other/SKILL.md\t" not in lock_text(sb),
+                and R.has(r"ERROR: could not back up .*qdream_child.md; left unchanged"), R.tail)
+        c.check("unbackupable-file-left-unchanged", same(held, box.aux("held.edited")) and absent(held + ".bak")
+                and "\t~/.kiro/agents/qdream_child.md\t" not in lock_text(sb),
                 "a file that cannot be backed up is left unchanged, with no .bak and no lock row")
-    c.check("foreign-bak-left-alone", same(os.path.join(sk, "qbrowser-test", "SKILL.md"), box.aux("browser.edited"))
-            and own_is(os.path.join(sk, "qbrowser-test", "SKILL.md.bak"), "my own backup")
-            and R.has(r"WARN: .*qbrowser-test.SKILL.md.bak is not a backup setup made")
-            and "\t~/.kiro/skills/qbrowser-test/SKILL.md\t" not in lock_text(sb),
+    c.check("foreign-bak-left-alone", own_is(os.path.join(sk, "qgone3", "SKILL.md"), "edited gone3")
+            and own_is(os.path.join(sk, "qgone3", "SKILL.md.bak"), "my own backup")
+            and R.has(r"WARN: .*qgone3.SKILL.md.bak is not a backup setup made")
+            and not lock_has(sb, "backup", "~/.kiro/skills/qgone3/SKILL.md"),
             "a .bak that is not setup's is left alone, and so is the file beside it")
     c.check("later-backup-replaces-earlier", own_is(os.path.join(k, "AUTHORING.md.bak"), "edited2 authoring")
             and same(os.path.join(k, "AUTHORING.md"), os.path.join(REPO, "shared", "AUTHORING.md")),
             "a later backup replaces the earlier one setup made")
-    c.check("older-copy-fixtures-equal-source-deployed", not R.has(r"KEPT: .*qdream")
-            and absent(os.path.join(sk, "qdream", "scripts", "fixtures"))
-            and R.has(r"REMOVED: 2 unchanged file\(s\) under fixtures/ folders in .*qdream")
-            and lock_has(sb, "merge-file", "~/.kiro/skills/qdream/SKILL.md"),
-            "an older copy with no lock rows whose fixtures/ files equal their source is deployed, and those files go")
+    c.check("kept-legacy-copies-still-kept", not is_link(os.path.join(sk, "qdev")) and not is_link(os.path.join(sk, "qclose"))
+            and lock_has(sb, "merge-file", "~/.kiro/skills/qdev/SKILL.md") and lock_has(sb, "merge-file", "~/.kiro/skills/qclose/SKILL.md"),
+            "a kept older copy stays kept, with its lock rows, on a later run")
     c.check("journal-gone-after-lock-written", absent(journal_path(sb)), "the journal is gone once the lock is written")
     if stub.used:
         c.check("unreadable-setting-not-set-row-kept", "chat.defaultAgent kiro_default" not in stub.calls()
@@ -954,13 +914,16 @@ def own_check_hold(c, box, R, stub, held_skip):
 def own_plant_uninstall(box, stub):
     sb, k = box.home, os.path.join(box.home, ".kiro")
     sk = os.path.join(k, "skills")
-    ab(os.path.join(sk, "qtest", "SKILL.md"), b"edited qtest\n")
-    cp(os.path.join(sk, "qtest", "SKILL.md"), box.aux("qtest-skill.edited"))
+    # an older generated copy the lock still names, every file unchanged (planted: setup would have retired it)
+    for rel in ("SKILL.md", "notes/extra.md"):
+        f = os.path.join(sk, "qlegacy", *rel.split("/"))
+        wt(f, "legacy %s\n" % rel)
+        lock_add(sb, "merge-file" if rel == "SKILL.md" else "copy-dir-recursive", "~/.kiro/skills/qlegacy/" + rel, sha(f))
     wt(os.path.join(k, "steering", "kiro-guidelines.md.bak"), "stray\n")
     ab(os.path.join(k, "agents", "kiro_default.md.bak"), b"edited bak\n")
-    bak = os.path.join(k, "agents", "qdream_child.md.bak")
-    wt(bak, "my child\n")
-    wt(journal_path(sb), "backup\t~/.kiro/agents/qdream_child.md\t%s\n" % sha(bak))
+    bak = os.path.join(k, "steering", "powershell-syntax.md.bak")
+    wt(bak, "my syntax\n")
+    wt(journal_path(sb), "backup\t~/.kiro/steering/powershell-syntax.md\t%s\n" % sha(bak))
     stub.state("", "fail-read")
 
 
@@ -968,14 +931,19 @@ def own_check_uninstall(c, box, R, stub):
     sb, k = box.home, os.path.join(box.home, ".kiro")
     sk = os.path.join(k, "skills")
     c.check("uninstall-exit0", R.rc == 0, R.tail)
-    c.check("uninstall-keeps-edited-generated-file", same(os.path.join(sk, "qtest", "SKILL.md"), box.aux("qtest-skill.edited")),
-            "uninstall keeps an edited generated file")
-    c.check("uninstall-removes-unedited-restores-bak", same(os.path.join(sk, "qdev", "SKILL.md"), box.aux("qdev-skill.edited"))
-            and absent(os.path.join(sk, "qdev", "SKILL.md.bak")) and own_is(os.path.join(sk, "qdev", "my-notes.md"), "mine")
-            and len(list_files(os.path.join(sk, "qdev"))) == 2,
-            "uninstall removes unedited generated files and restores the .bak setup made")
-    c.check("uninstall-removes-unedited-copy-folder", absent(os.path.join(sk, "qexplore")),
-            "uninstall removes a generated copy left unedited, folder included")
+    qcl = os.path.join(sk, "qclose")
+    c.check("uninstall-keeps-edited-legacy-file", same(os.path.join(qcl, "SKILL.md"), box.aux("qclose-skill.edited"))
+            and R.has(r"KEPT: .*qclose.SKILL.md \(changed since setup wrote it\)"),
+            "uninstall keeps a file of an older generated copy edited since setup wrote it")
+    qv = os.path.join(sk, "qdev")
+    c.check("uninstall-removes-lock-named-files-keeps-yours", own_is(os.path.join(qv, "my-notes.md"), "mine")
+            and len(list_files(qv)) == 1 and R.has(r"KEPT: .*skills.qdev \(holds files that are not setup's unchanged ones\)"),
+            "uninstall removes the unchanged files the lock names in an older copy and keeps the file of yours")
+    c.check("uninstall-removes-unchanged-legacy-copy-folder", absent(os.path.join(sk, "qlegacy"))
+            and R.has(r"REMOVED: .*qlegacy \(generated copy\)"),
+            "uninstall removes an older generated copy left unchanged, folder included")
+    c.check("uninstall-removes-skill-links", absent(os.path.join(sk, "qdream")) and absent(os.path.join(sk, "qplan")),
+            "uninstall removes the skill links")
     c.check("uninstall-copy-file-restores-bak", own_is(os.path.join(k, "AUTHORING.md"), "edited2 authoring")
             and absent(os.path.join(k, "AUTHORING.md.bak")), "uninstall removes an unedited copy-file row and restores its .bak")
     am = os.path.join(k, "steering", "agents.md")
@@ -986,8 +954,8 @@ def own_check_uninstall(c, box, R, stub):
     c.check("uninstall-keeps-bak-edited-since", absent(os.path.join(k, "agents", "kiro_default.md"))
             and os.path.isfile(os.path.join(k, "agents", "kiro_default.md.bak"))
             and R.has(r"KEPT: .*kiro_default.md.bak \(changed since setup made it\)"), "uninstall keeps a .bak edited since setup made it")
-    c.check("uninstall-restores-journal-only-backup", own_is(os.path.join(k, "agents", "qdream_child.md"), "my child")
-            and absent(os.path.join(k, "agents", "qdream_child.md.bak")),
+    ps = os.path.join(k, "steering", "powershell-syntax.md")
+    c.check("uninstall-restores-journal-only-backup", own_is(ps, "my syntax") and absent(ps + ".bak"),
             "uninstall restores a backup an interrupted run recorded only in the journal")
     c.check("uninstall-leaves-your-skill-folders", own_is(os.path.join(sk, "qreview", "SKILL.md"), "user qreview")
             and own_is(os.path.join(sk, "qcouncil", "SKILL.md"), "user qcouncil") and own_is(os.path.join(sk, "qhandoff", "mine.md"), "mine")
@@ -1017,15 +985,13 @@ def own_plant_nolock(box):
     wt(lock_path(sb), "# agent-playbook deploy lock v1 (written by setup; kind<TAB>path<TAB>sha256)\n"
                       "copy-file\t~/.kiro/..\\..\\Documents\\x\t%s\n" % ("0" * 64))
     cp(lock_path(sb), box.aux("bad-lock"))
-    for n in ("plan-process.md", "run-process.md"):
-        cp(os.path.join(REPO, "shared", "skills", "qtest", n), os.path.join(sk, "qtest", n))
+    # a folder that looks like an older generated copy: with no lock, nothing says it is setup's
+    p = own_real_dir(sk, "qtest")
+    for n in ("SKILL.md", "plan-process.md"):
+        cp(os.path.join(REPO, "shared", "skills", "qtest", n), os.path.join(p, n))
     cp(os.path.join(REPO, "providers", "kiro", "agents", "qdream_child.md"), os.path.join(k, "agents", "qdream_child.md"))
     wb(os.path.join(k, "AUTHORING.md"), rb(os.path.join(REPO, "shared", "AUTHORING.md")).upper())
     cp(os.path.join(k, "AUTHORING.md"), box.aux("authoring.upper"))
-    fxs = os.path.join(REPO, "shared", "skills", "qdream", FXD)
-    fxd = os.path.join(sk, "qdream", FXD)
-    cp(os.path.join(fxs, "tree", "memory", "MEMORY.md"), os.path.join(fxd, "tree", "memory", "MEMORY.md"))
-    wb(os.path.join(fxd, "cases.json"), rb(os.path.join(fxs, "cases.json")) + b"edited nolock\n")
 
 
 def own_check_nolock(c, box, R):
@@ -1034,18 +1000,15 @@ def own_check_nolock(c, box, R):
     c.check("nolock-uninstall-exit0", R.rc == 0, R.tail)
     c.check("backslash-key-lock-is-no-lock-moved-to-bak", absent(lock_path(sb)) and same(lock_path(sb) + ".bak", box.aux("bad-lock")),
             "a lock with a backslash key is no lock, and it is moved to deploy-lock.tsv.bak")
-    c.check("nolock-removes-generated-files-equal-to-setups", absent(os.path.join(sk, "qtest", "plan-process.md"))
-            and absent(os.path.join(sk, "qtest", "run-process.md")) and same(os.path.join(sk, "qtest", "SKILL.md"), box.aux("qtest-skill.edited")),
-            "with no lock, uninstall removes a generated copy's files equal to setup's output and keeps the rest")
+    c.check("nolock-keeps-folder-that-looks-like-an-older-copy",
+            same(os.path.join(sk, "qtest", "SKILL.md"), os.path.join(REPO, "shared", "skills", "qtest", "SKILL.md"))
+            and same(os.path.join(sk, "qtest", "plan-process.md"), os.path.join(REPO, "shared", "skills", "qtest", "plan-process.md")),
+            "with no lock, uninstall keeps a real skill folder even when its files equal the shared ones")
     c.check("nolock-removes-copy-file-equal-bytes-only", absent(os.path.join(k, "agents", "qdream_child.md"))
             and same(os.path.join(k, "AUTHORING.md"), box.aux("authoring.upper")),
             "with no lock, uninstall removes a copy-file equal to its source byte for byte, and only then")
     c.check("nolock-leaves-your-files", own_is(os.path.join(sk, "qreview", "SKILL.md"), "user qreview")
             and own_is(os.path.join(sk, "qreview", "my-own.md"), "my own"), "with no lock, uninstall leaves your own files alone")
-    fxd = os.path.join(sk, "qdream", FXD)
-    c.check("nolock-fixtures-equal-source-removed-edited-kept", absent(os.path.join(fxd, "tree", "memory", "MEMORY.md"))
-            and os.path.isfile(os.path.join(fxd, "cases.json")) and "edited nolock" in (rt(os.path.join(fxd, "cases.json")) or ""),
-            "with no lock, uninstall removes an older copy's fixtures/ file equal to its source and keeps an edited one")
 
 
 def scenario_ownership(c):

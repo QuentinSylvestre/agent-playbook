@@ -26,11 +26,10 @@ conventions). Read both before a non-trivial change.
 | `shared/AGENTS.md` | Cross-provider instructions, deployed to every provider. Kept lean: a size budget (`verify-mass.py`) caps it. |
 | `shared/AUTHORING.md` | Authoring conventions, read on demand. |
 | `shared/skills/<name>/` | Skills shared by every provider: `SKILL.md` plus auxiliary files and `scripts/`. Must stay provider-agnostic. |
-| `providers/<name>/` | Provider-specific deployables: Claude Code hooks and statusline, Kiro agents, steering and overlays, reference notes. |
-| `providers/kiro/skills/<name>/OVERLAY.md` | Kiro-only additions appended to a shared `SKILL.md` at deploy time (`<stem>.OVERLAY.md` for an auxiliary file). |
+| `providers/<name>/` | Provider-specific deployables: Claude Code hooks and statusline, Kiro agents, steering and Kiro-only skills, reference notes. |
 | `inventory.tsv` | The deployment manifest every setup and verify script reads. |
 | `setup/setup.py` | The installer, one implementation for every platform. `setup.sh` and `setup.ps1` are thin starters that find Python 3.8+ and run it. |
-| `shared/skills/qconfig-sync/scripts/deploy_model.py` | The deploy model setup writes from and `verify-deployment.py` checks against: manifest, overlay merge, template render, deploy lock. |
+| `shared/skills/qconfig-sync/scripts/deploy_model.py` | The deploy model setup writes from and `verify-deployment.py` checks against: manifest, template render, deploy lock. |
 | `templates/` | Starting files setup copies (empty user memory). |
 | `docs/` | Architecture and glossary. |
 
@@ -65,9 +64,10 @@ deployment or your memory print `SKIP`, not a failure, in a fresh clone.
 
 ## What a good change looks like
 
-- **Lean, harness-neutral skills.** A shared `SKILL.md` holds what a frontier model needs. A
-  weaker model's extra discipline goes in a Kiro overlay. Overlays cite shared text by section
-  name or stable step ID, never by step number.
+- **Lean, harness-neutral skills.** A shared `SKILL.md` holds what a frontier model needs, and
+  is the same for every provider. Where a step runs through a different tool on one harness, that
+  goes in the provider's steering, which cites shared text by section name or stable step ID,
+  never by step number.
 - **A structure needs a consumer.** Add a section, file or field only when something reads it
   ([shared/AUTHORING.md § Structure Requires a Consumer](shared/AUTHORING.md)).
 - **Contract changes are swept.** Renaming a skill's step, argument or output means finding and
@@ -82,7 +82,7 @@ deployment or your memory print `SKIP`, not a failure, in a fresh clone.
 
 ## Provider parity
 
-Test the providers you use; you do not need all of them. Kiro overlays and Windows-specific code
+Test the providers you use; you do not need all of them. Kiro steering and Windows-specific code
 are maintained by the maintainer when a contributor cannot test them. Say in
 the pull request which providers and platforms you tested, and CI covers the rest of the
 platform matrix.

@@ -57,7 +57,7 @@ playbook file over 50,000 characters, or a total over the file or character limi
 string length after UTF-8 decoding with a BOM dropped.
 A file named by the inventory but absent from the repo (memory/ is a link that CI does not have) prints as
 `<file>=missing` and adds 0. Skills: shared/skills/* with a SKILL.md (not `synced`), plus for Kiro the
-providers/kiro/skills/* folders with a SKILL.md and no OVERLAY.md. A failure computing them prints a WARN
+providers/kiro/skills/* folders with a SKILL.md. A failure computing them prints a WARN
 line, never an error.
 
 Exit codes:
@@ -271,7 +271,7 @@ def _manifest(repo):
     return [(e.dest, e.source, e.mode) for e in dm.read_manifest(os.path.join(repo, "inventory.tsv"))]
 
 
-def _skill_folders(repo, root_rel, standalone_only):
+def _skill_folders(repo, root_rel):
     root = os.path.join(repo, *root_rel.split("/"))
     found = []
     if not os.path.isdir(root):
@@ -281,8 +281,6 @@ def _skill_folders(repo, root_rel, standalone_only):
             continue
         d = os.path.join(root, folder)
         if not os.path.isfile(os.path.join(d, "SKILL.md")):
-            continue
-        if standalone_only and os.path.exists(os.path.join(d, "OVERLAY.md")):
             continue
         found.append(os.path.join(d, "SKILL.md"))
     return found
@@ -388,8 +386,8 @@ def total_lines(repo):
     code. A computation error becomes a WARN line."""
     try:
         manifest = _manifest(repo)
-        shared = _skill_folders(repo, "shared/skills", False)
-        standalone = _skill_folders(repo, "providers/kiro/skills", True)
+        shared = _skill_folders(repo, "shared/skills")
+        standalone = _skill_folders(repo, "providers/kiro/skills")
         lines = []
         for client in ("claude", "codex", "gemini", "kiro"):
             parts, total = [], 0
@@ -487,9 +485,7 @@ def selftest():
             "shared/skills/qa/SKILL.md": b"---\nname: qa\ndescription: one two three\n---\nbody body body\n",
             "shared/skills/qb/SKILL.md": b"---\nname: qb\ndescription: \"four five\"\n---\nx\n",
             "shared/skills/synced/SKILL.md": b"---\ndescription: ignored ignored\n---\n",
-            "providers/kiro/skills/qk/SKILL.md": b"---\nname: qk\ndescription: 'six'\n---\n",
-            "providers/kiro/skills/qa/OVERLAY.md": b"overlay words\n",
-            "providers/kiro/skills/qa/SKILL.md": b"---\ndescription: ignored ignored ignored\n---\n"})
+            "providers/kiro/skills/qk/SKILL.md": b"---\nname: qk\ndescription: 'six'\n---\n"})
         agent_words = len([w for w in SEPARATORS.split(agent.decode("utf-8")) if w])
         t = total_lines(r)
         chk("TOTAL: claude counts CLAUDE.md and a rules row, plus the catalogue (description words only)",

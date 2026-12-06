@@ -3,24 +3,22 @@
 Deployables specific to Kiro. `setup.ps1` / `setup.sh` symlink everything
 here per the rows in `inventory.tsv` with mode `kiro`, on every platform
 (Windows copy mode was retired 2026-09-20; `setup.ps1` needs Developer Mode
-or an elevated shell to link). Overlay-bearing skills are the one exception:
-they deploy as generated `shared + overlay` copies. See
+or an elevated shell to link). See
 `providers/kiro/steering/kiro-guidelines.md § Symlinks and Folder Structure
 in `.kiro/``.
 
-A generated copy holds every file of its shared skill except `__pycache__`
-and `fixtures/` folders (selftest data, read only from the repo). Setup
-records every file of a generated copy, and the copied and rendered
-`kiro-always` rows, in the deploy lock (`~/.agent-playbook/deploy-lock.tsv`).
-A re-run writes only the files that changed. A file you edited there is moved
-to `<file>.bak` before setup writes it again; a file you added is left alone.
-Once a source is gone, setup removes the copy it wrote, or backs it up when
-you edited it. A folder of yours at a skill's name is kept, and the skill is
-not deployed there. A folder there that the deploy lock names no file of, and
-whose files all sit at paths setup writes for that skill, is an older copy of
-setup's: setup updates it, moving an edited file to `<file>.bak`. When a skill
-folder holds files setup wrote beside files of yours, setup keeps it as it is
-and warns that the skill is no longer updated there.
+Skills are links too. Until 2026-12 a shared skill with a Kiro overlay was
+deployed as a generated copy; setup retires such a copy on its next run, when
+every file in it is one the deploy lock names and you left unchanged, and
+links the skill in its place. When the folder also holds files of yours, setup
+keeps it as it is and warns that the skill is no longer updated there.
+
+Setup records the copied and rendered `kiro-always` rows in the deploy lock
+(`~/.agent-playbook/deploy-lock.tsv`). A re-run writes only the files that
+changed. A file you edited there is moved to `<file>.bak` before setup writes
+it again. Once a source is gone, setup removes the copy it wrote, or backs it
+up when you edited it. A folder of yours at a skill's name is kept, and the
+skill is not deployed there.
 
 On-demand reference material (never deployed) lives in `providers/kiro/reference/`
 and is indexed from `memory/topics/kiro-cli.md`.

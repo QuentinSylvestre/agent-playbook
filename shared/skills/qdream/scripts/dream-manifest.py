@@ -788,10 +788,9 @@ class SkillIndex:
     @classmethod
     def from_repo(cls, repo):
         """Every .md file of every skill directory (fixtures excluded) is
-        indexed: SKILL.md and its Kiro OVERLAY.md as the unit '<skill>';
-        any other file as '<skill>/<path>', with a '<stem>.OVERLAY.md'
-        joining '<skill>/<stem>.md' -- so a skill split into several files
-        (qdream's sweep-*.md) is still recognised file by file."""
+        indexed: SKILL.md as the unit '<skill>'; any other file as
+        '<skill>/<path>' -- so a skill split into several files (qdream's
+        sweep-*.md) is still recognised file by file."""
         idx = cls()
         repo = Path(repo)
         dirs = sorted(d for d in repo.glob("shared/skills/*") if d.is_dir())
@@ -802,12 +801,7 @@ class SkillIndex:
                 if any(part in PRUNE_DIRS or part.startswith(".") for part in rel.parts[:-1]):
                     continue
                 name = rel.as_posix()
-                if name in ("SKILL.md", "OVERLAY.md"):
-                    unit = d.name
-                else:
-                    if name.endswith(".OVERLAY.md"):
-                        name = name[:-len(".OVERLAY.md")] + ".md"
-                    unit = "%s/%s" % (d.name, name)
+                unit = d.name if name == "SKILL.md" else "%s/%s" % (d.name, name)
                 try:
                     idx.add(unit, read_text(f))
                 except OSError:

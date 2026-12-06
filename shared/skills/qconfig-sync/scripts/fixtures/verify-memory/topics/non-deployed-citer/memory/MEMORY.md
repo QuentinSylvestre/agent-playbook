@@ -9,4 +9,3 @@
 | `memory/topics/http-testing.md` | a Host header test | `providers/claude/README.md`, `shared/skills/qqa/SKILL.md` |
 | `memory/topics/powershell.md` | a PowerShell script | `providers/kiro/steering/memory-sources.md` |
 | `memory/topics/git.md` | a git operation | `providers/claude/steering/memory-sources.md` |
-| `memory/topics/electron-vite.md` | an Electron build | `providers/kiro/skills/qrecover-file/SKILL.md` |

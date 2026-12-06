@@ -21,7 +21,7 @@ Rules that govern every question asked by `/qexplore` and `/qexplore-other`. Rea
 - **Do not re-ask what the user's wording settles.** When the user's own wording of the item (its title, its stated goal, or an instruction in the request) already decides the point, do not turn it into a question, and never recommend an option that contradicts that wording. Treat the wording as the answer, state it as a settled fact, and ask only about what it leaves open. Example: an item titled "Align PA session settings with kiro-cli" has already settled that the target is kiro-cli's settings, so asking whether to align them is not a question.
 
 ## Exploration depth
-<!-- Cited by name (`§ Exploration depth`) from qexplore/SKILL.md and providers/kiro/skills/qexplore/OVERLAY.md — renaming this heading breaks those citations. qplan/SKILL.md couples via the 9-item contract count (not this heading name). The Step 3 output contract's 9-section count is load-bearing: the Assumptions ledger must stay a labelled adjunct, never a 10th numbered section. -->
+<!-- Cited by name (`§ Exploration depth`) from qexplore/SKILL.md — renaming this heading breaks that citation. qplan/SKILL.md couples via the 9-item contract count (not this heading name). The Step 3 output contract's 9-section count is load-bearing: the Assumptions ledger must stay a labelled adjunct, never a 10th numbered section. -->
 
 Exploration runs at one of three **depth levels** controlling how much the
 interview interrogates the user. "Exploration depth" is the canonical name for

@@ -67,8 +67,6 @@ Default to snapshot. Use screenshot only when the question is visual.
 
 When using `browser_take_screenshot`, prefer omitting the `filename` parameter — the image data is returned inline with no file on disk. If you pass `filename` (e.g., for the user to inspect later), delete the file after verification is complete.
 
-For additional MCP snippets (element counting / content verification, JS error capture), kiro carries worked examples in its overlay.
-
 ## Standalone Scripts
 
 Use when MCP browser tools are unavailable (e.g., CI, headless environments).
@@ -89,8 +87,6 @@ with sync_playwright() as p:
 
     browser.close()
 ```
-
-For additional script snippets (dynamic webapp interaction, console-log capture), kiro carries worked examples in its overlay.
 
 ## When file:// is blocked
 

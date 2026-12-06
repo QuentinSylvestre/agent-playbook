@@ -55,7 +55,7 @@ Index of which closed-loop mechanisms run in which mode. This table is a summary
 
 Scoped to the just-completed plan or research run in the current project. Maximum 3 proposals. Use the standard proposal format from `shared/skills/qdream/memory-rules.md` (Save / Skip / Edit? — user approval required). The Dream autonomy exception does NOT apply in lightweight mode.
 
-**Load step — read sections, never whole files.** Before step 1, load only these sections. `<skill-dir>` is the directory holding this file (on a provider that merges overlays, its deployed copy); `<config-repo>` is per `shared/AGENTS.md § Config Repo Locations`.
+**Load step — read sections, never whole files.** Before step 1, load only these sections. `<skill-dir>` is the directory holding this file; `<config-repo>` is per `shared/AGENTS.md § Config Repo Locations`.
 
 ```
 <python> <skill-dir>/scripts/dream-check.py extract --file <skill-dir>/memory-rules.md --section "## Memory File Format" --exclude "### [improvement_signal] sub-form" --exclude "### Governance-conflict adjudication"
@@ -68,12 +68,7 @@ Scoped to the just-completed plan or research run in the current project. Maximu
 <python> <skill-dir>/scripts/dream-check.py extract --file <config-repo>/shared/AGENTS.md --section "### Write-time quality gates"
 ```
 
-The first command yields the entry-format templates, `### Declined records` and `### Cross-type optional metadata`. On Kiro the deployed `memory-rules.md` ends with the `memory-rules.OVERLAY.md` fragment, which no section above reaches, so also run:
-
-```
-<python> <skill-dir>/scripts/dream-check.py extract --file <skill-dir>/memory-rules.md --section "## Merge Strategy — field-resolution grid (kiro)"
-<python> <skill-dir>/scripts/dream-check.py extract --file <skill-dir>/memory-rules.md --section "## Workspace Store — discipline (kiro)"
-```
+The first command yields the entry-format templates, `### Declined records` and `### Cross-type optional metadata`.
 
 Every `memory-rules.md` citation in the steps below refers to these extracted sections. Lightweight opens no `sweep-*.md` file.
 
@@ -108,7 +103,7 @@ Always loaded. Each line names the step that owns the full rule, so these hold e
 
 ### Phase index
 
-A full sweep loads each sweep file (beside this SKILL.md) when its phase starts, in the order below; a phase agent loads its own. Lightweight mode loads none of them.
+A full sweep loads each sweep file (beside this SKILL.md) when its phase starts, in the order below; a phase agent loads its own. Lightweight mode loads none of them. Where the harness launches or collects agents by another route, its own steering says how and is read first (kiro-cli: `providers/kiro/steering/qdream-kiro-sweep.md`).
 
 | File | Step IDs | Load when |
 |---|---|---|

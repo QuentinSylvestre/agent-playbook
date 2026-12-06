@@ -20,10 +20,11 @@ Inventory sources:
   - Only the providers setup deployed are checked: `providers=` of the pointer file
     (~/.agent-playbook/config, or AGENT_PLAYBOOK_CONFIG); the rest are SKIP not-selected.
   - Kiro skills are enumerated dynamically from BOTH <repo>/shared/skills/
-    and <repo>/providers/kiro/skills/: plain skills as symlink-dir,
-    overlay-bearing skills as copy-dir-recursive plus one merge-file row per
-    merged target. Steering is symlinked on every platform (mode `kiro`);
-    Windows copy mode was retired 2026-09-20.
+    and <repo>/providers/kiro/skills/, each as one symlink-dir row. Steering is
+    symlinked on every platform (mode `kiro`); Windows copy mode was retired
+    2026-09-20, and the generated copies of overlay-bearing skills 2026-12: a
+    real folder an older setup left at a skill's name (the deploy lock names its
+    files) is NOT_SYMLINK until setup is re-run, which retires it.
   - The memory rows (playbook-user-memory.md and playbook-higher-order.md, under
     ~/.claude/rules/ and ~/.kiro/steering/) link to <repo>/memory/MEMORY.md and HIGHER_ORDER.md,
     behind the repo's gitignored memory link. While that source is absent (no
@@ -56,28 +57,10 @@ OK <path> user-folder-kept playbook-skill-not-deployed, which does not fail the 
 never replaces it, so the skill is not deployed there until the user renames or removes
 it. For Claude Code, Codex and Gemini CLI that is anything at the skill's path that is not
 a link. For Kiro it is a folder that holds a file and of which the deploy lock names no
-file; at an overlay-bearing skill it must also hold a file at a path setup does not write
-there (a folder holding only such paths is an older copy of setup's, checked as usual).
+file.
 
-Overlay-merge awareness (the model setup/setup.py writes from):
-  setup MERGES a kiro overlay (`OVERLAY.md` for SKILL.md, `<stem>.OVERLAY.md`
-  for an aux file) into the deployed target rather than copying the overlay
-  standalone. This verifier mirrors that model: for an overlay-bearing skill it
-  recomputes the expected merged content (deploy_model.py's merge_overlay_bytes, the
-  module setup writes from, and its has_any_overlay) and
-  byte-compares the DEPLOYED file against the COMPUTED merge -- so a correct merge
-  verifies OK and a stale/corrupt merge still reports DRIFTED. The overlay fragments
-  themselves are merge INPUTS, never standalone deploy targets, so they are never
-  reported MISSING. Overlay-bearing skills are generated copies in BOTH kiro modes
-  (copy on Windows, generated-copy on Linux symlink profile); plain skills stay
-  symlink/copy as before. Merge byte contract (must match setup): strip trailing
-  newlines, join shared + "\\n\\n" + overlay + single "\\n" (empty/whitespace-only
-  overlay -> shared + single "\\n"); no BOM; on every platform a BOM is dropped, trailing
-  CR/LF stripped, and the result encoded as no-BOM UTF-8 (deploy_model.py's docstring).
-  Correctness depends on the repo's `.gitattributes eol=lf` (sources are LF; the
-  merge emits LF seam/trailing). The former source-driven-walk blind spot is
-  now covered: a destination-side walk reports ORPHAN for a deployed file or
-  skill dir whose source is gone (report-only, narrow scope -- see below).
+A destination-side walk reports ORPHAN for an entry of a skills folder whose source
+skill is gone (report-only, narrow scope -- see below).
 
 Platform model:
   Windows: home = %USERPROFILE%, else the profile known folder, else %HOME%; the Kiro
@@ -107,10 +90,11 @@ deployment holds every path `--list` names and verifies clean.
 Output schema (tab-separated):
   <STATUS>\\t<path>\\t[target=<resolved>]\\t[expected=<expected>]
 Where STATUS in {OK, MISSING, WRONG_TARGET, NOT_SYMLINK, DRIFTED, SKIP,
-ORPHAN, AMBIGUOUS_SKILL}.
-  ORPHAN           a deployed file or skill directory whose source is gone.
+ORPHAN}.
+  ORPHAN           an entry of a provider's skills folder that no current skill
+                   owns: a link there, or under ~/.kiro/skills also a folder.
                    Emitted by the destination-side walk; REPORT-ONLY, never
-                   fails the run, because the deployed tree also holds files
+                   fails the run, because the deployed tree also holds entries
                    the manifest does not claim to own. Its last field says whose
                    it is, read from setup's deploy lock
                    (~/.agent-playbook/deploy-lock.tsv): owned-by-setup (a file the
@@ -118,12 +102,6 @@ ORPHAN, AMBIGUOUS_SKILL}.
                    repo), mixed (a folder holding files the lock names and files it
                    does not) or foreign (anything else, a .bak setup made included).
                    A missing or unreadable lock makes every file and folder foreign.
-  AMBIGUOUS_SKILL  a providers/kiro/skills/<name>/ setup cannot deploy
-                   coherently. Two shapes, different fixes -- read the detail
-                   field: (a) SKILL.md AND an overlay, so setup deploys the
-                   overlay and drops the SKILL.md; (b) an overlay with NO
-                   SKILL.md and no same-named shared skill, so setup deploys
-                   nothing at all. Both DO fail the run.
 The run ends with a SUMMARY line (counts per status) and, when it fails, a
 REMEDIATION line.
 
@@ -135,7 +113,7 @@ Usage:
 
 Exit codes:
   0 -- every line is OK, SKIP or ORPHAN.
-  1 -- one or more MISSING/WRONG_TARGET/NOT_SYMLINK/DRIFTED/AMBIGUOUS_SKILL
+  1 -- one or more MISSING/WRONG_TARGET/NOT_SYMLINK/DRIFTED
        lines emitted.
   2 -- script-internal precondition failure (e.g., not in a recognizable
        agent-playbook repo, or a home directory that resolves empty), the venv
@@ -149,7 +127,6 @@ transparently because tabs are not valid in path separators.
 
 Stdlib only, Python 3.8+. Runs only under the playbook venv (see the venv guard stub).
 """
-import filecmp
 import hashlib
 import importlib.util
 import json
@@ -198,29 +175,15 @@ def _load_deploy_model():
     return mod
 
 
-# The deploy model setup writes from: manifest, merge, render, lock grammar.
+# The deploy model setup writes from: manifest, render, lock grammar.
 dm = _load_deploy_model()
 
 # --list wire-protocol kind vocabulary (owned by deploy_model.py).
 KIND_SYMLINK_FILE = dm.KIND_SYMLINK_FILE
 KIND_SYMLINK_DIR = dm.KIND_SYMLINK_DIR
-KIND_COPY_FILE = dm.KIND_COPY_FILE
-KIND_COPY_DIR_RECURSIVE = dm.KIND_COPY_DIR_RECURSIVE
-KIND_MERGE_FILE = dm.KIND_MERGE_FILE
 KIND_TEMPLATE_FILE = dm.KIND_TEMPLATE_FILE
 KIND_SEED_FILE = dm.KIND_SEED_FILE
 VALID_KINDS = dm.VALID_KINDS
-FILE_KINDS = (KIND_COPY_FILE, KIND_SYMLINK_FILE, KIND_TEMPLATE_FILE, KIND_SEED_FILE, KIND_MERGE_FILE)
-DIR_KINDS = (KIND_COPY_DIR_RECURSIVE, KIND_SYMLINK_DIR)
-
-# A folder never copied into a generated Kiro copy, like __pycache__ (deploy_model.py files_no_follow): fixtures/ holds selftest data, which the
-# selftests read only from the repo. The orphan walk still reports a leftover one in a copy.
-COPY_SKIP_DIR = "fixtures"
-
-
-def _in_skipped_dir(rel):
-    """True when a relative path (/ or \\ separated) lies under a fixtures/ folder."""
-    return COPY_SKIP_DIR in re.split(r"[\\/]", rel)[:-1]
 
 # The deploy lock setup writes (deploy_model.py owns its grammar): read only for the ORPHAN owner field.
 LOCK_HEADER = dm.LOCK_HEADER
@@ -244,27 +207,17 @@ GEMINI_INSTRUCTIONS = "~/.gemini/GEMINI.md"
 GEMINI_SIDE_NAME = "AGENT-PLAYBOOK.md"
 
 
-STATUSES = ("OK", "MISSING", "WRONG_TARGET", "NOT_SYMLINK", "DRIFTED", "SKIP", "ORPHAN", "AMBIGUOUS_SKILL")
-FAILING = ("MISSING", "WRONG_TARGET", "NOT_SYMLINK", "DRIFTED", "AMBIGUOUS_SKILL")
+STATUSES = ("OK", "MISSING", "WRONG_TARGET", "NOT_SYMLINK", "DRIFTED", "SKIP", "ORPHAN")
+FAILING = ("MISSING", "WRONG_TARGET", "NOT_SYMLINK", "DRIFTED")
 
 TEMPLATE_SKIP_REASON = ("reason=template-file render not checkable from an MSYS shell; "
                         "run this script with native Windows Python to verify it")
-AMBIG_BOTH = "SKILL.md and an overlay in one directory; setup deploys the overlay and silently drops the SKILL.md"
-AMBIG_NONE = ("overlay with no SKILL.md and no shared/skills/%s to merge into; "
-              "setup deploys nothing for this directory")
 REMEDIATION = (
     "Re-run setup for the affected provider (setup.ps1 on Windows, setup.sh elsewhere) to redeploy from "
     "source. Never hand-edit the deployed copy to match the source: the repo is the source of truth and the "
-    "deployed file is a build artifact, so the next deploy silently reverts the edit. For AMBIGUOUS_SKILL, "
-    "read the detail field first -- it has two shapes with different fixes. SKILL.md beside an overlay: "
-    "decide what the directory is, deleting the SKILL.md if it is an overlay for a shared skill, or the "
-    "overlay files if it is a standalone kiro skill. Overlay with no SKILL.md and no shared skill: there is "
-    "nothing to delete and removing the overlay discards its only content -- create the shared skill it "
-    "extends, rename the directory to match one, or promote the overlay to a standalone SKILL.md. For "
-    "ORPHAN, delete the deployed file only after confirming its source was removed deliberately; an "
-    "ORPHAN with not-deployed=fixtures is a test fixture an older setup copied: an owned-by-setup one goes "
-    "on the next setup run; a foreign one may be your edit (a .bak) or a file of yours, so check it before "
-    "deleting it.")
+    "deployed file is a build artifact, so the next deploy silently reverts the edit. For ORPHAN, delete the "
+    "entry only after confirming its source skill was removed deliberately: an owned-by-setup one goes on "
+    "the next setup run; a mixed or foreign one may hold files of yours, so check it before deleting it.")
 
 # Windows file attributes / reparse tags (stat.* names exist only on Windows builds).
 _ATTR_HIDDEN = 0x2
@@ -411,23 +364,6 @@ def _ps_is_dir_item(st):
     return bool(_attrs(st) & _ATTR_DIRECTORY)
 
 
-def _ps_recurse_files(dirpath):
-    """Get-ChildItem -File -Recurse -Force: a directory's files, then each subdirectory in
-    turn; reparse-point directories are not descended into."""
-    files, subdirs = [], []
-    for name, full, st in _ps_children(dirpath, force=True):
-        if _ps_is_dir_item(st):
-            if not _attrs(st) & _ATTR_REPARSE:
-                subdirs.append(full)
-        else:
-            files.append((full, st))
-    for f in files:
-        yield f
-    for d in subdirs:
-        for f in _ps_recurse_files(d):
-            yield f
-
-
 def _win_readlink(path):
     try:
         target = os.readlink(path)
@@ -507,7 +443,6 @@ class Verifier(object):
                 self.kiro_ide = (environ.get("XDG_CONFIG_HOME") or self.home + "/.config") + "/Kiro/User"
         self.shared_skills = self.join(repo_root, "shared/skills")
         self.kiro_provider_skills = self.join(repo_root, "providers/kiro/skills")
-        self.kiro_overlay_root = self.kiro_provider_skills
         self.kiro_top = self.join(self.home, ".kiro")
         self.manifest = []
         self._lock_keys = None
@@ -581,14 +516,12 @@ class Verifier(object):
             out.extend(os.path.join(d, n) for n in files)
         return out
 
-    def user_folder_kept(self, dest, expected_rels=None, any_entry=False, src=None):
+    def user_folder_kept(self, dest, any_entry=False):
         """setup's KEPT rule for a real entry at a skill's name: True when it is the user's own, so
         setup leaves it and does not deploy the skill there. Claude Code, Codex, Gemini CLI
-        (any_entry): anything that is not a link. Kiro: not a link, and the lock names no file in
-        it; for a generated copy (expected_rels given) it must also hold a file at a path setup does
-        not write there (else it is an older copy of setup's, which setup updates). A file under a
-        fixtures/ folder is setup's only when it equals the file at the same path under src (an
-        older setup copied fixtures; setup.sh fixture_leftovers, setup.ps1 Get-FixtureLeftovers)."""
+        (any_entry): anything that is not a link. Kiro: a folder, not a link, that holds a file and
+        of which the lock names no file (a folder the lock names a file of is a generated copy an
+        older setup wrote: setup retires it, so it is checked as the link it should be)."""
         if not os.path.lexists(dest) or os.path.islink(dest) or (self.win and _ps_link_type(dest)):
             return False
         if any_entry or not os.path.isdir(dest):
@@ -596,30 +529,12 @@ class Verifier(object):
         key = self.lock_key(dest)
         if key is not None and any(k.startswith(key + "/") for k in self.locked_keys()):
             return False
-        # setup's KEPT test counts regular files only (find -type f; Get-FilesNoFollow skips reparse
-        # points), never __pycache__; a hard link is a regular file. A fixtures/ file counts as a file
-        # there, and as the user's unless it equals its source.
+        # setup's KEPT test counts regular files only, never a link and never __pycache__; a hard
+        # link is a regular file.
         def is_link(p):
             return os.path.islink(p) or (self.win and _ps_link_type(p) in ("SymbolicLink", "Junction"))
-        files = [r for r in (os.path.relpath(f, dest).replace("\\", "/") for f in self._files_under(dest)
-                             if not is_link(f))
-                 if "__pycache__" not in r.split("/")]
-        if expected_rels is None:
-            return bool(files)
-        exp = set(r.lower() for r in expected_rels) if self.win else set(expected_rels)
-
-        def setups(f):
-            if _in_skipped_dir(f):
-                d = os.path.join(dest, *f.split("/"))
-                if src is None:
-                    return False
-                s = os.path.join(src, *f.split("/"))
-                try:
-                    return os.path.isfile(s) and not os.path.islink(s) and filecmp.cmp(s, d, shallow=False)
-                except OSError:
-                    return False   # unreadable: not shown to be setup's, so the user's
-            return (f.lower() if self.win else f) in exp
-        return any(not setups(f) for f in files)
+        return any("__pycache__" not in os.path.relpath(f, dest).replace("\\", "/").split("/")
+                   for f in self._files_under(dest) if not is_link(f))
 
     # --- output ---
     def emit(self, status, path, *extras):
@@ -657,7 +572,7 @@ class Verifier(object):
     def expand_source(self, source):
         return self.join(self.repo, source)
 
-    # --- skill enumeration and overlays ---
+    # --- skill enumeration ---
     def list_skills(self, root):
         if not _dir_exists(root):
             return []
@@ -682,25 +597,6 @@ class Verifier(object):
             names.append(name)
         return names
 
-    def has_any_overlay(self, overlay_dir):
-        return dm.has_any_overlay(overlay_dir)
-
-    def merge_targets(self, shared_skill_dir, overlay_dir):
-        """[(target relpath, shared file, overlay file)] in --list order: the merges setup writes
-        (deploy_model.py's OVERLAY.md rule and aux_overlay_targets)."""
-        if not _dir_exists(overlay_dir):
-            return []
-        targets = {}
-        key = (lambda t: t.lower()) if self.win else (lambda t: t)
-        skill_ov = self.join(overlay_dir, "OVERLAY.md")
-        shared_md = self.join(shared_skill_dir, "SKILL.md")
-        if os.path.exists(skill_ov) and os.path.exists(shared_md):
-            targets[key("SKILL.md")] = ("SKILL.md", shared_md, skill_ov)
-        for target, full in dm.aux_overlay_targets(overlay_dir, shared_skill_dir):
-            targets[key(target)] = (target, self.join(shared_skill_dir, target), full)
-        order = sorted(targets) if self.win else sorted(targets, key=_c_key)
-        return [targets[k] for k in order]
-
     # --- --list ---
     def inventory(self):
         rows = []
@@ -712,19 +608,10 @@ class Verifier(object):
                 rows.append((KIND_SYMLINK_DIR, self.join(self.home, top + "/skills/" + skill),
                              self.join(self.shared_skills, skill), mode))
         for skill in self.list_skills(self.shared_skills):
-            overlay_dir = self.join(self.kiro_overlay_root, skill)
-            dest = self.join(self.home, ".kiro/skills/" + skill)
-            src = self.join(self.shared_skills, skill)
-            if self.has_any_overlay(overlay_dir):
-                rows.append((KIND_COPY_DIR_RECURSIVE, dest, src, "kiro"))
-                for target, shared_file, _ov in self.merge_targets(src, overlay_dir):
-                    rows.append((KIND_MERGE_FILE, self.join(dest, target), shared_file, "kiro"))
-            else:
-                rows.append((KIND_SYMLINK_DIR, dest, src, "kiro"))
+            rows.append((KIND_SYMLINK_DIR, self.join(self.home, ".kiro/skills/" + skill),
+                         self.join(self.shared_skills, skill), "kiro"))
         if _dir_exists(self.kiro_provider_skills):
             for skill in self.list_skills(self.kiro_provider_skills):
-                if self.has_any_overlay(self.join(self.kiro_overlay_root, skill)):
-                    continue   # overlay-only dirs are merge inputs, not standalone targets
                 rows.append((KIND_SYMLINK_DIR, self.join(self.home, ".kiro/skills/" + skill),
                              self.join(self.kiro_provider_skills, skill), "kiro"))
         return rows
@@ -811,52 +698,6 @@ class Verifier(object):
             self.emit("OK", path)
         else:
             self.emit("MISSING", path)
-
-    def _posix_find_files(self, top, rel="", skip_fixtures=True):
-        """find . \\( -name __pycache__ -o -type d -name fixtures \\) -prune -o -type f -print: relpaths in
-        readdir order. skip_fixtures=False (the orphan walk) lists fixtures/ folders too."""
-        for e in _entries(top if not rel else top + "/" + rel):
-            if e.name == "__pycache__":
-                continue
-            r = e.name if not rel else rel + "/" + e.name
-            if e.is_dir(follow_symlinks=False):
-                if skip_fixtures and e.name == COPY_SKIP_DIR:
-                    continue
-                for sub in self._posix_find_files(top, r, skip_fixtures):
-                    yield sub
-            elif e.is_file(follow_symlinks=False):
-                yield r
-
-    def check_copy_dir_recursive(self, dest_dir, source_dir, overlay_dir=""):
-        if not _dir_exists(source_dir):
-            return
-        if not _dir_exists(dest_dir):
-            self.emit("MISSING", dest_dir)
-            return
-        merge = {}
-        if overlay_dir and self.has_any_overlay(overlay_dir):
-            for target, shared_file, ov_file in self.merge_targets(source_dir, overlay_dir):
-                merge[target.lower() if self.win else target] = (shared_file, ov_file)
-        # the files setup copies (deploy_model.py files_no_follow: no link, __pycache__ or fixtures/)
-        top = source_dir.rstrip("\\/")
-        walk = [(f[len(top) + 1:], f) for f in dm.files_no_follow(top, self.win, listdir=_entries)]
-        for rel, source_file in walk:
-            dest_file = self.join(dest_dir, rel)
-            if not os.path.exists(dest_file):
-                self.emit("MISSING", dest_file)
-                continue
-            key = rel.lower() if self.win else rel
-            if key in merge:
-                shared_file, ov_file = merge[key]
-                if _file_is(dest_file, dm.merge_overlay_bytes(shared_file, ov_file)):
-                    self.emit("OK", dest_file)
-                else:
-                    self.emit("DRIFTED", dest_file, "expected=merge(%s)" % source_file)
-                continue
-            if _files_equal(dest_file, source_file):
-                self.emit("OK", dest_file)
-            else:
-                self.emit("DRIFTED", dest_file, "expected=" + source_file)
 
     # --- sections ---
     def _mode_rows(self, mode):
@@ -1035,11 +876,6 @@ class Verifier(object):
                 continue
             self.check_symlink(dest, self.join(self.shared_skills, skill))
 
-    def _source_rels(self, source_dir):
-        """The / separated relpaths of the files setup copies from source_dir (deploy_model.py)."""
-        top = source_dir.rstrip("\\/")
-        return [f[len(top) + 1:].replace("\\", "/") for f in dm.files_no_follow(top, self.win, listdir=_entries)]
-
     def check_all(self):
         claude_top = self.join(self.home, ".claude")
         if self.wanted("claude", claude_top):
@@ -1071,22 +907,13 @@ class Verifier(object):
                 if not self.memory_source_absent(raw_source, dest, source):
                     self.check_symlink(dest, source)
             for skill in self.list_skills(self.shared_skills):
-                overlay_dir = self.join(self.kiro_overlay_root, skill)
                 dest = self.join(self.kiro_top, "skills/" + skill)
-                src = self.join(self.shared_skills, skill)
-                if self.has_any_overlay(overlay_dir):
-                    if _dir_exists(src) and self.user_folder_kept(dest, self._source_rels(src), src=src):
-                        self.emit("OK", dest, *USER_FOLDER_KEPT)
-                    else:
-                        self.check_copy_dir_recursive(dest, src, overlay_dir)
-                elif self.user_folder_kept(dest):
+                if self.user_folder_kept(dest):
                     self.emit("OK", dest, *USER_FOLDER_KEPT)
                 else:
-                    self.check_symlink(dest, src)
+                    self.check_symlink(dest, self.join(self.shared_skills, skill))
             if _dir_exists(self.kiro_provider_skills):
                 for skill in self.list_skills(self.kiro_provider_skills):
-                    if self.has_any_overlay(self.join(self.kiro_overlay_root, skill)):
-                        continue
                     dest = self.join(self.kiro_top, "skills/" + skill)
                     if self.user_folder_kept(dest):
                         self.emit("OK", dest, *USER_FOLDER_KEPT)
@@ -1094,32 +921,14 @@ class Verifier(object):
                         self.check_symlink(dest, self.join(self.kiro_provider_skills, skill))
 
         self.orphan_walk()
-        self.ambiguous_check()
 
     def orphan_walk(self):
-        """Destination-side walk, REPORT-ONLY and deliberately narrow: a generated skill directory
-        (files whose source counterpart is gone) and a skills root (entries that are no skill)."""
+        """Destination-side walk, REPORT-ONLY and deliberately narrow: a skills root (entries that
+        are no skill)."""
         rows = self.inventory()
         if self.win:
-            exp_files = set(r[1].lower() for r in rows if r[0] in FILE_KINDS)
-            exp_dirs_list = [r[1] for r in rows if r[0] in DIR_KINDS]
+            exp_dirs_list = [r[1] for r in rows if r[0] == KIND_SYMLINK_DIR]
             exp_dirs = set(d.lower() for d in exp_dirs_list)
-            for kind, dest, src, _mode in rows:
-                if kind != KIND_COPY_DIR_RECURSIVE or not _dir_exists(dest):
-                    continue
-                if _ps_link_type(dest):
-                    continue   # a linked dir mirrors its source by construction
-                found = [full for full, _st in _ps_recurse_files(dest)
-                         if not re.search(r"[\\/]__pycache__[\\/]", full)]
-                for full in sorted(found, key=lambda s: s.lower()):
-                    rel = full[len(dest):].lstrip("\\/")
-                    candidate = _winjoin(src, rel)
-                    if _in_skipped_dir(rel):
-                        self.emit("ORPHAN", full, "not-deployed=" + COPY_SKIP_DIR, self.lock_owner(full))
-                        continue
-                    if os.path.exists(candidate) or full.lower() in exp_files:
-                        continue
-                    self.emit("ORPHAN", full, "expected-source=" + candidate, self.lock_owner(full))
             roots = {}
             for d in exp_dirs_list:
                 parent = os.path.dirname(d)
@@ -1136,19 +945,7 @@ class Verifier(object):
                         continue
                     self.emit("ORPHAN", full, "no-source-skill", self.lock_owner(full))
             return
-        exp_files = set(r[1] for r in rows if r[0] in FILE_KINDS)
-        exp_dirs = set(r[1] for r in rows if r[0] in DIR_KINDS)
-        for kind, dest, src, _mode in rows:
-            if kind != KIND_COPY_DIR_RECURSIVE or not _dir_exists(dest) or os.path.islink(dest):
-                continue
-            for rel in sorted(self._posix_find_files(dest, skip_fixtures=False), key=_c_key):
-                deployed = dest + "/" + rel
-                if _in_skipped_dir(rel):
-                    self.emit("ORPHAN", deployed, "not-deployed=" + COPY_SKIP_DIR, self.lock_owner(deployed))
-                    continue
-                if os.path.exists(src + "/" + rel) or deployed in exp_files:
-                    continue
-                self.emit("ORPHAN", deployed, "expected-source=%s/%s" % (src, rel), self.lock_owner(deployed))
+        exp_dirs = set(r[1] for r in rows if r[0] == KIND_SYMLINK_DIR)
         roots = set()
         for d in exp_dirs:
             parent = d.rsplit("/", 1)[0] if "/" in d else ""
@@ -1170,32 +967,11 @@ class Verifier(object):
                     continue
                 self.emit("ORPHAN", full, "no-source-skill", self.lock_owner(full))
 
-    def ambiguous_check(self):
-        """A providers/kiro/skills/<name>/ is a standalone skill (SKILL.md) or an overlay, never both,
-        and an overlay needs a shared skill to merge into. Source hygiene: runs without a Kiro deploy."""
-        root = self.kiro_provider_skills
-        if not _dir_exists(root):
-            return
-        if self.win:
-            dirs = sorted([(name, full) for name, full, st in _ps_children(root, force=False) if _ps_is_dir_item(st)],
-                          key=lambda e: e[1].lower())
-        else:
-            names = sorted((e.name for e in _entries(root)), key=_c_key)
-            dirs = [(n, root + "/" + n) for n in names if not n.startswith(".") and _dir_exists(root + "/" + n)]
-        for name, full in dirs:
-            has_skill = os.path.isfile(self.join(full, "SKILL.md"))
-            has_ov = dm.has_any_overlay(full)
-            if has_skill and has_ov:
-                self.emit("AMBIGUOUS_SKILL", full, AMBIG_BOTH)
-            elif not has_skill and has_ov and not _dir_exists(self.join(self.repo, "shared/skills/" + name)):
-                self.emit("AMBIGUOUS_SKILL", full, AMBIG_NONE % name)
-
     def summary(self):
         c = self.counts
         self.out("SUMMARY\ttotal=%d\tok=%d\tmissing=%d\twrong_target=%d\tnot_symlink=%d\tdrifted=%d\tskip=%d"
-                 "\torphan=%d\tambiguous_skill=%d" % (self.total, c["OK"], c["MISSING"], c["WRONG_TARGET"],
-                                                      c["NOT_SYMLINK"], c["DRIFTED"], c["SKIP"], c["ORPHAN"],
-                                                      c["AMBIGUOUS_SKILL"]))
+                 "\torphan=%d" % (self.total, c["OK"], c["MISSING"], c["WRONG_TARGET"],
+                                  c["NOT_SYMLINK"], c["DRIFTED"], c["SKIP"], c["ORPHAN"]))
         # ORPHAN is deliberately absent: the orphan walk is report-only.
         if sum(c[s] for s in FAILING) > 0:
             self.out("REMEDIATION\t" + REMEDIATION)
@@ -1290,12 +1066,6 @@ def _symlinks_available(tmp):
         return False, "os.symlink unavailable (%s: %s)" % (type(exc).__name__, exc)
 
 
-_ST_SHARED_SKILL = b"# Beta\n\nshared body\n"
-_ST_OVERLAY = b"kiro-only delta\n\n"
-_ST_MERGED = b"# Beta\n\nshared body\n\nkiro-only delta\n"     # written by hand, never by deploy_model.py
-_ST_AUX_SHARED = b"aux shared\n"
-_ST_AUX_OVERLAY = b"aux overlay\n"
-_ST_AUX_MERGED = b"aux shared\n\naux overlay\n"
 _ST_TEMPLATE = b"home={{USER_HOME}}\nroot={{PLAYBOOK_ROOT}}\n"
 
 
@@ -1319,19 +1089,13 @@ def _st_build(base, links):
     _w(os.path.join(repo, "setup.ps1"), b"# stub\n")
     _w(os.path.join(repo, "shared", "AGENTS.md"), b"agents\n")
     _w(os.path.join(repo, "shared", "AUTHORING.md"), b"authoring\n")
+    os.makedirs(os.path.join(repo, "shared", "skills"))
     if links:
+        # every skill deploys as a link, so a build without links holds no skill at all
         _w(os.path.join(repo, "shared", "skills", "alpha", "SKILL.md"), b"# Alpha\n")
+        _w(os.path.join(repo, "shared", "skills", "beta", "SKILL.md"), b"# Beta\n")
+        _w(os.path.join(repo, "shared", "skills", "beta", "sub", "deep.md"), b"deep\n")
         _w(os.path.join(repo, "providers", "kiro", "skills", "gamma", "SKILL.md"), b"# Gamma\n")
-    beta = os.path.join(repo, "shared", "skills", "beta")
-    _w(os.path.join(beta, "SKILL.md"), _ST_SHARED_SKILL)
-    _w(os.path.join(beta, "aux.md"), _ST_AUX_SHARED)
-    _w(os.path.join(beta, "ref.md"), b"reference\n")
-    _w(os.path.join(beta, "sub", "deep.md"), b"deep\n")
-    # selftest data setup never copies (a fixtures/ folder), and a FILE named fixtures, which it does
-    _w(os.path.join(beta, "scripts", "fixtures", "case", "case.json"), b"{}\n")
-    _w(os.path.join(beta, "sub", "fixtures"), b"a file, not a folder\n")
-    _w(os.path.join(repo, "providers", "kiro", "skills", "beta", "OVERLAY.md"), _ST_OVERLAY)
-    _w(os.path.join(repo, "providers", "kiro", "skills", "beta", "aux.OVERLAY.md"), _ST_AUX_OVERLAY)
     _w(os.path.join(repo, "providers", "kiro", "agents", "def.md"), _ST_TEMPLATE)
     _w(os.path.join(repo, "providers", "kiro", "settings", "mcp.json"), b"{}\n")
 
@@ -1347,12 +1111,6 @@ def _st_build(base, links):
     _w(os.path.join(kiro, "AUTHORING.md"), b"authoring\n")
     _w(os.path.join(kiro, "agents", "def.md"), ("home=%s\nroot=%s\n" % (rhome, rrepo)).encode("utf-8"))
     _w(os.path.join(ide, "mcp.json"), b'{"edited": "in app"}\n')
-    kbeta = os.path.join(kiro, "skills", "beta")
-    _w(os.path.join(kbeta, "SKILL.md"), _ST_MERGED)
-    _w(os.path.join(kbeta, "aux.md"), _ST_AUX_MERGED)
-    _w(os.path.join(kbeta, "ref.md"), b"reference\n")
-    _w(os.path.join(kbeta, "sub", "deep.md"), b"deep\n")
-    _w(os.path.join(kbeta, "sub", "fixtures"), b"a file, not a folder\n")
     if links:
         def link(target, at, is_dir=False):
             d = os.path.dirname(at)
@@ -1366,7 +1124,8 @@ def _st_build(base, links):
             link(os.path.join(repo, "shared", "skills", s), os.path.join(home, ".claude", "skills", s), True)
             link(os.path.join(repo, "shared", "skills", s), os.path.join(home, ".codex", "skills", s), True)
         link(os.path.join(repo, "shared", "AGENTS.md"), os.path.join(kiro, "steering", "agents.md"))
-        link(os.path.join(repo, "shared", "skills", "alpha"), os.path.join(kiro, "skills", "alpha"), True)
+        for s in ("alpha", "beta"):
+            link(os.path.join(repo, "shared", "skills", s), os.path.join(kiro, "skills", s), True)
         link(os.path.join(repo, "providers", "kiro", "skills", "gamma"), os.path.join(kiro, "skills", "gamma"), True)
     return repo, home, environ
 
@@ -1403,16 +1162,11 @@ def _st_cases(tmp, links, skip_reason):
     def bad(out):
         return [l for l in out if l.split("\t")[0] in FAILING]
 
-    # OK: a clean deploy verifies clean, the merged targets included.
+    # OK: a clean deploy verifies clean.
     repo, home, env = fresh()
     rc, out, err = _st_run(repo, env)
     check(rc == 0 and not bad(out), "clean deploy exits 0 with no failing line (rc=%d, %r)" % (rc, bad(out)))
-    check(has(out, "OK", ".kiro/skills/beta/SKILL.md"), "merged SKILL.md verifies OK")
-    check(has(out, "OK", ".kiro/skills/beta/aux.md"), "merged aux file verifies OK")
-    check(has(out, "OK", ".kiro/skills/beta/sub/deep.md"), "nested plain copy verifies OK")
-    check(not any("fixtures/case" in l.replace("\\", "/") for l in out),
-          "a source fixtures/ folder is not expected in the generated copy")
-    check(has(out, "OK", ".kiro/skills/beta/sub/fixtures"), "a FILE named fixtures is still copied and verified")
+    check(has(out, "OK", ".kiro/AUTHORING.md"), "copy-file verifies OK")
     check(has(out, "OK", ".kiro/agents/def.md"), "template render verifies OK")
     check(has(out, "OK", "Kiro/User/mcp.json"), "seed file present verifies OK despite in-app edit")
     check(out and out[-1].startswith("SUMMARY\t") and "REMEDIATION" not in "".join(out),
@@ -1420,40 +1174,27 @@ def _st_cases(tmp, links, skip_reason):
     check(any(l.startswith("  Manifest: ") for l in err), "manifest count goes to stderr")
     check(has(out, "SKIP", "home/.gemini"), "a provider top folder that does not exist -> SKIP")
     if links:
-        check(has(out, "OK", ".codex/skills/alpha") and has(out, "OK", ".kiro/skills/gamma"),
-              "plain and standalone skill symlinks verify OK")
-        check(not any("providers/kiro/skills/beta" in l.replace("\\", "/") and l.startswith("MISSING")
-                      for l in out), "overlay fragments are never reported MISSING")
+        check(has(out, "OK", ".codex/skills/alpha") and has(out, "OK", ".kiro/skills/beta")
+              and has(out, "OK", ".kiro/skills/gamma"), "shared and Kiro-specific skill symlinks verify OK")
+        check(not any(".kiro/skills/beta/" in l.replace("\\", "/") for l in out),
+              "a linked skill is one line: no file inside it is checked")
 
-    # MISSING: a copy-file and a file inside a generated copy.
+    # MISSING: a copy-file and a seed file.
     repo, home, env = fresh()
     os.remove(os.path.join(home, ".kiro", "AUTHORING.md"))
-    os.remove(os.path.join(home, ".kiro", "skills", "beta", "sub", "deep.md"))
     os.remove(os.path.join(home, "AppData", "Roaming", "Kiro", "User", "mcp.json") if os.name == "nt"
               else os.path.join(home, ".config", "Kiro", "User", "mcp.json"))
     rc, out, _ = _st_run(repo, env)
     check(rc == 1, "MISSING exits 1")
     check(has(out, "MISSING", ".kiro/AUTHORING.md"), "missing copy-file -> MISSING")
-    check(has(out, "MISSING", ".kiro/skills/beta/sub/deep.md"), "missing file in a generated copy -> MISSING")
     check(has(out, "MISSING", "Kiro/User/mcp.json"), "missing seed file -> MISSING")
     check(any(l.startswith("REMEDIATION\t") for l in out), "a failing run prints REMEDIATION")
 
-    # DRIFTED, plain copy: copy-file and a non-merged file inside the generated copy.
+    # DRIFTED: a hand-edited copy-file.
     repo, home, env = fresh()
     _w(os.path.join(home, ".kiro", "AUTHORING.md"), b"hand edited\n")
-    _w(os.path.join(home, ".kiro", "skills", "beta", "ref.md"), b"hand edited\n")
     rc, out, _ = _st_run(repo, env)
     check(rc == 1 and has(out, "DRIFTED", ".kiro/AUTHORING.md", "expected="), "drifted copy-file -> DRIFTED")
-    check(has(out, "DRIFTED", ".kiro/skills/beta/ref.md", "expected="), "drifted plain file in a copy -> DRIFTED")
-
-    # DRIFTED, merged copy: a stale merge (the bare shared file) and a corrupt seam.
-    repo, home, env = fresh()
-    _w(os.path.join(home, ".kiro", "skills", "beta", "SKILL.md"), _ST_SHARED_SKILL)
-    _w(os.path.join(home, ".kiro", "skills", "beta", "aux.md"), b"aux shared\naux overlay\n")
-    rc, out, _ = _st_run(repo, env)
-    check(rc == 1 and has(out, "DRIFTED", ".kiro/skills/beta/SKILL.md", "expected=merge("),
-          "stale merged SKILL.md -> DRIFTED expected=merge(...)")
-    check(has(out, "DRIFTED", ".kiro/skills/beta/aux.md", "expected=merge("), "corrupt merged aux -> DRIFTED")
 
     # DRIFTED, template: a stale render.
     repo, home, env = fresh()
@@ -1484,94 +1225,84 @@ def _st_cases(tmp, links, skip_reason):
         skipped.extend(["WRONG_TARGET", "NOT_SYMLINK", "dangling symlink"])
         print("  SKIP WRONG_TARGET / NOT_SYMLINK / dangling cases: %s" % skip_reason)
 
-    # ORPHAN: report-only.
-    repo, home, env = fresh()
-    _w(os.path.join(home, ".kiro", "skills", "beta", "stale.md"), b"left behind\n")
-    _w(os.path.join(home, ".kiro", "skills", "beta", "__pycache__", "x.pyc"), b"\0")
-    # an older copy's fixture file, whose source still exists: setup no longer deploys it
-    _w(os.path.join(home, ".kiro", "skills", "beta", "scripts", "fixtures", "case", "case.json"), b"{}\n")
-    os.makedirs(os.path.join(home, ".kiro", "skills", "ghost"))
-    os.makedirs(os.path.join(home, ".kiro", "skills", ".tool-managed"))
-    rc, out, _ = _st_run(repo, env)
-    check(rc == 0, "ORPHAN never fails the run (rc=%d)" % rc)
-    check(has(out, "ORPHAN", ".kiro/skills/beta/stale.md", "expected-source="), "stale file in a copy -> ORPHAN")
-    check(has(out, "ORPHAN", ".kiro/skills/ghost", "no-source-skill"), "skill dir with no source -> ORPHAN")
-    check(not any("__pycache__" in l or ".tool-managed" in l for l in out),
-          "bytecode caches and dot entries are not orphans")
-    check(has(out, "ORPHAN", ".kiro/skills/beta/scripts/fixtures/case/case.json", "not-deployed=fixtures"),
-          "a leftover fixtures/ file in a copy -> ORPHAN not-deployed=fixtures, though its source exists")
-    check(sum(1 for l in out if l.startswith("ORPHAN\t")) == 3, "exactly three ORPHAN lines")
-    check(has(out, "ORPHAN", ".kiro/skills/ghost", "foreign") and has(out, "ORPHAN", "beta/stale.md", "foreign"),
-          "with no deploy lock, an ORPHAN is foreign")
-
-    # ORPHAN owner field from the deploy lock: a locked file and a folder holding one are setup's;
-    # a .bak setup made is the user's content, so foreign; an invalid lock is no lock.
-    repo, home, env = fresh()
-    _w(os.path.join(home, ".kiro", "skills", "beta", "stale.md"), b"left behind\n")
-    _w(os.path.join(home, ".kiro", "skills", "beta", "SKILL.md.bak"), b"yours\n")
-    _w(os.path.join(home, ".kiro", "skills", "gone", "SKILL.md"), b"old\n")
-    os.makedirs(os.path.join(home, ".kiro", "skills", "mine"))
-    sha = "0" * 64
-    lock_rows = ["copy-dir-recursive\t~/.kiro/skills/beta/stale.md\t" + sha,
-                 "backup\t~/.kiro/skills/beta/SKILL.md\t" + sha,
-                 "copy-dir-recursive\t~/.kiro/skills/gone/SKILL.md\t" + sha]
-    lock_path = os.path.join(home, ".agent-playbook", "deploy-lock.tsv")
-    _w(lock_path, LOCK_HEADER + "\n" + "\n".join(lock_rows) + "\n")
-    rc, out, _ = _st_run(repo, env)
-    check(rc == 0, "ORPHAN with a lock never fails the run (rc=%d)" % rc)
-    check(has(out, "ORPHAN", "beta/stale.md", "owned-by-setup"), "a locked file -> ORPHAN owned-by-setup")
-    check(has(out, "ORPHAN", "beta/SKILL.md.bak", "foreign"), "a .bak setup made -> ORPHAN foreign")
-    check(has(out, "ORPHAN", ".kiro/skills/gone", "owned-by-setup"), "a folder holding a locked file -> owned-by-setup")
-    check(has(out, "ORPHAN", ".kiro/skills/mine", "foreign"), "a folder the lock does not name -> foreign")
-    _w(lock_path, LOCK_HEADER + "\n" + "\n".join(lock_rows) + "\nnot a row\n")
-    rc, out, _ = _st_run(repo, env)
-    check(has(out, "ORPHAN", "beta/stale.md", "foreign"), "a lock with a malformed row is no lock -> foreign")
-    for bad_key in ("~/.kiro/..\\..\\Documents\\x", "~/.kiro/C:x", "~/.kiro/a/../b"):
-        _w(lock_path, LOCK_HEADER + "\n" + "\n".join(lock_rows + ["copy-file\t%s\t%s" % (bad_key, sha)]) + "\n")
+    if links:
+        # ORPHAN: report-only. Under ~/.kiro/skills a folder or a link that no current skill owns.
+        repo, home, env = fresh()
+        _w(os.path.join(home, ".kiro", "skills", "ghost", "SKILL.md"), b"old\n")
+        os.makedirs(os.path.join(home, ".kiro", "skills", ".tool-managed"))
+        _w(os.path.join(home, ".kiro", "skills", "loose.md"), b"a file, not a skill\n")
+        os.symlink(os.path.join(repo, "shared", "skills", "retired"), os.path.join(home, ".kiro", "skills", "retired"),
+                   target_is_directory=True)
+        os.symlink(os.path.join(home, "elsewhere"), os.path.join(home, ".codex", "skills", "theirs"),
+                   target_is_directory=True)
+        os.makedirs(os.path.join(home, ".codex", "skills", "my-folder"))
         rc, out, _ = _st_run(repo, env)
-        check(has(out, "ORPHAN", "beta/stale.md", "foreign"),
-              "a lock key holding \\, : or a .. segment makes the lock no lock (%s)" % bad_key)
-    # A folder holding a locked file and a file the lock does not name -> mixed.
-    _w(os.path.join(home, ".kiro", "skills", "gone", "mine.md"), b"yours\n")
-    _w(lock_path, LOCK_HEADER + "\n" + "\n".join(lock_rows) + "\n")
-    rc, out, _ = _st_run(repo, env)
-    check(has(out, "ORPHAN", ".kiro/skills/gone", "mixed"), "a folder holding locked and unlocked files -> mixed")
+        check(rc == 0, "ORPHAN never fails the run (rc=%d)" % rc)
+        check(has(out, "ORPHAN", ".kiro/skills/ghost", "no-source-skill"), "skill dir with no source -> ORPHAN")
+        check(not any(".tool-managed" in l or "loose.md" in l or "my-folder" in l for l in out),
+              "dot entries, plain files and a folder outside Kiro's skills root are not orphans")
+        check(sum(1 for l in out if l.startswith("ORPHAN\t")) == 3, "exactly three ORPHAN lines")
+        check(has(out, "ORPHAN", ".kiro/skills/ghost", "foreign") and has(out, "ORPHAN", ".codex/skills/theirs", "foreign"),
+              "with no deploy lock, a folder and a link out of the repo are foreign")
+        check(has(out, "ORPHAN", ".kiro/skills/retired", "owned-by-setup"), "a stale link into the repo -> owned-by-setup")
 
-    # A folder of the user's own at an overlay skill's name (no locked file, a file setup does not
-    # write) -> OK user-folder-kept, never failing; one holding only setup's paths is checked as usual.
-    repo, home, env = fresh()
-    kb = os.path.join(home, ".kiro", "skills", "beta")
-    shutil.rmtree(kb)
-    _w(os.path.join(kb, "SKILL.md"), b"my own beta\n")
-    _w(os.path.join(kb, "notes.md"), b"mine\n")
-    rc, out, _ = _st_run(repo, env)
-    check(rc == 0 and has(out, "OK", ".kiro/skills/beta", "user-folder-kept") and not bad(out),
-          "a user folder at an overlay skill's name -> OK user-folder-kept (rc=%d, %r)" % (rc, bad(out)))
-    os.remove(os.path.join(kb, "notes.md"))
-    rc, out, _ = _st_run(repo, env)
-    check(rc == 1 and has(out, "DRIFTED", ".kiro/skills/beta/SKILL.md") and not has(out, "OK", ".kiro/skills/beta", "user-folder-kept"),
-          "a folder holding only paths setup writes is an older copy -> checked, DRIFTED")
-    _w(os.path.join(kb, "notes.md"), b"mine\n")
-    _w(os.path.join(home, ".agent-playbook", "deploy-lock.tsv"),
-       LOCK_HEADER + "\nmerge-file\t~/.kiro/skills/beta/SKILL.md\t" + "0" * 64 + "\n")
-    rc, out, _ = _st_run(repo, env)
-    check(rc == 1 and not has(out, "OK", ".kiro/skills/beta", "user-folder-kept"),
-          "a folder the lock names a file of is setup's, never user-folder-kept")
+        # ORPHAN owner field from the deploy lock: a folder holding only locked files is setup's; one
+        # the lock does not name is foreign; an invalid lock is no lock.
+        repo, home, env = fresh()
+        _w(os.path.join(home, ".kiro", "skills", "gone", "SKILL.md"), b"old\n")
+        os.makedirs(os.path.join(home, ".kiro", "skills", "mine"))
+        sha = "0" * 64
+        lock_rows = ["backup\t~/.kiro/skills/mine/SKILL.md\t" + sha,
+                     "copy-dir-recursive\t~/.kiro/skills/gone/SKILL.md\t" + sha]
+        lock_path = os.path.join(home, ".agent-playbook", "deploy-lock.tsv")
+        _w(lock_path, LOCK_HEADER + "\n" + "\n".join(lock_rows) + "\n")
+        rc, out, _ = _st_run(repo, env)
+        check(rc == 0, "ORPHAN with a lock never fails the run (rc=%d)" % rc)
+        check(has(out, "ORPHAN", ".kiro/skills/gone", "owned-by-setup"), "a folder holding a locked file -> owned-by-setup")
+        check(has(out, "ORPHAN", ".kiro/skills/mine", "foreign"),
+              "a folder the lock names no file of (a backup row is not a file row) -> foreign")
+        _w(lock_path, LOCK_HEADER + "\n" + "\n".join(lock_rows) + "\nnot a row\n")
+        rc, out, _ = _st_run(repo, env)
+        check(has(out, "ORPHAN", ".kiro/skills/gone", "foreign"), "a lock with a malformed row is no lock -> foreign")
+        for bad_key in ("~/.kiro/..\\..\\Documents\\x", "~/.kiro/C:x", "~/.kiro/a/../b"):
+            _w(lock_path, LOCK_HEADER + "\n" + "\n".join(lock_rows + ["copy-file\t%s\t%s" % (bad_key, sha)]) + "\n")
+            rc, out, _ = _st_run(repo, env)
+            check(has(out, "ORPHAN", ".kiro/skills/gone", "foreign"),
+                  "a lock key holding \\, : or a .. segment makes the lock no lock (%s)" % bad_key)
+        # A folder holding a locked file and a file the lock does not name -> mixed.
+        _w(os.path.join(home, ".kiro", "skills", "gone", "mine.md"), b"yours\n")
+        _w(lock_path, LOCK_HEADER + "\n" + "\n".join(lock_rows) + "\n")
+        rc, out, _ = _st_run(repo, env)
+        check(has(out, "ORPHAN", ".kiro/skills/gone", "mixed"), "a folder holding locked and unlocked files -> mixed")
 
-    # An older copy's fixtures/ file in a folder the lock names nothing of: equal to its source it is
-    # setup's, so the folder is checked as usual; edited it is the user's, so the folder is kept
-    # (setup.sh fixture_leftovers, setup.ps1 Get-FixtureLeftovers).
-    repo, home, env = fresh()
-    kfx = os.path.join(home, ".kiro", "skills", "beta", "scripts", "fixtures", "case", "case.json")
-    _w(kfx, b"{}\n")
-    rc, out, _ = _st_run(repo, env)
-    check(not has(out, "OK", ".kiro/skills/beta", "user-folder-kept")
-          and has(out, "ORPHAN", "beta/scripts/fixtures/case/case.json", "not-deployed=fixtures"),
-          "a leftover fixtures/ file equal to its source leaves the copy setup's -> checked, ORPHAN")
-    _w(kfx, b"{\"edited\": true}\n")
-    rc, out, _ = _st_run(repo, env)
-    check(rc == 0 and has(out, "OK", ".kiro/skills/beta", "user-folder-kept"),
-          "an edited leftover fixtures/ file is the user's -> OK user-folder-kept (rc=%d)" % rc)
+        # A real folder at a Kiro skill's name. The user's own (it holds a file, the lock names none of
+        # it) -> OK user-folder-kept, never failing. Empty, or one the lock names a file of (a generated
+        # copy an older setup wrote, which setup retires) -> checked as the link it should be.
+        repo, home, env = fresh()
+        kb = os.path.join(home, ".kiro", "skills", "beta")
+        os.rmdir(kb) if os.name == "nt" else os.remove(kb)
+        _w(os.path.join(kb, "SKILL.md"), b"my own beta\n")
+        _w(os.path.join(kb, "notes.md"), b"mine\n")
+        rc, out, _ = _st_run(repo, env)
+        check(rc == 0 and has(out, "OK", ".kiro/skills/beta", "user-folder-kept") and not bad(out),
+              "a user folder at a Kiro skill's name -> OK user-folder-kept (rc=%d, %r)" % (rc, bad(out)))
+        for kind in ("merge-file", "copy-dir-recursive"):
+            _w(os.path.join(home, ".agent-playbook", "deploy-lock.tsv"),
+               LOCK_HEADER + "\n%s\t~/.kiro/skills/beta/SKILL.md\t" % kind + "0" * 64 + "\n")
+            rc, out, _ = _st_run(repo, env)
+            check(rc == 1 and has(out, "NOT_SYMLINK", ".kiro/skills/beta")
+                  and not has(out, "OK", ".kiro/skills/beta", "user-folder-kept"),
+                  "a folder the lock names a %s file of is an older generated copy -> NOT_SYMLINK, never "
+                  "user-folder-kept (rc=%d)" % (kind, rc))
+        os.remove(os.path.join(home, ".agent-playbook", "deploy-lock.tsv"))
+        shutil.rmtree(kb)
+        os.makedirs(os.path.join(kb, "__pycache__"))
+        _w(os.path.join(kb, "__pycache__", "x.pyc"), b"\0")
+        rc, out, _ = _st_run(repo, env)
+        check(rc == 1 and has(out, "NOT_SYMLINK", ".kiro/skills/beta"),
+              "a folder holding no file but bytecode is not the user's -> NOT_SYMLINK (rc=%d)" % rc)
+    else:
+        skipped.extend(["ORPHAN", "ORPHAN owner", "Kiro user-folder-kept"])
 
     if links:
         def mklink(target, at, is_dir=False):
@@ -1716,32 +1447,21 @@ def _st_cases(tmp, links, skip_reason):
         check(has(out, "OK", ".claude/CLAUDE.md") and has(out, "OK", ".kiro/skills/gamma"),
               "the chosen providers are still checked")
 
-    # AMBIGUOUS_SKILL: both shapes.
-    repo, home, env = fresh()
-    _w(os.path.join(repo, "providers", "kiro", "skills", "delta", "SKILL.md"), b"# Delta\n")
-    _w(os.path.join(repo, "providers", "kiro", "skills", "delta", "OVERLAY.md"), b"delta overlay\n")
-    _w(os.path.join(repo, "providers", "kiro", "skills", "eps", "eps.OVERLAY.md"), b"eps overlay\n")
-    rc, out, _ = _st_run(repo, env)
-    check(rc == 1 and has(out, "AMBIGUOUS_SKILL", "providers/kiro/skills/delta", "SKILL.md and an overlay"),
-          "SKILL.md beside an overlay -> AMBIGUOUS_SKILL")
-    check(has(out, "AMBIGUOUS_SKILL", "providers/kiro/skills/eps", "overlay with no SKILL.md and no shared/skills/eps"),
-          "overlay with no shared skill -> AMBIGUOUS_SKILL")
-
     # --list
     repo, home, env = fresh()
     rc, out, _ = _st_run(repo, env, ["--list"])
     rows = set(tuple(l.replace("\\", "/").split("\t")[i] for i in (0, 3)) + (l.replace("\\", "/").split("\t")[1]
                .rsplit("/home/", 1)[-1],) for l in out)
     check(rc == 0 and all(len(l.split("\t")) == 4 for l in out), "--list prints 4-column rows and exits 0")
-    check(("copy-dir-recursive", "kiro", ".kiro/skills/beta") in rows, "--list: overlay skill is copy-dir-recursive")
-    check(("merge-file", "kiro", ".kiro/skills/beta/SKILL.md") in rows and
-          ("merge-file", "kiro", ".kiro/skills/beta/aux.md") in rows, "--list: one merge-file row per merged target")
+    check(not any(r[0] in ("copy-dir-recursive", "merge-file") for r in rows),
+          "--list: no generated-copy rows (copy-dir-recursive, merge-file)")
     check(not any(l.split("\t")[0] in STATUSES or l.startswith("SUMMARY") for l in out), "--list runs no checks")
     if links:
         check(("symlink-dir", "codex", ".codex/skills/alpha") in rows and
-              ("symlink-dir", "kiro", ".kiro/skills/gamma") in rows, "--list: codex and standalone kiro skill rows")
-    check(not any(r[2] == ".kiro/skills/beta" and r[0] == "symlink-dir" for r in rows),
-          "--list: an overlay dir is no standalone row")
+              ("symlink-dir", "kiro", ".kiro/skills/beta") in rows and
+              ("symlink-dir", "kiro", ".kiro/skills/gamma") in rows,
+              "--list: codex, shared kiro and Kiro-specific skill rows, each one symlink-dir")
+        check(sum(1 for r in rows if r[2].startswith(".kiro/skills/")) == 3, "--list: one row per Kiro skill")
 
     # exit 2: no inventory, bad manifest, not a repo, unknown flag, unexpected error.
     repo, home, env = fresh()
@@ -1761,24 +1481,28 @@ def _st_cases(tmp, links, skip_reason):
     rc = run(["--bogus"], env, out2.append, err2.append)
     check(rc == 2 and err2 == ["%s: unknown flag: --bogus" % NAME], "unknown flag -> exit 2")
     repo, home, env = fresh()
-    saved = Verifier.ambiguous_check
+    saved = Verifier.orphan_walk
     try:
         def boom(self):
             raise RuntimeError("injected")
-        Verifier.ambiguous_check = boom
+        Verifier.orphan_walk = boom
         rc, out, err = _st_run(repo, env)
     finally:
-        Verifier.ambiguous_check = saved
+        Verifier.orphan_walk = saved
     check(rc == 2 and any("unexpected error: RuntimeError: injected" in l for l in err) and
-          has(out, "OK", ".kiro/skills/beta/SKILL.md") and not any(l.startswith("SUMMARY") for l in out),
+          has(out, "OK", ".kiro/AUTHORING.md") and not any(l.startswith("SUMMARY") for l in out),
           "an unexpected error exits 2 and keeps the lines already printed")
     out2, err2 = [], []
     rc = run(["--help"], env, out2.append, err2.append)
     check(rc == 0 and out2 and out2[0].startswith("verify-deployment.py --"), "--help prints the header, exit 0")
 
     # A directory the guard must walk that cannot be listed stops the run (exit 2); it never reads as empty.
-    for label, suffix, before in (("source", "shared/skills/beta", ".kiro/AUTHORING.md"),
-                                  ("deployed", ".kiro/skills/beta", ".kiro/skills/beta/SKILL.md")):
+    # The source skills folder is listed for every provider; a deployed skills folder by the orphan walk,
+    # which has one to walk only when a skill is deployed (a build with links).
+    unlistable = [("source", "shared/skills", ".claude/CLAUDE.md" if links else ".kiro/AUTHORING.md")]
+    if links:
+        unlistable.append(("deployed", ".kiro/skills", ".kiro/skills/gamma"))
+    for label, suffix, before in unlistable:
         repo, home, env = fresh()
         real_list = globals()["_list_entries"]
 
@@ -1856,8 +1580,8 @@ def selftest():
             return False
         g = globals()
         mutations = [
-            ("merge recompute returns the bare shared file", dm, "merge_overlay_bytes",
-             lambda shared, overlay: _read_bytes(shared)),
+            ("a folder the deploy lock names a file of is the user's own", Verifier, "locked_keys",
+             lambda self: set()),
             ("orphan walk disabled", Verifier, "orphan_walk", lambda self: None),
             ("the ORPHAN owner field ignores the deploy lock", Verifier, "lock_owner", lambda self, full: FOREIGN),
             ("a listing failure reads as an empty directory", g, "_entries", swallow),

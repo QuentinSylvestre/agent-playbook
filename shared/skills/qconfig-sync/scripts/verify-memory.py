@@ -103,8 +103,8 @@ allowlist ([A-Za-z0-9._-] segments joined by single `/`, no segment ending in `.
 ~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, ~/.gemini/GEMINI.md or under ~/.kiro/steering/ (a steering source whose
 frontmatter sets `inclusion:` to anything but `always` is on demand, and a source under memory/ is never a
 home; four-field rows,
-`#` comments skipped), shared/skills/<name>/SKILL.md, providers/<p>/skills/<name>/SKILL.md with no sibling
-OVERLAY.md, or the root AGENTS.md. A row with no passing citer is still OK when its last cell holds the
+`#` comments skipped), shared/skills/<name>/SKILL.md, providers/<p>/skills/<name>/SKILL.md,
+or the root AGENTS.md. A row with no passing citer is still OK when its last cell holds the
 waiver "(no always-loaded home — index only)". Otherwise the detail is "none-cited", or
 "<citer>:<reason>" per candidate joined by ";", reason the first failing test of bad-path, not-found,
 not-utf8, no-reference, not-always-loaded. A UTF-8 BOM and one trailing CR per line are ignored. The
@@ -639,10 +639,8 @@ def topic_check(ME, repo, mem_data, inv_data):
             rows.append((no, t))
 
     def is_accepted(p):
-        if p == "AGENTS.md" or SKILL_RE.fullmatch(p):
+        if p == "AGENTS.md" or SKILL_RE.fullmatch(p) or PROVIDER_SKILL_RE.fullmatch(p):
             return True
-        if PROVIDER_SKILL_RE.fullmatch(p):
-            return not os.path.isfile(os.path.join(repo, p[:-len("SKILL.md")] + "OVERLAY.md"))
         return p in inv
 
     missing, datarows, header, indexed = [], 0, False, set()

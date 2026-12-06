@@ -5,8 +5,7 @@ Run with the playbook venv (<repo>/.venv-agent-playbook); any other interpreter 
 run: venv missing"). Stdlib only, Python 3.8+. It reads files, writes nothing, runs no git and touches no
 network.
 
-Checked files: every shared/skills/*/SKILL.md, and every providers/kiro/skills/*/SKILL.md whose folder has
-no OVERLAY.md (a standalone Kiro skill; an overlay folder is merged into the shared skill at deploy time).
+Checked files: every shared/skills/*/SKILL.md and every providers/kiro/skills/*/SKILL.md.
 A folder without a SKILL.md (for example an untracked shared/skills/synced/) is skipped and counted on the
 SUMMARY line.
 
@@ -73,7 +72,7 @@ Exit codes:
       <reason>" on stderr, after any rows already printed.
 
 Selftest: `verify-skills.py --selftest` builds synthetic repos in a temp folder and checks a passing tree
-(shared, Kiro standalone, Kiro overlay and a folder with no SKILL.md), each frontmatter rule broken once,
+(shared, Kiro-only and a folder with no SKILL.md), each frontmatter rule broken once,
 the name rules, the `requires` rules, the call and mention cases above, and each exit-2 precondition.
 """
 import os
@@ -221,7 +220,7 @@ def mentions(body, name):
 def discover(repo):
     """-> (skills [(rel, folder, abs path)] in path order, skipped folder count)."""
     skills, skipped = [], 0
-    for root_rel, standalone_only in (("shared/skills", False), ("providers/kiro/skills", True)):
+    for root_rel in ("shared/skills", "providers/kiro/skills"):
         root = os.path.join(repo, *root_rel.split("/"))
         if not os.path.isdir(root):
             continue
@@ -230,7 +229,7 @@ def discover(repo):
             if not os.path.isdir(d):
                 continue
             skill = os.path.join(d, "SKILL.md")
-            if not os.path.isfile(skill) or (standalone_only and os.path.exists(os.path.join(d, "OVERLAY.md"))):
+            if not os.path.isfile(skill):
                 skipped += 1
                 continue
             skills.append(("%s/%s/SKILL.md" % (root_rel, folder), folder, skill))
@@ -379,9 +378,7 @@ def selftest():
                                                    "Run the work, then invoke `/qbeta` inline.\n"),
             "shared/skills/qbeta/SKILL.md": skill("qbeta", body="Called by `/qalpha`; invoked by `/qalpha`.\n"),
             "providers/kiro/skills/qgamma/SKILL.md": skill("qgamma"),
-            "providers/kiro/skills/qalpha/OVERLAY.md": "overlay\n",
-            "providers/kiro/skills/qbeta/OVERLAY.md": "overlay\n",
-            "providers/kiro/skills/qbeta/SKILL.md": "not frontmatter at all\n",
+            "providers/kiro/skills/qnoskill/notes.md": "no SKILL.md here\n",
             "shared/skills/synced/notes.md": "no SKILL.md here\n",
         }
 
@@ -401,7 +398,7 @@ def selftest():
         chk("a passing tree exits 0 with OK rows, skipped folders counted",
             rc == 0 and out == ["OK\tproviders/kiro/skills/qgamma/SKILL.md\tqgamma",
                                 "OK\tshared/skills/qalpha/SKILL.md\tqalpha", "OK\tshared/skills/qbeta/SKILL.md\tqbeta",
-                                "SUMMARY\tok=3\tfail=0\tskipped=3"] and not err, "%s %r %r" % (rc, out, err))
+                                "SUMMARY\tok=3\tfail=0\tskipped=2"] and not err, "%s %r %r" % (rc, out, err))
 
         def with_alpha(text):
             f = good()
@@ -452,7 +449,6 @@ def selftest():
         fails_with("name without q prefix", f, "does not start with 'q'")
         f = good()
         f["providers/kiro/skills/qalpha/SKILL.md"] = skill("qalpha")
-        f.pop("providers/kiro/skills/qalpha/OVERLAY.md")
         fails_with("name shared by two skills", f, "is also used by")
 
         # requires rules

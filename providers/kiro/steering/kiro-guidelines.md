@@ -113,7 +113,7 @@ Symlinks work on the Kiro IDE, and on kiro-cli v3, for files, directories and co
 
 The IDE rejects nested skill directories (`skills/<category>/<name>/SKILL.md`) at both tiers, with no setting to change it — its scanner is a flat, non-recursive `readdir`. Keep every skill the IDE must see at flat `skills/<name>/SKILL.md`.
 
-Plain skills and steering are symlinks on every platform, and overlay-bearing skills are generated copies (`## Skills and Steering: Links and Generated Copies`); edit the repo source, never `~/.kiro/`.
+Skills and steering are symlinks on every platform (`## Skills and Steering Are Links`); edit the repo source, never `~/.kiro/`.
 
 Method, matrices and open gaps: `providers/kiro/reference/symlink-investigation-2026-08.md`.
 
@@ -123,16 +123,19 @@ Method, matrices and open gaps: `providers/kiro/reference/symlink-investigation-
 
 (Reinforces `shared/AGENTS.md § Workflow`.) Kiro-specific delta: the skill catalogue delivered into context exposes only the frontmatter `description` — the body is not injected until the skill is invoked. On invocation (e.g. `/qexplore`, `/qplan`, `/qdev`), read the skill's `SKILL.md` in full plus any files its preamble or process references (e.g. `shared.md`, `TEMPLATES.md`) before executing Step 1 of its `## Process`. The one-line description is NOT sufficient to execute the skill.
 
-## Skills and Steering: Links and Generated Copies
+## Skills and Steering Are Links
 
-Plain skills and steering files in `~/.kiro/` are **symlinks** into the `agent-playbook` config repository on every platform (since 2026-09-20; Windows needs Developer Mode or an elevated shell for `setup.ps1` to link). Overlay-bearing skills are the one exception: the deploy must overwrite one file inside the skill directory, which a symlinked directory forbids, so those are **generated copies** (`shared + overlay`) rewritten on every setup run. Either way the rule is the same: edit the repo source, never `~/.kiro/`.
+Skills and steering files in `~/.kiro/` are **symlinks** into the `agent-playbook` config repository on every platform (since 2026-09-20; Windows needs Developer Mode or an elevated shell for `setup.ps1` to link). Edit the repo source, never `~/.kiro/`.
 
 When the user asks to modify a skill or steering file:
 1. Make the edit in the agent-playbook repo (shared skills in `shared/skills/`, Kiro-specific skills in `providers/kiro/skills/`, steering in `providers/kiro/steering/` or `shared/AGENTS.md`).
 2. Commit the edit by pathspec. Never run `/qconfig-sync` yourself; at the end of the task, ask the user to run it to verify and push the edit.
-3. For an overlay-bearing skill, re-run `setup.ps1` (Windows) or `setup.sh` (Linux/WSL/macOS) so the generated copy is rebuilt; symlinked files pick the edit up immediately.
 
-Auxiliary skill files (not just `SKILL.md`) can also carry kiro overlays: a `<stem>.OVERLAY.md` is appended at deploy time to the deployed `<stem>.md` aux file (e.g. `memory-rules.OVERLAY.md` -> `memory-rules.md`). The steering file `kiro-governance-discipline.md` carries AGENTS.md-level discipline demoted from shared; edit it (like all steering) in the config repo source.
+Where a shared skill's step runs through a different tool or file on kiro-cli, the difference is in steering, not in the skill: `kiro-skill-mechanics.md` and, for the `/qdream` full sweep, `qdream-kiro-sweep.md`.
+
+## Process Management: Kill by PID
+
+Stop a process by its PID, never by image name. `Stop-Process -Name node`, `taskkill /IM node.exe`, `pkill node` and the like also kill the agents' own runtimes. kiro-cli's agent server and TUI and most MCP servers run as `node.exe`, so a name-based kill ends every kiro session on the machine, the caller's included. Keep the PID of a process you start and stop that PID, or stop whatever listens on the server's port: `Get-NetTCPConnection -State Listen -LocalPort <port> | ForEach-Object { Stop-Process -Id $_.OwningProcess }`. The same applies to `python`, `pwsh` and any other shared interpreter. The bundled `wf-*` workflow agents load no global steering, so this file never reaches a `run_workflow` step. When you call `run_workflow`, write this rule into every step prompt that can run a shell command. When `wf-workflow-creator` designs the steps, write it into the brief and say that each step prompt must carry it.
 
 ## Co-located Skill File Resolution
 

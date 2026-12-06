@@ -5,23 +5,23 @@ Setup (setup/setup.py) writes from it and verify-deployment.py checks a deployed
 verify-mass.py reads the manifest through it. It owns:
 
   - inventory.tsv parsing (read_manifest) and destination expansion (expand_dest, kiro_ide_user_dir)
-  - the Kiro overlay merge (merge_overlay_bytes, overlay_is_blank, aux_overlay_targets,
-    has_any_overlay) and template rendering (render_template_bytes)
-  - the generated-copy expected list (files_no_follow, generated_expected)
+  - template rendering (render_template_bytes)
+  - the no-follow file walk of a deployed folder (files_no_follow)
   - the deploy-lock grammar (LOCK_HEADER, is_lock_row, read_lock_lines, parse_lock, lock_bytes)
 
 Stdlib only, Python 3.8+. Callers run under `-I`, which keeps this folder off sys.path, so they load
 this file by path (importlib), never by `import deploy_model`.
 
-Byte contract (merge and render; the retired setup.ps1's, kept on every platform):
+Byte contract (render; the retired setup.ps1's, kept on every platform):
   - a source is read as [IO.File]::ReadAllText reads it: a BOM is detected and dropped, the rest is
     decoded as UTF-8 (invalid bytes become U+FFFD);
   - trailing CR and LF characters are stripped, interior line endings are kept;
-  - an overlay is blank when only .NET Char.IsWhiteSpace characters remain (U+001C-U+001F are not
-    white space there, unlike Python's str.isspace);
-  - merged = shared + "\\n\\n" + overlay + "\\n" (blank overlay: shared + "\\n"); render = body with
-    {{USER_HOME}} and {{PLAYBOOK_ROOT}} replaced by forward-slash roots, + "\\n"; written as UTF-8
-    without a BOM.
+  - render = body with {{USER_HOME}} and {{PLAYBOOK_ROOT}} replaced by forward-slash roots, + "\\n";
+    written as UTF-8 without a BOM.
+
+The Kiro overlay merge was removed 2026-12: every skill deploys as a link. The lock kinds
+copy-dir-recursive and merge-file stay valid in a deploy lock, so that setup can still retire the
+generated copies an older run wrote.
 
 The golden files under fixtures/deploy-model/ were produced by the retired setup twins, never by this
 module; `--selftest` checks the module against them. Changing this module's bytes and a golden file in
@@ -48,7 +48,7 @@ KIND_MERGE_FILE = "merge-file"
 KIND_TEMPLATE_FILE = "template-file"
 KIND_SEED_FILE = "seed-file"
 VALID_KINDS = (KIND_SYMLINK_FILE, KIND_SYMLINK_DIR, KIND_COPY_FILE, KIND_COPY_DIR_RECURSIVE,
-               KIND_MERGE_FILE, KIND_TEMPLATE_FILE, KIND_SEED_FILE)
+               KIND_TEMPLATE_FILE, KIND_SEED_FILE)   # merge-file: a legacy lock kind only
 KIRO_IDE_TOKEN = "<KIRO_IDE_USER>"
 
 
@@ -129,12 +129,7 @@ def expand_dest(dest, home, kiro_ide, windows):
     return dest
 
 
-# --- text, merge and render -----------------------------------------------------
-
-# .NET Char.IsWhiteSpace: what String.Trim() strips.
-NET_WS = ("\t\n\x0b\x0c\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007"
-          "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000")
-
+# --- text and render ------------------------------------------------------------
 
 def decode_net(data):
     """Bytes decoded as [IO.File]::ReadAllText does: BOM detected and dropped, else UTF-8."""
@@ -154,24 +149,6 @@ def decode_net(data):
 def read_text(path):
     with open(path, "rb") as fh:
         return decode_net(fh.read())
-
-
-def overlay_is_blank(path):
-    """True when the overlay holds nothing but .NET white space (setup prints SKIPPED EMPTY OVERLAY)."""
-    return not read_text(path).strip(NET_WS)
-
-
-def merge_text(shared, overlay):
-    """The merge of two decoded bodies (the byte contract in the module docstring)."""
-    body = shared.rstrip("\r\n")
-    if overlay.strip(NET_WS):
-        return body + "\n\n" + overlay.rstrip("\r\n") + "\n"
-    return body + "\n"
-
-
-def merge_overlay_bytes(shared_file, overlay_file):
-    """The bytes setup writes for a merged Kiro target: the shared file with the overlay appended."""
-    return merge_text(read_text(shared_file), read_text(overlay_file)).encode("utf-8")
 
 
 def forward_root(path):
@@ -205,18 +182,10 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-# --- overlays and generated copies ----------------------------------------------
+# --- the no-follow file walk ----------------------------------------------------
 
-OVERLAY_NAME = "OVERLAY.md"
-RESERVED_OVERLAY = "SKILL.OVERLAY.md"
-AUX_SUFFIX = ".OVERLAY.md"
 COPY_SKIP_DIRS = ("__pycache__",)   # skipped in any letter case on Windows, as setup.ps1 -ne does
 COPY_SKIP_DIR_EXACT = "fixtures"   # selftest data, read only from the repo (case-sensitive)
-
-
-def _name_key(name):
-    """An overlay file name in its comparison form: case folded on Windows only."""
-    return name.lower() if os.name == "nt" else name
 
 
 def _scandir_sorted(path):
@@ -253,78 +222,6 @@ def files_no_follow(root, windows, listdir=None):
             else:
                 out.append(full)
     return out
-
-
-def has_any_overlay(overlay_dir):
-    """Does a providers/kiro/skills/<name> folder carry an overlay (OVERLAY.md or an aux
-    <stem>.OVERLAY.md)? Such a skill deploys as a generated copy. SKILL.OVERLAY.md does not count."""
-    if not os.path.isdir(overlay_dir):
-        return False
-    if os.path.exists(os.path.join(overlay_dir, OVERLAY_NAME)):
-        return True
-    for e in _scandir_sorted(overlay_dir):
-        n = _name_key(e.name)
-        if (e.is_file() and n.endswith(_name_key(AUX_SUFFIX))
-                and n not in (_name_key(OVERLAY_NAME), _name_key(RESERVED_OVERLAY))):
-            return True
-    return False
-
-
-def aux_overlay_targets(overlay_dir, source_dir, warn=None):
-    """[(target_name, overlay_path)] for every <stem>.OVERLAY.md except OVERLAY.md and the reserved
-    SKILL.OVERLAY.md, whose shared target <stem>.md exists. warn(line) reports a skipped overlay."""
-    out = []
-    if not os.path.isdir(overlay_dir):
-        return out
-    for e in sorted(_scandir_sorted(overlay_dir), key=lambda x: _name_key(x.name)):
-        n = _name_key(e.name)
-        if not e.is_file() or not n.endswith(_name_key(AUX_SUFFIX)):
-            continue
-        if n == _name_key(OVERLAY_NAME):
-            continue
-        full = os.path.join(overlay_dir, e.name)
-        if n == _name_key(RESERVED_OVERLAY):
-            if warn:
-                warn("  SKIPPED RESERVED: %s (SKILL.md uses bare OVERLAY.md; SKILL.OVERLAY.md is forbidden)" % full)
-            continue
-        target = e.name[:-len(AUX_SUFFIX)] + ".md"
-        if not os.path.exists(os.path.join(source_dir, target)):
-            if warn:
-                warn("  SKIPPED AUX OVERLAY: %s (no shared target '%s')" % (full, target))
-            continue
-        out.append((target, full))
-    return out
-
-
-class Expected(object):
-    """One file of a generated copy: kind copy-dir-recursive (src set) or merge-file (data set)."""
-    __slots__ = ("kind", "src", "data", "hash")
-
-    def __init__(self, kind, src, data, digest):
-        self.kind, self.src, self.data, self.hash = kind, src, data, digest
-
-
-def generated_expected(source_dir, overlay_dir, windows, warn=None, note=None):
-    """The files a generated Kiro copy holds: {rel (/ separated): Expected}, in deploy order.
-    note(line) reports a blank SKILL.md overlay; warn(line) a skipped aux overlay."""
-    exp = {}
-    sep = "\\" if windows else "/"
-    for f in files_no_follow(source_dir, windows):
-        rel = f[len(source_dir.rstrip(sep)) + 1:].replace("\\", "/")
-        exp[rel] = Expected(KIND_COPY_DIR_RECURSIVE, f, None, "")
-    skill_overlay = os.path.join(overlay_dir, OVERLAY_NAME)
-    if os.path.exists(skill_overlay):
-        if overlay_is_blank(skill_overlay) and note:
-            note("  SKIPPED EMPTY OVERLAY: %s" % os.path.basename(source_dir.rstrip("\\/")))
-        data = merge_overlay_bytes(os.path.join(source_dir, "SKILL.md"), skill_overlay)
-        exp["SKILL.md"] = Expected(KIND_MERGE_FILE, None, data, sha256_bytes(data))
-    for target, ov in aux_overlay_targets(overlay_dir, source_dir, warn):
-        data = merge_overlay_bytes(os.path.join(source_dir, target), ov)
-        exp[target] = Expected(KIND_MERGE_FILE, None, data, sha256_bytes(data))
-    for e in exp.values():
-        if e.src:
-            e.hash = sha256_file(e.src)
-    return exp
 
 
 SKILL_CACHE_NAMES = (".trash", "synced")   # the Claude Code app's skill-sync cache, never a skill
@@ -454,8 +351,6 @@ def _golden_real_pairs():
 
 
 def _compute(kind, inputs, root=None):
-    if kind == "merge":
-        return merge_overlay_bytes(inputs[0], inputs[1])
     if kind == "render":
         return render_template_bytes(inputs[0], GOLDEN_HOME, GOLDEN_ROOT)
     raise ValueError(kind)
@@ -533,54 +428,31 @@ def _selftest_manifest(check, tmp):
           and kiro_ide_user_dir({"APPDATA": "C:\\A"}, "C:\\H", True) == "C:\\A\\Kiro\\User", "Kiro IDE folder")
 
 
-def _selftest_generated(check, tmp):
+def _selftest_walk(check, tmp):
     win = os.name == "nt"
     src = os.path.join(tmp, "shared", "beta")
-    ov = os.path.join(tmp, "kiro", "beta")
-    for d in (os.path.join(src, "scripts", "__pycache__"), os.path.join(src, "fixtures"), ov):
+    for d in (os.path.join(src, "scripts", "__pycache__"), os.path.join(src, "fixtures")):
         os.makedirs(d)
-    files = {os.path.join(src, "SKILL.md"): b"# Beta\r\n\r\n", os.path.join(src, "aux.md"): b"aux\n",
-             os.path.join(src, "scripts", "x.py"): b"x\n", os.path.join(src, "scripts", "__pycache__", "x.pyc"): b"c",
-             os.path.join(src, "fixtures", "f.txt"): b"f", os.path.join(ov, "OVERLAY.md"): b"\xef\xbb\xbfdelta\n\n",
-             os.path.join(ov, "aux.OVERLAY.md"): b"ax\n", os.path.join(ov, "SKILL.OVERLAY.md"): b"no\n",
-             os.path.join(ov, "gone.OVERLAY.md"): b"no target\n"}
-    for p, data in files.items():
-        with open(p, "wb") as fh:
+    for rel, data in (("SKILL.md", b"# Beta\n"), ("scripts/x.py", b"x\n"), ("scripts/__pycache__/x.pyc", b"c"),
+                      ("fixtures/f.txt", b"f")):
+        with open(os.path.join(src, *rel.split("/")), "wb") as fh:
             fh.write(data)
-    warns = []
-    exp = generated_expected(src, ov, win, warn=warns.append)
-    check(sorted(exp) == ["SKILL.md", "aux.md", "scripts/x.py"], "generated: __pycache__ and fixtures skipped")
-    check(exp["SKILL.md"].kind == KIND_MERGE_FILE and exp["SKILL.md"].data == b"# Beta\n\ndelta\n",
-          "generated: SKILL.md merged (BOM dropped, CRLF stripped)")
-    check(exp["aux.md"].data == b"aux\n\nax\n" and exp["scripts/x.py"].hash == sha256_bytes(b"x\n"),
-          "generated: aux merge and copy hash")
-    check(len(warns) == 2 and "SKIPPED RESERVED" in warns[0] + warns[1] and "SKIPPED AUX OVERLAY" in warns[0] + warns[1],
-          "generated: reserved and target-less aux overlays warned")
-    check(has_any_overlay(ov) and not has_any_overlay(os.path.join(tmp, "absent")), "has_any_overlay")
-    only_reserved = os.path.join(tmp, "kiro", "gamma")
-    os.makedirs(only_reserved)
-    with open(os.path.join(only_reserved, "SKILL.OVERLAY.md"), "wb") as fh:
-        fh.write(b"x")
-    check(not has_any_overlay(only_reserved), "has_any_overlay: SKILL.OVERLAY.md alone does not count")
+    got = sorted(f[len(src) + 1:].replace("\\", "/") for f in files_no_follow(src, win))
+    check(got == ["SKILL.md", "scripts/x.py"], "walk: __pycache__ and fixtures skipped")
+    check(KIND_MERGE_FILE not in VALID_KINDS and KIND_MERGE_FILE in LOCK_FILE_KINDS,
+          "merge-file: no manifest kind, still a lock kind")
 
 
 def _mutation_check(check, repo):
-    """The golden check must fail on a broken merge and on a broken render."""
-    global merge_text, render_text
-    real_merge, real_render = merge_text, render_text
+    """The golden check must fail on a broken render."""
+    global render_text
+    real_render = render_text
     try:
-        merge_text = lambda s, o: real_merge(s, o).replace("\n\n", "\n", 1)
-        check(any(f.startswith("golden merge") for f in golden_failures(repo)[0]),
-              "mutation: a merge without the blank line fails the golden check")
-        merge_text = lambda s, o: s.rstrip("\r\n") + "\n" + (o.rstrip("\r\n") + "\n" if o.strip() else "")
-        check(any(f.startswith("golden merge") for f in golden_failures(repo)[0]),
-              "mutation: a merge with Python's isspace blank test fails the golden check")
-        merge_text = real_merge
         render_text = lambda b, h, r: real_render(b, h, r).replace(forward_root(r), r)
         check(any(f.startswith("golden render") for f in golden_failures(repo)[0]),
               "mutation: a render with backslash roots fails the golden check")
     finally:
-        merge_text, render_text = real_merge, real_render
+        render_text = real_render
 
 
 def selftest():
@@ -596,20 +468,18 @@ def selftest():
     try:
         _selftest_lock(check)
         _selftest_manifest(check, tmp)
-        _selftest_generated(check, tmp)
-        check(merge_text("a\r\n\n", "\x1c\n") == "a\n\n\x1c\n" and merge_text("a", " \u00a0\n") == "a\n",
-              "merge: U+001C is content, NBSP is blank (.NET IsWhiteSpace)")
+        _selftest_walk(check, tmp)
         check(render_text("{{USER_HOME}}|{{PLAYBOOK_ROOT}}\n\n", "C:\\U\\x\\", "/r") == "C:/U/x|/r\n", "render: tokens")
         fails, checked, total = golden_failures(repo)
         check(not fails, "golden: module reproduces the twins' bytes%s" % ("" if not fails else ": " + "; ".join(fails)))
-        check(len(_golden_cases()) >= 10, "golden: edge cases present")
+        check(len(_golden_cases()) >= 3, "golden: edge cases present")
         _mutation_check(check, repo)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     bad = [l for ok, l in results if not ok]
     for ok, label in results:
         print("%s: %s" % ("PASS" if ok else "FAIL", label))
-    print("real overlay pairs still at their golden inputs: %d of %d (pinned when the setup twins retired; a pair"
+    print("real template sources still at their golden inputs: %d of %d (pinned when the setup twins retired; a pair"
           " whose inputs changed since is covered by the synthetic cases only)" % (checked, total))
     print("deploy_model selftest: %d checks, %d failed" % (len(results), len(bad)))
     return 1 if bad else 0
