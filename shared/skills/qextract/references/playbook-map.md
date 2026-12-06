@@ -46,7 +46,7 @@ Landing-zone reference for `/qextract`. Read by the orchestrator when assigning 
 - `shared/skills/qplan/SKILL.md` — phased implementation planning, tier selection, review cycle
 - `shared/skills/qplan/TEMPLATES.md` — plan templates (Light/Standard/Major), bugfix invariants, doc/test guidelines schema
 - `shared/skills/qdev/SKILL.md` — phase execution with sub-agent dispatch, review, auto-continue
-- `shared/skills/qreview/SKILL.md` — review personas, standards, effort tiers (light/standard/full), sub-agent fan-out, verification phase (Full), completeness critic (Full), findings format; verdict rubrics: `Verdict rubrics` (severity anchors, derived health, justified overrides)
+- `shared/skills/qreview/SKILL.md` — review personas, standards, effort tiers (light/standard/full), sub-agent fan-out, verification phase (Full), completeness critic (Full), cold read of a plan by a reader with no repository (Standard/Major plans), findings format; verdict rubrics: `Verdict rubrics` (severity anchors, derived health, justified overrides)
 - `shared/skills/qvalidate/SKILL.md` — deterministic plan-file validator (library + user-invocable): the machine checks on a project file's parsed surface, TSV contract, and `## Failure semantics` (halt-on-FAIL owner cited by lifecycle call sites; also owns the guard-override discipline)
 - `shared/skills/qclose/SKILL.md` — archival, cleanup scan, memory consolidation
 - `shared/skills/qauto-research/SKILL.md` — autonomous experiment loops in dedicated worktree

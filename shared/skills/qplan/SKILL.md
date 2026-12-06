@@ -291,6 +291,8 @@ Run `### Report (both modes)` below. **Review-mode addendum**: additionally pres
 
 **Design-level High**: when a High disputes the design itself (the approach, the scope, or the merit of a resolved decision, not the plan's fidelity to them or its wording), say so when you escalate it, whichever cycle it appears in, and offer re-exploration alongside fixing the plan in place: `/qexplore`, naming `<plan-path>` as the plan to re-plan.
 
+**Cold read (Standard/Major)**: when the loop ends at ready state, run `/qreview`'s Cold read (plan targets) once on the plan text and give its gaps one fix pass, as that section describes. Light and Trivial plans skip it.
+
 If sub-agent dispatch fails, follow `/qreview`'s Sub-agent unavailability gate (hard stop, user decision required).
 
 ### Report (both modes)
@@ -302,6 +304,7 @@ Commit the project file using Conventional Commits format `docs(<plan-slug>): <b
 Present to the user:
 - Project file path
 - Review summary: cycles run, findings resolved, remaining findings
+- The cold reader's paraphrase, verbatim, and any difference from the Intent you see (Standard/Major)
 - Blockers requiring user action
 - Suggest `/qdev <plan-path>` when the plan is ready
 

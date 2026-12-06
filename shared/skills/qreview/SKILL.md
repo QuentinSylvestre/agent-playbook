@@ -296,7 +296,7 @@ When `/qreview` is called as a library by `/qdev` Step 5/9 or `/qplan` Step 4, t
 `/qreview` is also a user-invokable slash command. Three input forms are supported:
 
 - **`/qreview`** (no args) — review the pending diff on the current branch against its merge base. The pending diff includes new untracked files (`git ls-files --others --exclude-standard`, within `--scope` when given), which `git diff` does not show. Leave out, without opening them, credential-shaped files (by name: `.env`, key and token files) and generated or binary files, and name each file left out. Name the remaining paths in each reviewer brief, to be read by path. A review of uncommitted or untracked content runs in the working copy, since an isolated worktree holds a commit: where Mutation-testing isolation (Sub-agent execution) would apply, dispatch the reviewers sequentially.
-- **`/qreview <plan-path>`** — review a draft plan at the given path. Uses the `/qplan Step 4 Standard/Major` standards subset and persona rule, and its Gap-critic lens for the Architect.
+- **`/qreview <plan-path>`** — review a draft plan at the given path. Uses the `/qplan Step 4 Standard/Major` standards subset and persona rule, and its Gap-critic lens for the Architect; then runs the Cold read (plan targets) once.
 - **`/qreview --scope <path>`** — restrict review to a subtree of the working tree (used with `/qreview` no-args mode to scope down a large diff).
 
 Personas follow the `/qreview` user-invoked row of Persona-selection rules; pick the domain-relevant persona from the diff's (or plan's) highest-risk aspect, the way `/qdev` Step 5 does.
@@ -304,3 +304,44 @@ Personas follow the `/qreview` user-invoked row of Persona-selection rules; pick
 User-invoked mode emits **findings only** — no auto-fix, no code edits. The user reviews the findings table and decides what to do. On a working tree with no merge-base divergence, no uncommitted change and no untracked file remaining after the leave-outs (nothing to review; still name the files left out), `/qreview` exits with a clear "no changes to review" message; it does not error.
 
 The user-invoked dispatch constructs its sub-agent brief per the Spawn brief contract — including the reviewer-stance bullet — and follows the Sub-agent fan-out rules and Sub-agent execution like any other call site.
+
+## 16) Cold read (plan targets)
+
+**Standard and Major plans only**, once, on the plan text as it stands when the caller's review loop ends. It tests whether the plan stands alone for the fresh implementer `/qdev` will give it to. Every persona can read the repository and so can fill a gap in the plan without noticing; this reader cannot.
+
+The cold reader is one fresh sub-agent and is not a persona: it does not count toward a persona minimum or toward fan-out, and the Spawn brief contract does not apply to it. Write a copy of the plan holding only its header, Intent and planning sections (no Review Log, Progress Tracker, implementation notes or Harness section) to the session scratchpad, and send this brief with the Severity anchors appended verbatim:
+
+```
+You are a cold reader of an implementation plan. You have never seen this
+project. You do know software engineering in general.
+
+Read ONLY this file: {plan_copy_path}
+Do not open any other file, search any repository, use the network or dispatch
+other agents. The test is whether the plan stands on its own.
+
+1. Paraphrase, in your own words, under two headings: "What this plan changes"
+   and "How the current system works, according to this plan". Two to five
+   sentences each. Name any part you cannot paraphrase.
+
+2. List the gaps. A gap is an open choice (the implementer would have to decide
+   something the plan does not decide), a contradiction (two parts of the plan
+   disagree) or a missing step (a step needed to get from one stated state to
+   the next is absent). A fact the implementer could find by opening a file the
+   plan names is a look-up, not a gap. Flag a term only when it is specific to
+   this project, never explained, and needed to act.
+
+Return the gaps as a table `# | Severity | Finding | Recommendation`, one
+sentence per cell, quoting the plan's words in the finding. Score with the
+anchors below; an open choice is at least Medium. Report every High and Medium
+gap you can name a consequence for, and at most your five most useful Low
+ones, saying so if you had more. If there are none, say "no gaps found". Never
+invent a gap.
+```
+
+Handling:
+
+- The gaps join the caller's findings and get one fix pass. The fix states the decision in the plan, or escalates it when it is a design call.
+- A fix that changes what a phase does, not how it is worded, goes back through one persona cycle or to the user.
+- The orchestrator never closes a gap by arguing the reader should have understood, and never adds text whose only reader is the cold reader.
+- Show the user the paraphrase verbatim in the report, with one line naming any difference from the Intent that you see. Do not store it in the project file.
+- A failed reader follows the Sub-agent unavailability gate.
