@@ -186,7 +186,7 @@ Each call site declares which subset of the Standards union above applies.
 | `/qplan` Step 4 (Standard/Major + Light) | Correctness, Completeness, Feasibility, Risk, External readiness, Cost impact + Proportionality/Leanness (conditional: only when the plan changes a skill, `AGENTS.md` or prompt file; steering excluded, see below) | Standard |
 | `/qreview` user-invoked | Full union (all 14 standards) for completeness | Standard |
 
-Default per plan tier: `shared/AGENTS.md § Workflow` (One effort vocabulary).
+A project file's `Execution` header line, when present, sets the effort of `/qdev`'s reviews (`shared/AGENTS.md § Workflow`, One effort vocabulary); the defaults above apply without one.
 
 `/qreview <plan-path>` reuses `/qplan Step 4 Standard/Major`'s subset (it is a plan review by another name); it is not a separate declaration. The conditional Leanness clause deliberately excludes steering diffs — steering restatement of shared content is sanctioned by the authoring boundary (`shared/AGENTS.md § Repository Layout`).
 

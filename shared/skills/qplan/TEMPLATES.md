@@ -267,6 +267,11 @@ Value: `none`, or headings separated by ` | ` (a heading may contain `;`). The t
 (never a `<…>` placeholder, which the manifest would split into headings);
 /qdev Step 7 replaces it, /qclose Step 3 writes `none` when the line is
 absent, and /qdream's manifest reads it as the `Usage` feeder.
+`Execution` is an optional header field written by /qexplore Step 3: one prose line
+holding the settings the user accepted at the end of the exploration (route, review
+cycles, review effort, concept critique) and the reason. It has no fixed format and no
+script reads it. /qplan keeps it as written; /qdev states and applies it at Step 1 and
+updates it when the user changes a setting. Absent, each skill's own defaults apply.
 
 ---
 

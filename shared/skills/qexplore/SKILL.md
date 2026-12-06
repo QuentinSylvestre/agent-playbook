@@ -220,6 +220,25 @@ The audit covers the Heilmeier Catechism: the Problem validity, Design space, Co
 - If the user challenges an assumption, reopen the relevant Step 2 thread and re-run its falsification before proceeding.
 - **User-stop precedence**: if the user has said "proceed / enough / just plan it," surface this checkpoint once as a non-blocking disclosure (treat the stop as implicit acceptance) — do not trap them in another round.
 
+**Execution settings (in the checkpoint message).** Close the checkpoint message with one proposal for how the rest of the lifecycle runs, for the user to accept or edit in the same reply. Give each line a value and add one reason anchored in the project:
+
+- **Route**: per Route recommendation at every convergence, below.
+- **Review cycles**: one per phase, or `/qdev`'s standard loop. Say what a cap omits (the re-review after fixes).
+- **Review effort**: standard or full, for `/qdev`'s per-phase and final reviews.
+- **Concept critique**: light, standard or full (Concept critique, below).
+
+Judge the last three from the route's four signals and from how much of the design rests on unconfirmed assumptions. Smaller, reversible work leans to one cycle, standard effort and a light critique; critical or production work leans to the standard loop, full effort and a full critique. A project's `AGENTS.md` may state a standing default for a line: use it and say where it came from. Apply nothing without the user's answer, and propose the settings again after a reopened thread. Step 3 writes the accepted settings as the `Execution` header line (`shared/skills/qplan/TEMPLATES.md § Status Grammar`); a direct route writes no file, so they stay in the conversation. A Trivial convergence skips this proposal.
+
+**Concept critique (after the user's reply, before Step 3).** Run the critique of the recommended approach at the level the user chose:
+
+- **Light**: the pre-summary self-audit and the consequence stress-test, which have already run. Nothing is added. It is the orchestrator checking its own approach, not an independent critique.
+- **Standard**: one fresh sub-agent with every lens.
+- **Full**: three fresh sub-agents, one per lens group.
+
+The brief and the lenses are in `briefs-critique.md` beside this file; send it verbatim with its placeholders filled. The user may name lenses to add or leave out, and you name any lens you drop as not applicable. A failed critic follows `shared/skills/qreview/SKILL.md`'s **Sub-agent unavailability gate**.
+
+Show the user the objections in the critics' own words. The user decides each one: change the approach, accept the risk, or reopen a Step 2 thread. A critic may challenge a resolved decision, which changes only on the user's word; an objection that is a trade-off goes through the **Council-Enriched Escalation** rule. Run one round: after adjustments, show only the assumptions that changed; if the approach was replaced, offer one more run at the same level. Fold the results into contract items 5 and 8, and record in item 5 one line naming the lenses run and whether the approach changed. The critique runs on the main path, brownfield or greenfield, and on the re-plan branch; a Trivial convergence stays at light.
+
 **Post-interview Trivial convergence**: If the pre-summary self-audit confirms the converged scope meets the Trivial-tier criteria of `/qplan` Step 1, terminate exploration here and offer the downgrade yourself; do not wait for the user to ask whether the ceremony is needed. Recommend direct implementation, and name the lighter alternative. Tell the user:
 
 > Interview complete. Scope has converged to Trivial. Recommended: implement directly, with no project file and no `/qplan` or `/qdev` pass. Alternative: run `/qplan <description>` to produce an inline plan first. Which do you prefer?
@@ -232,7 +251,7 @@ Skip Step 3 entirely. **Ledger carry-over**: if the active exploration depth lef
 
 ### Step 3: Capture
 
-**Re-test the tier first.** Before announcing that you will write the project file, state in one line whether the file and `/qplan` are still warranted for the scope that converged in Step 2, name the deciding factor (uncommitted work in the tree, file count, whether a separate `/qdev` session is actually happening), and offer the skip. The Post-interview Trivial convergence exit runs before the assumptions checkpoint, so this is the only re-test at the point scope has actually settled. When the file is skipped, still park deferred items wherever the project keeps follow-ons.
+**Re-test the tier first.** Before announcing that you will write the project file, state in one line whether the file and `/qplan` are still warranted for the scope that converged in Step 2, name the deciding factor (uncommitted work in the tree, file count, whether a separate `/qdev` session is actually happening), and offer the skip. The Post-interview Trivial convergence exit runs before the assumptions checkpoint, so this is the only re-test at the point scope has actually settled. When the file is skipped, still park deferred items wherever the project keeps follow-ons. The route the user chose in the Execution settings stands: re-test only when the concept critique or a reopened thread changed the scope since.
 
 Produce a structured summary with two sections:
 
@@ -291,6 +310,7 @@ When the branch does NOT fire, proceed with the new-file path below.
    > **Date**: YYYY-MM-DD
    > **Status**: Exploring  <!-- Status grammar: shared/skills/qplan/TEMPLATES.md § Status Grammar -->
    > **Scope**: <one-line scope>
+   > **Execution**: <the settings the user accepted, in one line, with the reason>
 
    ---
 

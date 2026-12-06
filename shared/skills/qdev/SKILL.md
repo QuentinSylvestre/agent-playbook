@@ -28,6 +28,8 @@ If `$ARGUMENTS` refers to an inline plan from a Trivial-tier `/qplan` session (n
 - Exit criteria for each phase
 - Dependencies between phases
 
+**Execution settings**: if the header carries an `Execution` line (`shared/skills/qplan/TEMPLATES.md § Status Grammar`), state before starting the review cycles and review effort it sets, and apply them as a user cycle cap (Step 6 item 4a) and as the effort of the Step 5 and Step 9 reviews. A standing cap in the project's `AGENTS.md` (item 4a) is stated here too. With neither, the defaults in those steps apply. When the user changes a setting during the run, update the line and record the (default, override) pair per `shared/AGENTS.md § Continuous Improvement`. The escalations in this skill still apply, and only ever raise a setting.
+
 **All-phases-complete fast path**: If every phase in the plan is already marked complete (all tasks `[x]`), skip Steps 2-8 and go directly to **Step 9 (Final review)**. This is the primary use case for invoking `/qdev` on a finished plan — the user wants a thorough holistic review. A previous review log entry does not exempt from a fresh Step 9 run.
 
 **Handoff ingestion**: If the project file contains a `## Handoff` section, **or** a standalone `.handoff-*.md` file exists directly under the resolved project-file root (`shared/skills/qdream/memory-rules.md § Resolution contract`; the workspace's own `plans/` only in a no-create folder) — see `shared/skills/qhandoff/SKILL.md § Step 5` standalone mode; if more than one matches, use the most recent by filename date:
@@ -154,7 +156,7 @@ Reviewers must not flag the Progress Tracker, Status line, or Implementation Div
 
 #### Effort declaration
 
-Default effort: standard — including Major-tier plans. The user may still escalate individual higher-risk phases to `effort: full` via inline instruction. Kiro sessions keep the prior full-depth default — see `providers/kiro/skills/qreview/OVERLAY.md`.
+Default effort: the `Execution` header line when it sets one, else standard — including Major-tier plans. The user may still escalate individual higher-risk phases to `effort: full` via inline instruction. Kiro sessions keep the prior full-depth default — see `providers/kiro/skills/qreview/OVERLAY.md`.
 
 #### Persona selection
 
@@ -347,7 +349,7 @@ Before constructing the final review briefs, make sure `/qreview`'s SKILL.md is 
 
 #### Effort declaration
 
-Default effort: standard, at every plan tier. The user may override effort via plan metadata or inline instruction.
+Default effort: standard, at every plan tier. The user may override effort via the `Execution` header line or inline instruction.
 
 > Note: the final review continues to use the one-sub-agent-per-persona model for review only. No implementation sub-agent is spawned during Step 9. Code committed by per-phase implementation sub-agents in Steps 4 and 6 is part of the git history reviewed by the Step 9 persona sub-agents.
 

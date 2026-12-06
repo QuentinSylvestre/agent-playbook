@@ -100,7 +100,7 @@ Ask the user to confirm, then skip the review step (Step 4). Suggest `/qdev` whe
 **If a project file already exists** (written by `/qexplore`):
 
 1. Read the existing file — it will contain an Intent section.
-2. Preserve the Intent section as-is. Append the planning sections below the `---` separator after the Intent section.
+2. Preserve the Intent section as-is, and an `Execution` header line as written. Append the planning sections below the `---` separator after the Intent section.
 3. Update the status from "Exploring" to "Draft".
 
 Default to the project-governed plan location. If governance is silent, resolve the project-file root through `shared/skills/qdream/memory-rules.md § Resolution contract`, artifact class *project files*; archived project files go to `<resolved-root>/done/` via `/qclose`. The contract returns the `plans/` of the workspace's store, created by the first write without a prompt (step 2); the workspace's own `plans/` only in a no-create folder (step 3) -- do not ask, proceed with that default.

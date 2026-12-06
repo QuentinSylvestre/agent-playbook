@@ -40,7 +40,7 @@ Landing-zone reference for `/qextract`. Read by the orchestrator when assigning 
 
 ## Skills (shared/)
 
-- `shared/skills/qexplore/SKILL.md` — codebase exploration, intent capture, sub-agent deep research
+- `shared/skills/qexplore/SKILL.md` — codebase exploration, intent capture, sub-agent deep research, end-of-interview execution settings (route, review cycles, review effort, concept critique), concept critique of the recommended approach (light/standard/full; brief in `briefs-critique.md`)
 - `shared/skills/qexplore/shared.md` — cross-mode question discipline, convergence test (incl. consequence stress-test), oscillation gate, exploration depth
 - `shared/skills/qexplore-other/SKILL.md` — non-code decision stress-testing (grill-me interview)
 - `shared/skills/qplan/SKILL.md` — phased implementation planning, tier selection, review cycle
