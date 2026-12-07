@@ -20,7 +20,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pathmap import load_store_resolver, store_rewrites  # noqa: E402
+from pathmap import blocking, family, load_store_resolver, store_rewrites  # noqa: E402
 
 RESOLVER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "qdream", "scripts", "store-resolver.py")
 APPLY_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "apply.py")
@@ -65,7 +65,26 @@ def skip(names, why):
 
 
 APPLY_DRY_RUN_CASES = ("apply-dry-run:exit-0", "apply-dry-run:reports-store-re-key",
-                       "apply-dry-run:only-its-log-is-new", "apply-dry-run:nothing-else-changed")
+                       "apply-dry-run:only-its-log-is-new", "apply-dry-run:nothing-else-changed",
+                       "apply-dry-run:touched-names-codex-only")
+
+
+def case_live_process_rule():
+    """The process check apply.py --apply uses: which live agent blocks, given the agents whose stores change."""
+    for name, want in (("codex.exe", "codex"), ("codex-windows-sandbox-service.exe", "codex"), ("code.exe", "code"),
+                       ("kiro.exe", "kiro"), ("kiro-cli.exe", "kiro"), ("claude.exe", "claude"),
+                       ("power-atlas.exe", "poweratlas"), ("poweratlas.exe", "poweratlas"),
+                       ("node.exe running Gemini CLI (gemini --x)", "gemini"), ("notepad.exe", None)):
+        chk("family:%s" % name, family(name) == want, repr(family(name)))
+    live = ["claude.exe", "codex.exe", "kiro-cli.exe", "mystery.exe"]
+    for label, changed, ignore, allow, want in (
+            ("unknown-changes-all-block", None, False, (), live),
+            ("no-changes-only-claude-and-unknown", set(), False, (), ["claude.exe", "mystery.exe"]),
+            ("codex-changes-codex-blocks", {"codex"}, True, (), ["codex.exe", "mystery.exe"]),
+            ("allow-live-codex", {"codex"}, True, ("codex",), ["mystery.exe"]),
+            ("unknown-changes-allow-live", None, True, ("codex", "kiro"), ["mystery.exe"])):
+        got = blocking(live, changed, ignore, allow)
+        chk("blocking:" + label, got == want, repr(got))
 
 
 def case_apply_dry_run(sr, base):
@@ -82,6 +101,11 @@ def case_apply_dry_run(sr, base):
         os.makedirs(d)
     d_old = sr.fixture_store(stores, "old-proj-aaaaaa", "local %s\n" % norm(old))
     f_old = os.path.join(str(d_old), "STORE")
+    # One Codex store naming OLD: the TOUCHED line (which scopes the live-process check) must name codex and
+    # nothing else; the store-repo re-key belongs to no agent.
+    os.makedirs(os.path.join(home, ".codex"))
+    with open(os.path.join(home, ".codex", "config.toml"), "w", encoding="utf-8") as f:
+        f.write("[projects.'%s']\ntrust_level = \"trusted\"\n" % old)
     before = tree_state(root)
     env = dict(os.environ, USERPROFILE=home, HOME=home, CODEX_HOME=os.path.join(home, ".codex"),
                AGENT_PLAYBOOK_STORES=stores)
@@ -91,6 +115,7 @@ def case_apply_dry_run(sr, base):
     chk("apply-dry-run:exit-0", r.returncode == 0, out[-1500:])
     chk("apply-dry-run:reports-store-re-key", ("%s -> local %s" % (f_old, norm(new))) in out
         and "would re-key 1 STORE file(s)" in out, out[-1500:])
+    chk("apply-dry-run:touched-names-codex-only", "\nTOUCHED: codex\n" in out, out[-1500:])
     after = tree_state(root)
     logs = [p for p in after if p not in before]
     chk("apply-dry-run:only-its-log-is-new",
@@ -164,6 +189,7 @@ def main():
         chk("missing-root:status-missing-nothing-planned", st4 == "missing" and rws4 == [], st4)
 
         case_apply_dry_run(sr, base)
+        case_live_process_rule()
     finally:
         if saved is None:
             os.environ.pop("AGENT_PLAYBOOK_STORES", None)

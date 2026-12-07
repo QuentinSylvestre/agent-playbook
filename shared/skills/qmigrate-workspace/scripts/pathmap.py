@@ -110,6 +110,35 @@ def work_dir(old, new, base=None):
     return os.path.join(base, os.path.basename(old.rstrip("\\/")) + "-" + hashlib.sha256(key).hexdigest()[:8])
 
 
+FAMILIES = ("claude", "codex", "kiro", "code", "poweratlas", "gemini")  # "codex" before "code": prefix match
+
+
+def family(proc):
+    """A live-process label (image name, or apply.py's Gemini node.exe label) -> the agent whose stores it
+    writes, or None. cutover.ps1's Get-Family is the same mapping."""
+    p = proc.lower()
+    if p.startswith(("power-atlas", "poweratlas")):
+        return "poweratlas"
+    if p.startswith("node.exe"):
+        return "gemini"
+    return next((f for f in FAMILIES if p.startswith(f)), None)
+
+
+def blocking(procs, changed, ignore_procs=False, allow_live=()):
+    """Live processes that stop apply.py --apply. claude: unless ignore_procs. Any other agent: only when the
+    run changes one of its stores (`changed`; None = unknown, so every agent counts) and it is not in
+    allow_live. A process of no known family always blocks."""
+    out = []
+    for p in procs:
+        f = family(p)
+        if f == "claude":
+            if not ignore_procs:
+                out.append(p)
+        elif f is None or (f not in allow_live and (changed is None or f in changed)):
+            out.append(p)
+    return out
+
+
 def kiro_workspace_hash(paths):
     """kiro-cli v3 session-folder name. Formula: providers/kiro/reference/kiro-cli-v3-internals.md
     (Workspace-hash derivation proof), Windows semantics (lower-cased)."""

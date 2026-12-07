@@ -15,11 +15,17 @@
                              NEW must exist and be non-empty. Step 1 is skipped entirely (no robocopy in any
                              form; no file under OLD is read or copied and OLD is never created, only listed to prove it
                              holds no file); steps 2-7 run as normal.
-  -IgnoreProcs               agent-run mode. Relaxes ONLY the running-process check, and only for claude
-                             processes (the agent driving this script is one). It still refuses while any
-                             codex, kiro/kiro-cli, Code (VS Code), PowerAtlas or gemini process is alive (Gemini
-                             CLI runs as node.exe: a node.exe whose command line names gemini counts), or any
-                             process command line or exe is inside OLD (this process's own ancestors excepted). Passes --ignore-procs to apply.py,
+  Live agents: a running codex, kiro/kiro-cli, Code (VS Code), PowerAtlas or gemini process (Gemini CLI runs as
+                             node.exe: a node.exe whose command line names gemini counts) blocks only when this
+                             migration changes one of its stores (apply.py's dry-run TOUCHED line). Claude
+                             processes always block unless -IgnoreProcs. A process command line or exe inside OLD
+                             always blocks (this process's own ancestors excepted).
+  -AllowLive <agent>,...     tolerate named non-claude agents (codex, kiro, code, poweratlas, gemini) even when their
+                             stores change. Risk: such an agent may write its old state back later; after closing
+                             it, run verify.py pointers and re-run with -FromStep 2 if it reports anything. Never
+                             relaxes step 6 (an open Kiro IDE with legacy history to move).
+  -IgnoreProcs               agent-run mode. Relaxes the running-process check for claude processes (the agent
+                             driving this script is one). Passes --ignore-procs to apply.py,
                              which rewrites history.jsonl and .claude.json with a re-check, because the live
                              claude sessions keep appending to them, and refuses while a live claude session
                              has its cwd inside OLD or NEW. Run it from a folder outside both trees.
@@ -36,6 +42,7 @@ param(
   [switch]$PlanOnly,
   [switch]$AlreadyMoved,
   [switch]$IgnoreProcs,
+  [ValidateSet('codex','kiro','code','poweratlas','gemini')][string[]]$AllowLive = @(),
   [double]$FromStep = 0
 )
 $ErrorActionPreference = 'Stop'
@@ -89,7 +96,29 @@ if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw "venv missing 
 try { & $Python -I -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" } catch { $global:LASTEXITCODE = 255 }
 if ($LASTEXITCODE -eq 1) { throw "The venv Python is older than 3.11 (apply.py needs tomllib): delete $SkillRepo\.venv-agent-playbook and run setup.ps1 with a 3.11+ system Python." }
 if ($LASTEXITCODE) { throw "The venv Python failed to start (exit $LASTEXITCODE) $dash run setup.ps1 (it rebuilds a broken venv)." }
-$applyArgs = @('--old', $Old, '--new', $New, '--work', $Work) + $(if ($ConfigRepo) { @('--config-repo', $ConfigRepo) } else { @() }) + @($Also | ForEach-Object { '--also', $_ }) + $(if ($IgnoreProcs) { @('--ignore-procs') } else { @() })
+$applyArgs = @('--old', $Old, '--new', $New, '--work', $Work) + $(if ($ConfigRepo) { @('--config-repo', $ConfigRepo) } else { @() }) + @($Also | ForEach-Object { '--also', $_ }) + $(if ($IgnoreProcs) { @('--ignore-procs') } else { @() }) + @($AllowLive | ForEach-Object { '--allow-live', $_ })
+# Same families as apply.py's family(): the agent whose stores a live process writes. 'codex' before 'code'.
+function Get-Family([string]$n) {
+  $n = $n.ToLower()
+  if ($n -like 'power-atlas*' -or $n -like 'poweratlas*') { return 'poweratlas' }
+  if ($n -like 'node.exe*') { return 'gemini' }
+  foreach ($f in 'claude','codex','kiro','code','gemini') { if ($n -like "$f*") { return $f } }
+  return $null
+}
+# Kiro IDE legacy workspace history for OLD (step 6 moves it). Step 0 checks it too, so an open IDE is refused
+# before the final sync rather than after steps 1-5.
+function Get-KiroLegacyDirs {
+  $wsRoot = "$env:APPDATA\Kiro\User\globalStorage\kiro.kiroagent\workspace-sessions"
+  foreach ($dir in Get-ChildItem $wsRoot -Directory -ErrorAction SilentlyContinue) {
+    # Kiro's names: base64 with + -> -, / -> _, and padding = -> _ (kept). Trailing _ are padding, inner _ are /.
+    $b64 = ($dir.Name -replace '-','+') -replace '_(?=_*$)','='
+    try { $decoded = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($b64 -replace '_','/'))) } catch { Write-Host "  undecodable folder name, skipped: $($dir.Name)" -ForegroundColor Yellow; continue }
+    if (Test-UnderOld $decoded) { [pscustomobject]@{ Dir = $dir; Decoded = $decoded } }
+  }
+}
+# The Kiro IDE (Kiro.exe) rewrites that history while open; kiro-cli does not touch it. Never relaxed by
+# -AllowLive: a lost IDE session cannot be recovered.
+function Test-KiroIdeRunning { [bool](Get-Process | Where-Object { $_.ProcessName -eq 'Kiro' }) }
 
 if ($FromStep -le 3) {
 # ------------------------------------------------------------------ 0 pre-flight
@@ -127,11 +156,30 @@ else {
 }
 $names = 'claude','codex','Kiro','kiro-cli','PowerAtlas','power-atlas','Code','gemini'
 $live = @(Get-Process | Where-Object { $n = $_.ProcessName; $names | Where-Object { $n -like "$_*" } })
-# -IgnoreProcs relaxes this one check for claude processes only; every other agent or editor still blocks.
+# -IgnoreProcs relaxes this one check for claude processes; other agents follow -AllowLive and the TOUCHED scoping below.
 if ($IgnoreProcs) { $live = @($live | Where-Object { $_.ProcessName -notlike 'claude*' }) }
 # Gemini CLI runs as node.exe: count a node.exe whose command line names gemini. Never relaxed by -IgnoreProcs.
 $procs = @(Get-CimInstance Win32_Process)
 $live += @($procs | Where-Object { $_.Name -ieq 'node.exe' -and "$($_.CommandLine)" -match 'gemini' } | ForEach-Object { [pscustomobject]@{ ProcessName = 'node.exe (Gemini CLI)'; Id = $_.ProcessId } })
+# -AllowLive tolerates the named agents (apply.py warns about write-back). Any other non-claude agent blocks only
+# when this migration changes one of its stores: ask apply.py's dry run (its TOUCHED line). apply.py --apply
+# re-applies the same rule, so this is a pre-check that avoids a final sync followed by a refusal.
+$tolerated = @($live | Where-Object { $AllowLive -contains (Get-Family $_.ProcessName) })
+$tolerated | ForEach-Object { "  -AllowLive: $($_.ProcessName) (pid $($_.Id)) stays running; it may write its old state back (apply.py warns)" }
+$live = @($live | Where-Object { $tolerated -notcontains $_ })
+if (@($live | Where-Object { (Get-Family $_.ProcessName) -ne 'claude' }).Count) {
+  # stderr lines must not become terminating errors under 'Stop' (Windows PowerShell 5.1), and paths must not
+  # hit a cp1252 pipe: a missing TOUCHED line is then reported below with the output tail.
+  $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; $enc = $env:PYTHONIOENCODING; $env:PYTHONIOENCODING = 'utf-8'
+  try { $dry = (& $Python -I "$Here\apply.py" @applyArgs 2>&1 | Out-String) }
+  finally { $ErrorActionPreference = $eap; $env:PYTHONIOENCODING = $enc }
+  $m = [regex]::Match($dry, '(?m)^TOUCHED: (.*?)\s*$')
+  if (-not $m.Success) { throw "apply.py dry run printed no TOUCHED line (exit $LASTEXITCODE), so it is unknown which running agents matter. Nothing changed.`n$($dry.Substring([Math]::Max(0, $dry.Length - 2000)))" }
+  $touched = @($m.Groups[1].Value -split ',' | Where-Object { $_ -and $_ -ne '-' })
+  $idle = @($live | Where-Object { $f = Get-Family $_.ProcessName; $f -and $f -ne 'claude' -and $touched -notcontains $f })
+  $idle | ForEach-Object { "  running, but this migration changes none of its stores: $($_.ProcessName) (pid $($_.Id))" }
+  $live = @($live | Where-Object { $idle -notcontains $_ })
+}
 # This process's own ancestors (the shell that launched it, the agent above it) may name OLD on their command
 # line without holding anything in OLD: they are not holders.
 $anc = @{}; $cur = [int]$PID
@@ -148,6 +196,11 @@ for ($i = 0; $i -lt 32; $i++) {
   $cur = $pid2
 }
 $holders = @($procs | Where-Object { -not $anc.ContainsKey([int]$_.ProcessId) -and (("$($_.CommandLine)" -match $OldRx) -or ("$($_.ExecutablePath)" -match $OldRx)) })
+$kiroIde = @(Get-Process | Where-Object { $_.ProcessName -eq 'Kiro' })
+if ($kiroIde.Count -and @(Get-KiroLegacyDirs).Count) {
+  $liveIds = @($live | ForEach-Object { [int]$_.Id })
+  $live += @($kiroIde | Where-Object { $liveIds -notcontains [int]$_.Id } | ForEach-Object { [pscustomobject]@{ ProcessName = 'Kiro (IDE; OLD has legacy Kiro IDE history for step 6, never relaxed by -AllowLive)'; Id = $_.Id } })
+}
 if ($live -or $holders) {
   $live | ForEach-Object { "  running: $($_.ProcessName) (pid $($_.Id))" }
   $holders | ForEach-Object { "  pid $($_.ProcessId) $($_.Name): command line or exe is inside OLD" }
@@ -223,14 +276,12 @@ if ($ConfigRepo -and $ConfigRepo.ToLower().StartsWith($New.ToLower() + '\')) {
 
 # ------------------------------------------------------------------ 6 Kiro IDE legacy history
 Step 6 'Kiro IDE legacy workspace history'
-if (Get-Process | Where-Object { $_.ProcessName -like 'Kiro*' -or $_.ProcessName -like 'kiro-cli*' }) { throw 'Kiro is running: close it, then re-run with -FromStep 6.' }
-$wsRoot = "$env:APPDATA\Kiro\User\globalStorage\kiro.kiroagent\workspace-sessions"
+$kiroDirs = @(Get-KiroLegacyDirs)
+if (-not $kiroDirs.Count) { '  no Kiro IDE legacy history for OLD' }
+elseif (Test-KiroIdeRunning) { throw 'The Kiro IDE is running and OLD has legacy Kiro IDE history to move: close the IDE, then re-run with -FromStep 6.' }
 $bk = Join-Path $Work 'kiro-ide-backup'; New-Item -ItemType Directory -Force $bk | Out-Null
-foreach ($dir in Get-ChildItem $wsRoot -Directory -ErrorAction SilentlyContinue) {
-  # Kiro's names: base64 with + -> -, / -> _, and padding = -> _ (kept). Trailing _ are padding, inner _ are /.
-  $b64 = ($dir.Name -replace '-','+') -replace '_(?=_*$)','='
-  try { $decoded = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($b64 -replace '_','/'))) } catch { Write-Host "  undecodable folder name, skipped: $($dir.Name)" -ForegroundColor Yellow; continue }
-  if (-not (Test-UnderOld $decoded)) { continue }
+foreach ($k in $kiroDirs) {
+  $dir = $k.Dir; $decoded = $k.Decoded
   robocopy $dir.FullName (Join-Path $bk $dir.Name) /E /COPY:DAT /R:1 /W:1 /NP /NFL /NDL /NJH /NJS | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "backup of $decoded failed" }
   $n = Convert-ToNew $decoded
@@ -267,4 +318,5 @@ Step 7 'Verify'
 if ($ConfigRepo -and -not (Test-Path "$ConfigRepo\.venv-agent-playbook\Scripts\python.exe")) { "verify-deployment could not run: no venv in $ConfigRepo (run setup.ps1 there)" }
 elseif ($ConfigRepo) { & "$ConfigRepo\.venv-agent-playbook\Scripts\python.exe" -I "$ConfigRepo\shared\skills\qconfig-sync\scripts\verify-deployment.py" *> "$Work\verify-deployment.log"; "verify-deployment exit $LASTEXITCODE : $((Get-Content "$Work\verify-deployment.log")[-1])" }
 & $Python -I "$Here\verify.py" pointers --old $Old
+if ($AllowLive) { Write-Host "`n-AllowLive ($($AllowLive -join ', ')): those agents may still write their old state back. After closing them, run: & `"$Python`" -I $Here\verify.py pointers --old `"$Old`" and re-run this cutover with -FromStep 2 if it reports anything." -ForegroundColor Yellow }
 Write-Host "`nDONE. OLD is untouched$(if ($AlreadyMoved) { ' (and was never copied from or created)' }). Changes outside apply.py's manifest: $ChangeLog. Next: SKILL.md Step 5." -ForegroundColor Green

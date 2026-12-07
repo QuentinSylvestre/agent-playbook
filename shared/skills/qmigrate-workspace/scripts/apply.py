@@ -1,14 +1,25 @@
 """Rewrite every path-keyed agent store from OLD to NEW. DRY RUN unless --apply.
 
-  <python> apply.py --old <path> --new <path> [--config-repo <checkout>] [--also <file> ...] [--apply]
+  <python> apply.py --old <path> --new <path> [--config-repo <checkout>] [--also <file> ...]
+                   [--ignore-procs] [--allow-live <agent> ...] [--apply]
+
+Live processes: --apply refuses while an agent or editor runs WHOSE STORES THIS RUN CHANGES. The
+pre-flight dry run prints `TOUCHED: <agents>` (claude, codex, kiro, code, poweratlas, gemini; `-` for
+none), and only those agents block. A kiro-cli left open while a migration changes no kiro store does
+not block. Claude processes always block unless --ignore-procs. With --no-predry nothing is known, so
+every live agent blocks.
+--allow-live   tolerate a live non-claude agent whose stores this run changes (codex, kiro, code,
+               poweratlas, gemini; repeatable). Risk: that agent keeps its own copy of the state and may
+               write it back later, undoing part of the rewrite. After closing it, run
+               `verify.py pointers --old <OLD>` and re-run this command (idempotent) if it reports anything.
 
 --config-repo  the agent-playbook checkout that will be live AFTER the move (the copy under NEW
                when the config repo itself moves). Its machine state is rewritten.
 --also         an extra file to rewrite whole (project config that names OLD, found by
                `verify.py residue`). Repeatable.
 --ignore-procs relaxes the live-process refusal for CLAUDE processes only (agent-run mode: the
-               agent driving this script is itself a claude process). It still refuses when any
-               codex, kiro/kiro-cli, Code (VS Code), PowerAtlas or gemini process is alive; Gemini
+               agent driving this script is itself a claude process). Other agents follow the rule
+               above (block when their stores change, unless --allow-live); Gemini
                CLI runs as node.exe, so a node.exe whose command line names gemini counts as gemini.
                It also refuses while a live claude session (~/.claude/sessions/<pid>.json with a
                running pid) has its cwd inside OLD or NEW. Claude Code keeps appending to
@@ -21,8 +32,8 @@ and Codex order sessions by mtime) except on re-keyed store-repo STORE files, ev
 in manifest.json for restore.py, and a changed .json/.jsonl/.toml must still parse if it
 parsed before. Only sessions that BELONG to OLD are rewritten; other transcripts that merely
 mention OLD stay byte-identical. --apply first re-runs itself as a dry run and refuses on any
-blocker, and refuses while agent or editor processes are alive (the stores are shared by
-every session, not only by sessions in OLD). A run that stops on a blocker after it began is
+blocker, and refuses while an agent or editor whose stores it changes is alive (the stores are
+shared by every session, not only by sessions in OLD; see "Live processes" above). A run that stops on a blocker after it began is
 partly applied: fix the cause and re-run the same command (idempotent); restore only to undo it all.
 
 OLD may be absent (already moved by OneDrive or by hand): this script only matches OLD's path text
@@ -50,8 +61,9 @@ import time
 import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pathmap import (PathMap, ambiguous_siblings, kiro_workspace_hash, load_store_resolver, slug,  # noqa: E402
-                     store_rewrites, work_dir)
+from pathmap import (FAMILIES, PathMap, ambiguous_siblings, family, kiro_workspace_hash,  # noqa: E402
+                     load_store_resolver, slug, store_rewrites, work_dir)
+from pathmap import blocking as _blocking  # noqa: E402
 
 H = os.path.expanduser("~")
 ap = argparse.ArgumentParser()
@@ -62,6 +74,7 @@ ap.add_argument("--also", action="append", default=[])
 ap.add_argument("--work", help="default: a per-migration folder under ~/.agent-playbook/qmigrate-workspace")
 ap.add_argument("--apply", action="store_true")
 ap.add_argument("--ignore-procs", action="store_true")
+ap.add_argument("--allow-live", action="append", default=[], choices=["codex", "kiro", "code", "poweratlas", "gemini"])
 ap.add_argument("--no-predry", action="store_true")
 A = ap.parse_args()
 APPLY = A.apply
@@ -87,8 +100,15 @@ def log(s=""):
     print(s, flush=True)
 
 
+FAMILY = None  # the agent whose store the current section changes; each section below sets it
+touched = set()  # agents whose stores this run changes (printed as the TOUCHED line; scopes the process check)
+CHANGE_KEYS = {"files_rewritten", "renames", "sqlite_cells", "session_index_files"}
+
+
 def stat(k, n=1):
     stats[k] = stats.get(k, 0) + n
+    if FAMILY and n and k in CHANGE_KEYS:
+        touched.add(FAMILY)
 
 
 # ------------------------------------------------------------------ primitives
@@ -350,9 +370,9 @@ def gemini_nodes():
     return [ln.strip() for ln in r.stdout.splitlines() if re.search("gemini", ln, re.I)], r.returncode == 0
 
 
-def non_claude(procs):
-    """--ignore-procs tolerates claude processes only: every other agent or editor still blocks."""
-    return [p for p in procs if not p.startswith("claude")]
+def blocking(procs, changed):
+    """pathmap.blocking with this run's --ignore-procs and --allow-live."""
+    return _blocking(procs, changed, A.ignore_procs, A.allow_live)
 
 
 def live_sessions_in_trees(tasks):
@@ -390,7 +410,14 @@ if APPLY and not A.no_predry:
     if pre.returncode == 1:
         log("ABORT: the pre-flight dry run found blockers:\n" + pre.stdout[-3000:])
         sys.exit(1)
-    log("pre-flight dry run: no blockers")
+    m = re.search(r"^TOUCHED: (.*)$", pre.stdout, re.M)
+    if pre.returncode != 0 or not m:
+        log("ABORT: the pre-flight dry run failed (exit %s):\n%s" % (pre.returncode, (pre.stdout + pre.stderr)[-3000:]))
+        sys.exit(2)
+    pre_touched = {f for f in m.group(1).strip().split(",") if f in FAMILIES}
+    log("pre-flight dry run: no blockers; stores changed for: %s" % (", ".join(sorted(pre_touched)) or "no agent"))
+else:
+    pre_touched = None  # unknown (dry run, or --no-predry): every live agent counts as one whose stores change
 tasks = task_list()
 live = live_processes(tasks)
 gem, gem_ok = gemini_nodes()
@@ -400,19 +427,27 @@ if APPLY and not gem_ok:
     log("ABORT: cannot list node.exe command lines (the powershell query failed), so a running Gemini CLI cannot be "
         "excluded. Fix PowerShell on this machine, or ask the user to run the cutover after closing Gemini CLI.")
     sys.exit(2)
-if live:
-    if APPLY and not A.ignore_procs:
-        log("ABORT: close these first (the stores are shared by every session): " + ", ".join(live))
+if live and APPLY:
+    stop = blocking(live, pre_touched)
+    if stop:
+        log("ABORT: close these first (this run changes their stores, which every session shares): " + ", ".join(stop) +
+            ". Claude processes are tolerated with --ignore-procs (agent-run mode); another agent with "
+            "--allow-live <name>, at the risk that it writes its old state back.")
         sys.exit(2)
-    if APPLY and non_claude(live):
-        log("ABORT: --ignore-procs tolerates claude processes only. Close these first (the stores are shared "
-            "by every session): " + ", ".join(non_claude(live)))
-        sys.exit(2)
-    if APPLY:
-        log("NOTE: --ignore-procs: claude process(es) stay alive (%s); history.jsonl and .claude.json are "
-            "rewritten with a re-check" % ", ".join(live))
-    else:
-        log("NOTE (blocks --apply, unless only claude runs and --ignore-procs is set): running: " + ", ".join(live))
+    for p in live:
+        f = family(p)
+        if f == "claude":
+            log("NOTE: --ignore-procs: %s stays alive; history.jsonl and .claude.json are rewritten with a re-check" % p)
+        elif pre_touched is not None and f not in pre_touched:
+            log("NOTE: %s is running, but this run changes none of its stores" % p)
+        elif pre_touched is None:
+            log("WARNING: --allow-live: %s is running and, with --no-predry, it is unknown whether this run changes "
+                "its stores; it may write its old state back. After closing it, run `verify.py pointers --old <OLD>` "
+                "and re-run this command (idempotent) if it reports anything." % p)
+        else:
+            log("WARNING: --allow-live: %s is running and this run changes its stores; it may write its old state "
+                "back. After closing it, run `verify.py pointers --old <OLD>` and re-run this command (idempotent) "
+                "if it reports anything." % p)
 if A.ignore_procs and live:
     in_trees = live_sessions_in_trees(tasks)
     if in_trees and APPLY:
@@ -458,6 +493,7 @@ if APPLY:
 
 # ---- Claude Code ------------------------------------------------------------
 log("\n[Claude Code]")
+FAMILY = "claude"
 proj = os.path.join(H, ".claude", "projects")
 o = pm.old_slug.lower()
 
@@ -523,6 +559,7 @@ for p in [os.path.join(H, ".claude.json"), os.path.join(H, ".claude", "settings.
 
 # ---- Codex ------------------------------------------------------------------
 log("\n[Codex]")
+FAMILY = "codex"
 cx = os.environ.get("CODEX_HOME") or os.path.join(H, ".codex")
 for p in [os.path.join(cx, "config.toml"), os.path.join(cx, ".codex-global-state.json"),
           os.path.join(cx, "process_manager", "chat_processes.json"), os.path.join(cx, "rules", "default.rules")]:
@@ -545,6 +582,7 @@ for db, specs in [("state_5.sqlite", [("threads", ["cwd", "sandbox_policy"])]),
 
 # ---- Kiro CLI v3 ------------------------------------------------------------
 log("\n[Kiro CLI v3]")
+FAMILY = "kiro"  # kiro-cli and Kiro IDE (Kiro.exe) alike
 kb = os.path.join(H, ".kiro", "sessions")
 hash_map = {}
 for d in sorted(os.listdir(kb)) if os.path.isdir(kb) else []:
@@ -636,18 +674,21 @@ sqlite_rewrite(os.path.join(H, "AppData", "Local", "Kiro-Cli", "data.sqlite3"),
 
 # ---- editor recents (Kiro IDE, VS Code), Gemini, PowerAtlas -------------------
 log("\n[editors, Gemini, PowerAtlas]")
-for base, tag in ((os.path.join(H, "AppData", "Roaming", "Kiro", "User", "globalStorage"), "Kiro IDE"),
-                  (os.path.join(H, "AppData", "Roaming", "Code", "User", "globalStorage"), "VS Code")):
+for base, tag, FAMILY in ((os.path.join(H, "AppData", "Roaming", "Kiro", "User", "globalStorage"), "Kiro IDE", "kiro"),
+                          (os.path.join(H, "AppData", "Roaming", "Code", "User", "globalStorage"), "VS Code", "code")):
     n = rewrite_file(os.path.join(base, "storage.json"))
     if n:
         log("  %s storage.json  %d" % (tag, n))
     for f in ("state.vscdb", "state.vscdb.backup"):
         sqlite_rewrite(os.path.join(base, f), [("ItemTable", ["value"])], "%s %s" % (tag, f))
+FAMILY = "gemini"
 gem = os.path.join(H, ".gemini")
 g = sum(bool(rewrite_file(p)) for p in [os.path.join(gem, "projects.json")] +
         glob.glob(os.path.join(gem, "tmp", "*", ".project_root")) + glob.glob(os.path.join(gem, "history", "*", ".project_root")))
 log("  Gemini projects.json + .project_root files: %d" % g)
+FAMILY = "poweratlas"
 log("  PowerAtlas config.toml: %d" % rewrite_file(os.path.join(H, "AppData", "Local", "power-atlas", "config.toml")))
+FAMILY = None  # playbook machine state and the store repo: no agent process holds them
 
 # ---- agent-playbook machine state --------------------------------------------
 if A.config_repo:
@@ -696,6 +737,8 @@ for pat in ("*/.vscode/settings.json", "*/.claude/settings.json", "*/.claude/set
             ".vscode/settings.json", ".claude/settings.json", ".claude/settings.local.json"):
     cands.update(glob.glob(os.path.join(A.new, pat)))
 for p in sorted(cands):
+    _parts = {x.lower() for x in re.split(r"[\\/]", p)}
+    FAMILY = "code" if ".vscode" in _parts else "claude" if ".claude" in _parts else None
     n = rewrite_file(p)
     if n:
         log("  %-56s %d" % (p, n))
@@ -703,6 +746,7 @@ for p in sorted(cands):
 # ---- live writers: confirm the rewrite held --------------------------------------
 # A running claude session keeps its own copy of ~/.claude.json and history.jsonl and may write that copy
 # back later, which would bring OLD's path back. Look again after a pause and rewrite again if it did.
+FAMILY = "claude"
 if APPLY and A.ignore_procs and live:
     log("\n[live-writer re-check]")
     live_files = [(p, fn) for p, fn in ((os.path.join(H, ".claude", "history.jsonl"), field_only("project")),
@@ -738,6 +782,16 @@ if APPLY and A.ignore_procs and live:
 log("\n==== SUMMARY ====")
 for k, v in sorted(stats.items()):
     log("  %-20s %s" % (k, "%.1f MB" % (v / 1048576) if k == "bytes_backed_up" else v))
+# Machine-read by the --apply pre-flight and by cutover.ps1: keep the format `TOUCHED: a,b` (or `TOUCHED: -`).
+log("TOUCHED: " + (",".join(sorted(touched)) or "-"))
+if live and not APPLY:
+    stop = blocking(live, touched)
+    if stop:
+        log("NOTE (blocks --apply; claude unless --ignore-procs, another agent unless --allow-live <name>): running, "
+            "and this run changes their stores: " + ", ".join(stop))
+    idle = [p for p in live if p not in stop]
+    if idle:
+        log("NOTE (does not block --apply): running, but tolerated or its stores are unchanged: " + ", ".join(idle))
 if blockers:
     log("\nBLOCKERS (%d) - %s:" % (len(blockers), "the run is partly applied: fix the cause and re-run the same command (apply.py is "
                                   "idempotent); restore.py only undoes the whole migration" if APPLY else "--apply refuses until resolved"))
