@@ -57,20 +57,12 @@ Entries are typed (feedback, decision, pattern), carry a source and a `Verified`
 five write-time gates before they are saved
 (`shared/skills/qdream/memory-rules.md § Memory File Format`).
 
-By default, Claude Code loads the user and higher-order tiers in full through links in
+At session start, Claude Code loads the user and higher-order tiers in full through links in
 `~/.claude/rules`, and its `SessionStart` hook (`providers/claude/memory-load-hook.py`) injects
 the Topics index when the user tier's link does not deliver it (the delivered file carries it), the project tier (in full when it fits, else its heading index), and a heading
-index for any tier its rules link does not deliver. By default Kiro loads the user and higher-order tiers in full
+index for any tier its rules link does not deliver. Kiro loads the user and higher-order tiers in full
 through links in `~/.kiro/steering/`, which it reads itself at every session start, and a store-backed
 workspace's project tier through a link in that workspace's `.kiro/steering/`.
-
-Use the playbook venv's Python with `setup/memory-delivery.py --provider kiro --mode compact`
-or `--provider claude --mode compact` to switch an installed profile. Kiro renders the current
-view on its first turn. Claude Code's SessionStart hook renders it and supplies its path.
-The agent reads the view in pages. It contains instructions and topic triggers from both
-global tiers. The canonical files retain provenance and decline records for lookups and sweeps.
-Use the same command with `--mode full` to restore direct links for that provider.
-Setup and deployment verification honor each profile's selection.
 
 ## Stores and the resolver
 

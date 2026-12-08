@@ -65,7 +65,6 @@ command and flag spelling you ran.
 Stdlib only, Python 3.8+.
 """
 
-from contextlib import nullcontext
 import importlib.util
 import os
 import re
@@ -1779,12 +1778,8 @@ def choose_providers(config_file):
 
 
 def deploy_manifest_links(mode):
-    memory = []
     for e in MANIFEST:
         if e.mode != mode:
-            continue
-        if dm.compact_source(e):
-            memory.append(e)
             continue
         dest = dm.expand_dest(e.dest, HOME, KIRO_IDE, WIN)
         source = pj(REPO, e.source)
@@ -1796,17 +1791,6 @@ def deploy_manifest_links(mode):
                 link_file(source, dest)
         elif e.kind == "symlink-dir":
             link_dir(source, dest)
-    if memory:
-        need_dir(parent(dm.memory_mode_path(HOME, mode)))
-        with nullcontext() if O.dry_run else dm.memory_provider_lock(HOME, mode):
-            compact = dm.compact_memory_selected(HOME, mode)
-            for e in memory:
-                relative = dm.compact_source(e) if compact else e.source
-                source = pj(REPO, relative)
-                dest = dm.expand_dest(e.dest, HOME, KIRO_IDE, WIN)
-                if not memory_source_missing(relative, source, dest):
-                    need_dir(parent(dest))
-                    link_file(source, dest)
 
 
 def deploy_kiro():
@@ -1866,7 +1850,14 @@ def deploy_kiro():
     skills = pj(HOME, ".kiro/skills")
     need_dir(steering)
     need_dir(skills)
-    deploy_manifest_links("kiro")
+    for e in MANIFEST:
+        if e.mode != "kiro":
+            continue
+        dest = dm.expand_dest(e.dest, HOME, KIRO_IDE, WIN)
+        if memory_source_missing(e.source, pj(REPO, e.source), dest):
+            continue
+        need_dir(parent(dest))
+        link_file(pj(REPO, e.source), dest)
 
     managed = []
     say("  Shared skills:")

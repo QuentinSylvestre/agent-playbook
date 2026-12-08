@@ -560,7 +560,7 @@ class Verifier(object):
     def read_manifest(self):
         path = self.join(self.repo, "inventory.tsv")
         try:
-            entries = [tuple(e) for e in dm.read_manifest(path, self.home)]
+            entries = [tuple(e) for e in dm.read_manifest(path)]
         except dm.ManifestError as exc:
             raise Precondition(str(exc))
         self.err("  Manifest: %d entries loaded" % len(entries))

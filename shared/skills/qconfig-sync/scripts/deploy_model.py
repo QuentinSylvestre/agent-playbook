@@ -32,7 +32,6 @@ Usage:
   python -I deploy_model.py --check-golden-history [--repo <path>] [--since <rev>]
 """
 
-from contextlib import contextmanager
 import hashlib
 import os
 import re
@@ -74,78 +73,13 @@ _COMMENT_RE = re.compile(r"^\s*#")
 _BLANK_RE = re.compile(r"^\s*$")
 
 
-MEMORY_LINKS = {
-    "playbook-user-memory.md": ("memory/MEMORY.md", "shared/skills/qdream/compact-user-memory.md"),
-    "playbook-higher-order.md": ("memory/HIGHER_ORDER.md", "shared/skills/qdream/compact-higher-order.md"),
-}
-MEMORY_DIRS = {"claude": ".claude/rules", "kiro": ".kiro/steering"}
-
-
-def memory_mode_path(home, provider):
-    return os.path.join(home, ".agent-playbook", "compact-memory-" + provider)
-
-
-def compact_memory_selected(home, provider, check_content=True):
-    marker = memory_mode_path(home, provider)
-    try:
-        info = os.lstat(marker)
-    except FileNotFoundError:
-        return False
-    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise ManifestError("ERROR: unexpected memory delivery marker: " + marker)
-    if check_content:
-        with open(marker, "rb") as fh:
-            if fh.read(9) != b"compact\n":
-                raise ManifestError("ERROR: invalid memory delivery marker: " + marker)
-    return True
-
-
-@contextmanager
-def memory_provider_lock(home, provider):
-    lock = memory_mode_path(home, provider) + ".lock"
-    try:
-        info = os.lstat(lock)
-    except FileNotFoundError:
-        pass
-    else:
-        if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ManifestError("ERROR: unexpected memory delivery lock: " + lock)
-    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-    with os.fdopen(os.open(lock, flags, 0o600), "wb") as stream:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(stream, fcntl.LOCK_EX)
-        yield  # Closing the handle releases the lock, including after a process exit.
-
-
-def compact_source(entry):
-    folder = MEMORY_DIRS.get(entry.mode)
-    name = entry.dest.rsplit("/", 1)[-1]
-    sources = MEMORY_LINKS.get(name)
-    if (folder and sources and entry.kind == KIND_SYMLINK_FILE
-            and entry.dest == "~/" + folder + "/" + name and entry.source == sources[0]):
-        return sources[1]
-    return None
-
-
-def read_manifest(path, home=None):
+def read_manifest(path):
     """-> [Entry]; ManifestError for a missing file, a row without 4 columns or an unknown kind.
     Lines split on CRLF, LF or CR; a last line without a newline counts; a UTF-8 BOM is dropped."""
     if not os.path.isfile(path):
         raise ManifestError("ERROR: manifest not found: %s" % path)
     with open(path, "rb") as fh:
-        entries = parse_manifest(decode_net(fh.read()))
-    if home is None:
-        return entries
-    selected = {p for p in MEMORY_DIRS if compact_memory_selected(home, p)}
-    for index, entry in enumerate(entries):
-        source = compact_source(entry) if entry.mode in selected else None
-        if source:
-            entries[index] = Entry(entry.kind, entry.dest, source, entry.mode)
-    return entries
+        return parse_manifest(decode_net(fh.read()))
 
 
 def parse_manifest(text):

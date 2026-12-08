@@ -57,7 +57,7 @@ providers/kiro/agents/kiro_default.json was the v2 agent definition. It is **del
 
 **Which route delivers which memory tier — Kiro's classification under `shared/AGENTS.md § Read-time behavior`:**
 
-- **Global tiers**: follow the installed `playbook-user-memory.md` steering. In compact mode, materialize and read the current view before the first reply. In full mode, the two steering links already deliver the canonical files. If one tier is missing, use its canonical file when available.
+- **Global tiers** (user `MEMORY.md` and `HIGHER_ORDER.md`): `~/.kiro/steering/playbook-user-memory.md` and `playbook-higher-order.md`, links setup makes to `memory/MEMORY.md` and `memory/HIGHER_ORDER.md`. Delivered in full from any working directory, so a Kiro session does not re-read those two files.
 - **Project tier, store-backed workspace**: `<workspace>/.kiro/steering/__store_memory__.md`, a symlink to the store's `memory/MEMORY.md` that `/qwire-governance` writes beside the `__store__.md` pointer. Root start only — see the section below.
 - **Project tier, root-level `memory/`** (a folder the store resolver creates no store for): nothing loads it; read it.
 - **Subfolder start, either layout**: nothing delivers the project tier. The global tiers and this file still arrive.

@@ -6,7 +6,7 @@ prints one JSON object whose `hookSpecificOutput.additionalContext` holds,
 under a character cap (default 9,500; Claude Code saves anything over about
 10,000 to a file instead of injecting it):
 
-  1. a 2-line header describing full delivery, pending compact reads or heading indexes;
+  1. a 2-line header, whose second line says which of two modes applied;
   2. each tier's absolute file path;
   3. for a tier delivered by its rules link, the entries that carry a warning
      mark, one line each with the file path; for a tier that is not, its heading
@@ -30,10 +30,6 @@ is not delivered (setup not re-run, a link elsewhere, the tier unreadable)
 falls back to its index; a link that resolves elsewhere gets a note telling to
 re-run setup, unless the tier's own file is the problem. Rules mode (both
 delivered) leaves the project tier the rest of the cap.
-
-With both opt-in compact loader links installed, run the config repo's projector
-and give Claude its Markdown path to read through EOF. Preserve marks and project
-delivery. If materialization fails, request both canonical tier reads instead.
 
 The fixed part (1-4) is reserved first. When it alone is over the cap, whole
 lines are dropped from the end of the user index (for delivered tiers: of the
@@ -606,42 +602,7 @@ def default_rules_dir():
     return os.path.join(base, "rules")
 
 
-def compact_loader_links(rules_dir, config_repo):
-    loaders = Path(config_repo) / "shared/skills/qdream"
-    found = set()
-    for tier, name in RULES_LINKS:
-        expected = loaders / ("compact-user-memory.md" if tier == "user" else "compact-higher-order.md")
-        link = Path(rules_dir) / name
-        try:
-            if link.is_symlink() and expected.is_file() and link.resolve(strict=True) == expected.resolve(strict=True):
-                found.add(tier)
-        except (OSError, RuntimeError):
-            continue
-    return found
-
-
-def compact_read_instruction(config_repo, user_path, ho_path):
-    projector = Path(config_repo) / "shared/skills/qdream/scripts/compact-memory.py"
-    try:
-        result = subprocess.run(
-            [sys.executable, "-I", str(projector), "--materialize"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            check=True, timeout=8,
-        )
-        lines = result.stdout.decode("utf-8").splitlines()
-        if len(lines) != 1 or not os.path.isabs(lines[0]) or not os.path.isfile(lines[0]):
-            raise ValueError("missing materialized file")
-        return ("User and higher-order memory read pending. Before answering, read %s from the first line "
-                "through EOF in pages of at most 100 lines. Follow the reader's continuation offset. "
-                "If a page is truncated, retry that range with a smaller limit. Topics paths are relative to %s."
-                % (lines[0], config_repo))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return ("Compact memory unavailable. User and higher-order memory reads pending. Before answering, "
-                "read the canonical files %s and %s when present, through EOF in pages of at most 100 lines."
-                % (user_path, ho_path))
-
-
-def rules_delivery(rules_dir, tiers, compact_links=()):
+def rules_delivery(rules_dir, tiers):
     """-> ({tier: its rules link when that tier is delivered in full through the rules folder}, notes).
     Each tier on its own: setup links them one by one."""
     links, notes = {}, []
@@ -652,7 +613,7 @@ def rules_delivery(rules_dir, tiers, compact_links=()):
             same = problem is None and os.path.samefile(link, path)
         except OSError:
             same = False
-        if not same and tier not in compact_links and os.path.lexists(link) and problem is None:
+        if not same and os.path.lexists(link) and problem is None:
             notes.append("Note: %s does not resolve to %s; run the playbook setup again to relink it." % (link, path))
         if same:
             links[tier] = link
@@ -717,10 +678,7 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         for path in conflicted:
             notes.append("Note: %s holds git conflict markers. Resolve them before relying on it." % path)
 
-    rules_dir = rules_dir or default_rules_dir()
-    compact_links = compact_loader_links(rules_dir, config_repo)
-    compact = len(compact_links) == len(RULES_LINKS)
-    rules_links, rules_notes = rules_delivery(rules_dir, tiers, compact_links)
+    rules_links, rules_notes = rules_delivery(rules_dir or default_rules_dir(), tiers)
     notes += rules_notes
     marked = marks.resolve() if marks.checks else set()
     # After the marks: the store repo notice spends what is left of the same deadline.
@@ -735,10 +693,7 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     else:
         status = ""
     labels = {"user": "User", "higher-order": "Higher-order"}
-    if compact:
-        instruction = compact_read_instruction(config_repo, user_path, ho_path)
-        head = [HEADER_RULES, (instruction + " " + status).strip()]
-    elif len(rules_links) == len(RULES_LINKS):
+    if len(rules_links) == len(RULES_LINKS):
         deliver = DELIVER_RULES % tuple(rules_links[t] for t, _n in RULES_LINKS)
         head = [HEADER_RULES, (deliver + " " + status).strip()]
     elif rules_links:
@@ -792,12 +747,11 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     proj_tail = ["(+%d more — see %s)" % (len(proj_entries), proj_path)] if proj_entries else []
     proj_reserve = proj_head if proj_head and proj_text is None else \
         proj_head + ident_line + [proj_title_index] + proj_tail
-    # In compact mode the pending file read covers both heading indexes and Topics.
-    covered = [t for t, _n in RULES_LINKS if compact or t in rules_links]
-    if "user" in covered:
+    delivered = [t for t, _n in RULES_LINKS if t in rules_links]
+    if "user" in delivered:
         # The delivered MEMORY.md carries its own Topics table: repeating the rows here costs cap for nothing.
         topics_block = []
-    if covered:
+    if delivered:
         # A tier its rules link delivers is in context already: only its path and its marked entries, one
         # line each with the file it is in, go out here; a tier that is not delivered keeps its index.
         # The user line also names the base of the delivered Topics table's paths, which the rules file
@@ -805,21 +759,21 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         fixed = head + ["%s memory (%s): delivered in full by the rules link.%s" % (
             labels[t], tiers[t][0],
             " Its Topics paths are relative to %s." % config_repo if t == "user" else "")
-            for t in covered if not compact]
-        flagged = [(True, "- %s (%s)" % (h, tiers[t][0]), tiers[t][0]) for t in covered
+            for t in delivered]
+        flagged = [(True, "- %s (%s)" % (h, tiers[t][0]), tiers[t][0]) for t in delivered
                    for i, (_s, h, _b) in enumerate(tiers[t][2]) if h is not None and (t, i) in marked]
-        if "higher-order" in covered:
+        if "higher-order" in delivered:
             rest = []
         else:
             rest = ho_title + [t for _, t in ho_lines]
         if flagged:
-            where = "user and higher-order memory" if len(covered) == 2 else "%s memory" % labels[covered[0]].lower()
+            where = "user and higher-order memory" if len(delivered) == 2 else "%s memory" % labels[delivered[0]].lower()
             fixed += trim(fixed, [(False, "%s entries in %s:" % (MARK, where))] + flagged,
-                          rest + topics_block + proj_reserve, cap, tiers[covered[-1]][0])
-        if "user" not in covered:
+                          rest + topics_block + proj_reserve, cap, tiers[delivered[-1]][0])
+        if "user" not in delivered:
             fixed += user_title
             fixed += trim(fixed, user_lines, rest + topics_block + proj_reserve, cap, user_path)
-        if "higher-order" not in covered:
+        if "higher-order" not in delivered:
             fixed += ho_title
             fixed += trim(fixed, ho_lines, topics_block + proj_reserve, cap, ho_path)
     else:
@@ -1188,12 +1142,6 @@ def _trim_case():
 def _selftest_cases(fixdir, names):
     helpers = load_helpers(config_repo_of_script())
     failed = skipped = 0
-    try:
-        _compact_case(fixdir, helpers)
-        print("PASS compact-loader-read-fallback-mixed")
-    except Exception as exc:
-        print("FAIL compact-loader-read-fallback-mixed: %s" % exc)
-        failed += 1
     fails = _trim_case()
     print(("FAIL trim-names-dropped-file\n  - " + "\n  - ".join(fails)) if fails else "PASS trim-names-dropped-file")
     failed += 1 if fails else 0
@@ -1213,69 +1161,8 @@ def _selftest_cases(fixdir, names):
                 print("  - %s" % f)
         else:
             print("PASS %s" % name)
-    print("selftest: %d case(s), %d failed, %d skipped" % (len(names) + 2, failed, skipped))
+    print("selftest: %d case(s), %d failed, %d skipped" % (len(names), failed, skipped))
     return 1 if failed else 0
-
-
-def _compact_case(fixdir, helpers):
-    """Exercise both loader links and the real isolated renderer with a private test home."""
-    from contextlib import ExitStack
-    from unittest.mock import patch
-
-    with tempfile.TemporaryDirectory(prefix="compact hook ") as folder:
-        root = Path(folder)
-        cfg = root / "cfg"
-        shutil.copytree(str(Path(fixdir) / "rules-delivered-stale-mark/tree/cfg"), str(cfg))
-        assert _git_init(str(cfg), "2026-09-15T12:00:00"), "fixture git repository"
-        home = root / "home"
-        rules = home / ".claude/rules"
-        rules.mkdir(parents=True)
-        loader_dir = cfg / "shared/skills/qdream"
-        scripts = loader_dir / "scripts"
-        scripts.mkdir(parents=True)
-        renderer = scripts / "compact-memory.py"
-        shutil.copyfile(Path(config_repo_of_script()) / "shared/skills/qdream/scripts/compact-memory.py", renderer)
-        for tier, name in RULES_LINKS:
-            loader = loader_dir / ("compact-user-memory.md" if tier == "user" else "compact-higher-order.md")
-            loader.write_text("Load the projection.", encoding="utf-8")
-            (rules / name).symlink_to(loader)
-        project = root / "project.md"
-        project.write_text("## Pattern\n### From the project store\nProject body.", encoding="utf-8")
-        resolved = (str(root), str(project), [], "ok", {})
-
-        def context():
-            return build(str(root), str(cfg), deadline=time.monotonic() + 20,
-                         helpers=helpers, rules_dir=str(rules))
-
-        with ExitStack() as cleanup, patch.dict(build.__globals__, locate_project=lambda *_: resolved):
-            # Restore just these keys. Clearing and rebuilding the process environment
-            # on Windows loses empty-valued Git configuration variables.
-            for key in ("HOME", "USERPROFILE"):
-                if key in os.environ:
-                    cleanup.callback(os.environ.__setitem__, key, os.environ[key])
-                else:
-                    cleanup.callback(os.environ.pop, key, None)
-                os.environ[key] = str(home)
-            out = context()
-            assert "User and higher-order memory read pending" in out, out
-            cache = next(home.rglob("combined.md"))
-            assert str(cache) in out and "through EOF in pages of at most 100 lines" in out
-            assert "Changed after verify" in cache.read_text(encoding="utf-8")
-            assert "⚠ entries in user and higher-order memory:" in out and "- Changed after verify (" in out
-            assert "Project body." in out and "does not resolve to" not in out
-            assert "Verified after change" not in out and "Topics (on demand" not in out
-            renderer.unlink()
-            fallback = context()
-            assert "Compact memory unavailable" in fallback and "does not resolve to" not in fallback
-            for name in ("MEMORY.md", "HIGHER_ORDER.md"):
-                assert str(cfg / "memory" / name) in fallback
-            assert "Project body." in fallback and "- Changed after verify (" in fallback
-            higher_link = rules / dict(RULES_LINKS)["higher-order"]
-            higher_link.unlink()
-            higher_link.symlink_to(cfg / "memory/HIGHER_ORDER.md")
-            mixed = context()
-            assert "User memory: heading index only" in mixed and "Higher-order memory: delivered in full" in mixed
-            assert "Compact memory unavailable" not in mixed and "does not resolve to" not in mixed
 
 
 def main(argv=None):
