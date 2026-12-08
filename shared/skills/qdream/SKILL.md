@@ -116,10 +116,14 @@ A full sweep loads each sweep file (beside this SKILL.md) when its phase starts,
 
 **Improvement signals** (user scope) live in the config repo's `memory/topics/improvement-signals.md`, not `memory/MEMORY.md`: read at `§ ORI-READMEM`, written at `§ SYN-PROMOTE`, removed only at `§ APP-ADJUDICATE`.
 
+## Sweep execution permissions
+
+Under `shared/AGENTS.md § Dream autonomy exception`, only the orchestrator launches phase agents. Each runs one phase and may dispatch only the read-only children authorized in its phase brief. State each agent's permitted actions in its brief. The orchestrator and phase agents may run only scripts named by the skill under `shared/skills/qdream/scripts/`. Those scripts may read session stores, project trees, git history, harness settings and logs. They may write the work folder and, only where the step specifies, the authorized memory targets and same-directory temporary files. Journal memory edits first and verify state with `verify-dream-state` before writing. Outside those scripts the orchestrator and phase agents write only work-folder `handoff/` files. Only guarded `clean` at `APP-CLEAN` deletes the resolved work folder. The closing script commits by repo and pathspec only files the sweep wrote that have stayed unchanged since. It pushes only on the user's answer.
+
 ## Rules
 
 1. Never modify governance files without user approval — governance proposals require explicit Apply confirmation
-2. In full mode, autonomous writes to `memory/MEMORY.md` files — wherever `shared/skills/qdream/memory-rules.md § Resolution contract` places them, the store-resolved location included — and the config repo's `memory/topics/*.md`, plus `memory/HIGHER_ORDER.md`, `memory/.dream-state.json` and `memory/.dream-journal.jsonl` are permitted, written only by the qdream scripts these skill files name, which also write the work folder (only the scripts' `clean` deletes it) — all per `shared/AGENTS.md § Dream autonomy exception`, the single source of truth for what is writable and what stays denied
+2. Apply the full-sweep grant in `shared/AGENTS.md § Dream autonomy exception` using the limits in Sweep execution permissions.
 3. In lightweight mode, use the standard proposal format (Save / Skip / Edit?) — no autonomous writes
 4. Session access is optional; never fail if sessions are unavailable or a provider steering file is missing
 5. Reference `shared/skills/qdream/memory-rules.md` for format spec and quality gates — do not duplicate those rules here

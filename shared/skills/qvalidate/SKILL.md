@@ -12,6 +12,12 @@ Run the plan-file grammar's deterministic checks against one project file and re
 
 > **Citation convention**: Citations name sections, never numbers, and checks by their stable **name** (the TSV `<name>` field): `shared/AGENTS.md § SKILL.md Authoring`.
 
+## Plan commit conventions
+
+Use the project filename without `.md` as `<plan-slug>`. Pair phase commits, for example `feat(<plan-slug>): phase 2 — add validation` and `docs(<plan-slug>): phase 2 progress (code: abc1234)`. Commit the plan update in its own repo and use the code repo's SHA. Archive as `docs(<plan-slug>): archive to <archive-filename>`. Each repository's own convention takes precedence.
+
+For inline work with no project file use `feat(phase-N): ...` and `docs(plan): ...`. Research-mode `/qclose` computes its synthetic scope once at start from local time and `research.md`'s `git.tag`, as `<YYMMDD-HHMM>_RESEARCH_<TAG>`.
+
 ## The checks
 
 These names are the cross-file citation vocabulary. Every other file (success criteria, call sites) cites these names; this section is where their meaning is defined. Names, not numbers.
