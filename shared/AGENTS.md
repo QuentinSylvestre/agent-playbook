@@ -52,7 +52,7 @@ These are cross-project defaults; per-project overrides live in the project's `#
 
 - Update existing documentation files instead of creating standalone change/fix documents
 - Document behavior where users look: backend docs for backend, frontend docs for frontend
-- Ask before creating new documentation files; prefer extending existing ones
+- Create a new documentation file only as `## Doc & Test Guidelines` allows (the project's section, else the default below); prefer extending existing ones
 - Cross-reference related docs when behavior spans multiple components
 - Projects MAY include a `## Terminology` section in `AGENTS.md` or `CLAUDE.md` listing domain-specific terms; that section may instead be a one-line pointer to a glossary file (e.g. `docs/terminology.md`), which consumers follow — so it is the single entry point either way. A settled project-specific term is a missing convention under `## Continuous Improvement`: `/qexplore` records it and `/qplan` proposes it. Those two skills own the inclusion test, the exclusion of general programming vocabulary, and the decline-note waiver.
 
