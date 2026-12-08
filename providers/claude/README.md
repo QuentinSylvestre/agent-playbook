@@ -205,7 +205,7 @@ Claude Code snapshots hooks at session start, so restart after editing, then run
 ### SessionStart memory hook
 
 `memory-load-hook.py` gives every session a memory floor without relying on the
-agent to read files. User memory and the higher-order tier reach Claude Code in
+agent to read files in the default mode. User memory and the higher-order tier reach Claude Code in
 full through two links setup makes (`inventory.tsv`):
 `~/.claude/rules/playbook-user-memory.md` to `memory/MEMORY.md` and
 `~/.claude/rules/playbook-higher-order.md` to `memory/HIGHER_ORDER.md`. Claude
@@ -213,6 +213,12 @@ Code loads every `~/.claude/rules/*.md` file whole at session start, links
 included (measured on Claude Code 2.1.322, 2026-11-12, with a 74 KB file). While
 the store repo holds no user memory yet, setup makes no link and says so, and it
 removes a link it made earlier that has nothing to point to any more.
+
+With compact memory enabled, both rules links point to loaders. The hook renders the two
+global tiers into one private Markdown file and gives Claude the path to read in pages of
+up to 100 lines. The hook still reports marked entries and delivers project memory. If
+rendering fails, it gives Claude both canonical paths to read. See [the memory
+tiers](../../docs/ARCHITECTURE.md#the-memory-tiers) for activation and rollback.
 
 At each start, resume, `/clear` and compaction the hook injects:
 
@@ -238,8 +244,8 @@ Read-time behavior).
 The injection is capped at 9,500 characters; Claude Code saves larger hook
 output to a file instead of injecting it. The hook
 resolves the project tier through the store resolver, so it also works for a
-project with no `CLAUDE.md` and for a session opened in a subfolder. It writes
-nothing, and on any error it injects a one-line notice and exits 0. The script
+project with no `CLAUDE.md` and for a session opened in a subfolder. Only compact mode
+writes the private view. On an unhandled error the hook injects a one-line notice and exits 0. The script
 header has the full contract. Its fixtures under
 `providers/claude/fixtures/memory-load-hook/` run with
 the interpreter of `.venv-agent-playbook` (`shared/AGENTS.md § Config Repo Locations`) as `<python> -I providers/claude/memory-load-hook.py --selftest`.

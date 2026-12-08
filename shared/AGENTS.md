@@ -162,7 +162,7 @@ Consult the named sections in `shared/skills/qdream/memory-rules.md` before prop
 
 ### Read-time behavior
 
-Silently load all three tiers at session start unless already delivered in full. A heading index requires a full read. Open topic memory only when its indexed condition applies. Recheck triggers when the task changes. Missing memory or state is silent. Report malformed files and contradictions.
+Silently load all three tiers at session start unless already delivered in full. A provider's complete compact view also satisfies the user and higher-order reads. A heading index or loader still requires a read. Open topic memory when its indexed condition applies and recheck triggers when the task changes. Missing memory or state is silent. Report malformed files and contradictions.
 
 Match entries to the active request and current governance. Recency alone does not establish relevance. Verify patterns against code and decisions against recent plans. Recheck flagged or expired entries. Surface failed verification and propose a correction under **Plan-less governance capture**. Refer human-attested contradictions to the user. For other base entries a contradicting source can reduce confidence for this session. Only the sweep demotes entries. For higher-order nodes apply **Support-set referential integrity** within the tier. Removal requires the sweep's user decision. See **Cross-type optional metadata** for outcome capture.
 

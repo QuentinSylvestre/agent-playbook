@@ -70,7 +70,9 @@ Once your file is gone, the next run links the instruction file and removes the 
 links and the setting entry setup added, the `settings.json` setup created when it is then empty,
 and `~/.claude/rules/` when nothing else is left in it. For Claude Code, setup also links
 `~/.claude/rules/playbook-user-memory.md` and `~/.claude/rules/playbook-higher-order.md` to your user
-memory, so every session starts with both tiers in full (`providers/claude/README.md`).
+memory, so sessions start with both tiers in full by default (`providers/claude/README.md`).
+For compact startup memory and the command to restore full delivery, see
+[the memory tiers](docs/ARCHITECTURE.md#the-memory-tiers).
 
 Any other file of yours where the playbook puts a link is backed up to `<file>.bak` before it
 is replaced: an interactive run asks first, while `--yes` and a run with no terminal back up without

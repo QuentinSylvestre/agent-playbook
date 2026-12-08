@@ -70,6 +70,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import stat
 import subprocess
@@ -627,7 +628,8 @@ def scenario_deploy(c):
             for n in dirs + files:
                 p = os.path.join(d, n)
                 rel = os.path.relpath(p, box.home).replace(os.sep, "/")
-                if rel == ".agent-playbook" or rel in (".agent-playbook/config", ".agent-playbook/deploy-lock.tsv"):
+                if rel in (".agent-playbook", ".agent-playbook/config", ".agent-playbook/deploy-lock.tsv",
+                           ".agent-playbook/compact-memory-claude.lock", ".agent-playbook/compact-memory-kiro.lock"):
                     continue
                 np_ = norm(p)
                 if np_ in dests or np_ in ancestors:
@@ -654,6 +656,59 @@ def scenario_deploy(c):
                 lambda: "second run changed the sandbox: %s; %s" % ([d.split("\t")[0] for d in diff[:8]], r2.tail(4)))
         c.check("no-backups-after-rerun", not [f for f in list_files(box.home) if f.endswith(".bak")],
                 "a .bak exists after a clean re-run")
+        # A per-provider compact choice survives a full setup. Verify both actual
+        # symlinks and the verifier's inventory, including the unselected provider.
+        wt(os.path.join(box.home, ".agent-playbook", "compact-memory-kiro"), "compact\n")
+        compact_setup = box.run()
+        c.check("compact-setup", compact_setup.rc == 0, compact_setup.tail)
+        compact_inventory = inventory_rows(box.verify("--list"))
+        for name, short, full in (("playbook-user-memory.md", "compact-user-memory.md", "MEMORY.md"),
+                                  ("playbook-higher-order.md", "compact-higher-order.md", "HIGHER_ORDER.md")):
+            for provider, relative in (("kiro", "shared/skills/qdream/" + short), ("claude", "memory/" + full)):
+                matching = [row for row in compact_inventory if os.path.basename(row[1]) == name and row[3] == provider]
+                expected = os.path.join(REPO, relative)
+                c.check("compact-inventory-" + provider + "-" + name,
+                        len(matching) == 1 and norm(matching[0][2]) == norm(expected),
+                        lambda: "unexpected source rows: %s" % matching)
+                if matching and os.path.isfile(expected):
+                    c.check("compact-link-" + provider + "-" + name, link_to(matching[0][1], relative),
+                            lambda: "unexpected link: %s" % matching[0][1])
+        compact_verify = box.verify()
+        c.check("compact-verify", compact_verify.rc == 0, compact_verify.tail)
+        # Pause setup at its lock boundary. A switch that finishes here must
+        # control both targets even though setup previously loaded the inventory.
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        deploy = runpy.run_path(SETUP)["deploy_manifest_links"]
+        state = deploy.__globals__
+        model = state["dm"]
+        lock_provider = model.memory_provider_lock
+        acquired = threading.Event()
+        resume = threading.Event()
+        @contextmanager
+        def await_switch(home, provider):
+            acquired.set()
+            if not resume.wait(5):
+                raise RuntimeError("switch did not finish")
+            with lock_provider(home, provider):
+                yield
+        raw = model.read_manifest(os.path.join(REPO, "inventory.tsv"))
+        memory = [e for e in raw if e.mode == "kiro" and model.compact_source(e)]
+        os.unlink(model.memory_mode_path(box.home, "kiro"))
+        with patch.dict(state, MANIFEST=memory, HOME=box.home, KIRO_IDE="", O=state["parse_args"]([])):
+            with patch.object(model, "memory_provider_lock", await_switch), ThreadPoolExecutor(max_workers=1) as pool:
+                setup_links = pool.submit(deploy, "kiro")
+                try:
+                    assert acquired.wait(5), "setup did not acquire the provider lock"
+                    change = box.raw([sys.executable, "-I", os.path.join(HERE, "memory-delivery.py"),
+                                      "--provider", "kiro", "--mode", "compact"])
+                    c.check("overlapping-switch", change.rc == 0, change.tail)
+                finally:
+                    resume.set()
+                setup_links.result()
+        for e in memory:
+            c.check("latest-mode-" + os.path.basename(e.dest),
+                    link_to(os.path.join(box.home, e.dest[2:]), model.compact_source(e)))
     finally:
         box.close()
 
