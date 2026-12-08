@@ -97,6 +97,9 @@ min(6500, 5,811 x 1.10 = 6,392). Rule 1 next applies below 5,811; raising again 
 -> 6440 (2026-10-09, raised by EXPLICIT USER DECISION under rule 2 in the /qdream sweep, option (a)
 chosen over cutting ~40 words elsewhere or a Claude-only steering line: one known demand, the 41-word
 user-mandated branch-approval rule in Commit Safety, which takes the file to 6,426.)
+-> 6500 (2026-12-07, raised by EXPLICIT USER DECISION under rule 2, option 1 chosen over cutting rules
+from the two bullets: the Doc & Test default now states which new test and doc files are allowed and
+what every test must pin, which the old one-line rules left open; that takes the file to 6,487.)
 
 Selftest: `verify-mass.py --selftest` builds synthetic repos in a temp folder and checks an all-OK run,
 an OVER run, a missing measured file, each exit-2 precondition, an unreadable measured file, a BOM file,
@@ -112,7 +115,7 @@ import sys
 NAME = "verify-mass.py"
 
 BUDGETS = (
-    ("shared/AGENTS.md", 6440),
+    ("shared/AGENTS.md", 6500),
 )
 
 SEPARATORS = re.compile(r"[ \t\r\n]+")
@@ -628,8 +631,8 @@ def selftest():
             with open(here, "rb") as fh:
                 me = fh.read()
             r = repo("parse", {"shared/skills/qconfig-sync/scripts/verify-mass.py": me.replace(
-                b'    ("shared/AGENTS.md", 6440),\n',
-                b'    ("shared/AGENTS.md", 6440),\n    ("shared/other.md", 12),\n', 1)})
+                b'    ("shared/AGENTS.md", 6500),\n',
+                b'    ("shared/AGENTS.md", 6500),\n    ("shared/other.md", 12),\n', 1)})
             rows, note = ds.mass_rows(r)
             chk("dream-sweep mass_rows reads a second row", rows[-1:] == [("shared/other.md", 12)]
                 and len(rows) == len(BUDGETS) + 1 and note is None, "%r %r" % (rows, note))
