@@ -61,9 +61,9 @@ These are cross-project defaults; per-project overrides live in the project's `#
 **Canonical text.** These bullets are the default `/qplan` Step 2 proposes when a project lacks the section. `shared/skills/qplan/TEMPLATES.md § Doc & Test Guidelines` owns the schema and cites this text rather than restating it.
 
 - Update existing documentation files when implementing user-visible changes.
-- Do not create new documentation files unless the user requests them.
+- Do not create a new documentation file unless the user requests it or a new subsystem has no existing doc where it fits; prefer a section in an existing doc.
 - Update README.md only when changes affect installation, basic usage, or user-visible CLI surface.
-- Update existing tests when implementation changes. Do not introduce new test files unless the user requests them or a regression bug fix requires one.
+- Update existing tests when implementation changes. Add a new test file only for a new module or feature that has no test file of its own yet; tests for an existing area go in that area's file. Every test must pin a behaviour a user or caller relies on: no tests that restate the implementation, exercise the framework, or duplicate coverage that already exists. A regression fix adds the test that fails without it.
 - When the user requests something that contradicts these guidelines, apply the request AND propose a durable update to this section so future sessions follow the new policy.
 - When a project's `AGENTS.md` specifies test execution instructions (under `## Doc & Test Guidelines` or a `### Test Execution` subsection), `/qdev` verification steps should follow those instructions rather than using default invocations. This accommodates projects with known environment conflicts (terminal I/O contention, file locking, process isolation requirements).
 
