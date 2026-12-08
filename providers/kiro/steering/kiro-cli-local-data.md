@@ -29,7 +29,7 @@ Each session is a directory containing:
 
 The workspace hash is the first 16 hex chars of a SHA-256 over the normalized, sorted workspace path set (case-sensitive on Linux/macOS, lowercased on Windows); empty `workspacePaths` hashes to `"_global"`. Full derivation and a Python reference implementation: `providers/kiro/reference/kiro-cli-v3-internals.md § Workspace-hash derivation proof`.
 
-The same hash also names `~/.kiro/session-index/<hash>.jsonl` and `~/.kiro/workspace-roots/<hash>/`, and each hash folder holds a shared `.index/` cache: moving or renaming a workspace touches all of them (`providers/kiro/reference/kiro-cli-v3-internals.md § Stores keyed by the workspace hash`; procedure: `shared/skills/qmigrate-workspace/SKILL.md`).
+The same hash also names `~/.kiro/session-index/<hash>.jsonl` and `~/.kiro/workspace-roots/<hash>/`, and each hash folder holds a shared `.index/` cache: moving or renaming a workspace touches all of them (`providers/kiro/reference/kiro-cli-v3-internals.md § Stores keyed by the workspace hash`).
 
 `kiro-cli chat` with no engine flag writes to the retired v2 layout instead — see `providers/kiro/reference/kiro-cli-v2-local-data.md`. The two stores are disjoint and separately enumerated; `kiro-cli chat --list-sessions -f json` is the only surface that reads both, tagging each entry `"source": "v2" | "v3" | "classic"`.
 

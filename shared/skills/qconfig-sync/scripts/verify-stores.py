@@ -46,7 +46,7 @@ Store-repo WARN checks (never change the exit code):
   - a folder directly under ~/.agent-playbook that is not a known one (KNOWN_HOME_DIRS): an agent improvised
     it. Temporary files belong in a store scratch folder. This guard reports it and never deletes it;
   - a `local` store whose workspace folder no longer exists (the one case where deleting the store,
-    or moving it with /qmigrate-workspace, is the likely repair);
+    or moving the folder with PowerAtlas's Move to folder..., which re-keys the store, is the likely repair);
   - a git rebase, merge or cherry-pick stopped in the store repo (its memory files may hold conflict markers);
   - the store repo's origin is not the `stores_url=` of the pointer file (~/.agent-playbook/config, which
     setup writes; client content would be pushed somewhere else); no stores_url, or no origin, is a SKIP line;
@@ -616,8 +616,8 @@ def store_use_check(R, valid, rep, state_keys, state_reason, cwds, now):
     for d, ident in valid:
         name = os.path.basename(str(d))
         if ident.kind == "local" and not os.path.exists(ident.value):
-            rep.warning("stores/%s  workspace gone: its local path no longer exists (%s) -- move the store with "
-                        "/qmigrate-workspace, or delete it if the work is gone" % (name, ident.value))
+            rep.warning("stores/%s  workspace gone: its local path no longer exists (%s) -- move the folder with "
+                        "PowerAtlas's Move to folder..., which re-keys its store, or delete the store if the work is gone" % (name, ident.value))
         elif _norm(d) not in served and _norm(d) not in referenced:
             # a fact, not a defect: an idle workspace keeps its memory
             rep.add("INFO: stores/%s  unused: no .dream-state.json project path and no session in the last %d days "

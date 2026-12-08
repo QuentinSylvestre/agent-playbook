@@ -195,7 +195,6 @@ After the load-budget check, run the twenty-eight selftests: the memory scripts'
 - `<python> shared/skills/qvalidate/scripts/qvalidate.py --selftest`
 - `<python> shared/skills/qclose/scripts/close-plan.py --selftest`
 - `<python> providers/kiro/skills/qwire-governance/scripts/scan.py --selftest`
-- `<python> shared/skills/qmigrate-workspace/scripts/test_store_rewrite.py`
 - `<python> shared/skills/qvisualize/scripts/render.py --selftest`
 - `<python> providers/claude/memory-load-hook.py --selftest`
 - `<python> providers/gemini/context-filename.py --selftest`

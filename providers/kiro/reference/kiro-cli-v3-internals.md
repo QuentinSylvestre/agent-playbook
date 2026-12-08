@@ -39,8 +39,7 @@ def workspace_hash(paths, lowercase=(sys.platform == "win32")):
 
 ### Stores keyed by the workspace hash
 
-Measured 2026-10-02 on Windows (kiro-cli 2.27.0) while moving seven workspace-hash folders with
-`shared/skills/qmigrate-workspace/SKILL.md`: the formula above reproduced all seven existing folder
+Measured 2026-10-02 on Windows (kiro-cli 2.27.0) while moving seven workspace-hash folders: the formula above reproduced all seven existing folder
 names before anything moved, and the moved sessions listed and resumed from the new path (user-confirmed).
 Three folders are named by the same hash (`sessions/<hash>/`, which also holds `.index/`, plus `session-index/` and `workspace-roots/`), so a workspace move touches every row below:
 

@@ -2,8 +2,7 @@
 
 > **Reference only — not deployed.** Where Kiro IDE keeps chat history and workspace state on Windows.
 > It loads on demand only — not in `inventory.tsv`. **Read when** recovering, mining or moving Kiro IDE
-> history. Moving a workspace: `shared/skills/qmigrate-workspace/SKILL.md`;
-> `shared/skills/qmigrate-workspace/scripts/kiro-ide-migrate.ps1` implements the legacy-store steps below.
+> history.
 
 ### Two stores
 

@@ -133,7 +133,6 @@ def build_checks(repo, jobs):
     python("qvalidate-selftest", "selftest", "shared/skills/qvalidate/scripts/qvalidate.py", "--selftest")
     python("close-plan-selftest", "selftest", "shared/skills/qclose/scripts/close-plan.py", "--selftest")
     python("scan-selftest", "selftest", "providers/kiro/skills/qwire-governance/scripts/scan.py", "--selftest")
-    python("qmigrate-store-rewrite-selftest", "selftest", "shared/skills/qmigrate-workspace/scripts/test_store_rewrite.py")
     python("memory-load-hook-selftest", "selftest", "providers/claude/memory-load-hook.py", "--selftest")
     python("qdream-phase-hook-selftest", "selftest", "providers/claude/qdream-phase-hook.py", "--selftest")
     python("context-filename-selftest", "selftest", "providers/gemini/context-filename.py", "--selftest")

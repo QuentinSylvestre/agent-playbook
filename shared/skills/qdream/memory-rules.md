@@ -58,10 +58,10 @@ path <subpath>                    # optional: the folder's path within that repo
 
 or, for a folder with no usable remote, one line `local <path>` holding the folder's path in `§ Path normalization` form. One or two lines; nothing else. The resolver writes a `STORE` atomically when it creates a store, and refuses to write one that would not read back as the same identity. A store's identity changes only by the steps below:
 
-- **A non-git workspace moved.** `/qmigrate-workspace` rewrites its `local` line.
+- **A non-git workspace moved.** PowerAtlas's Move to folder… rewrites its `local` line.
 - **A git workspace's remote changed** (a rename, a new host). Edit the `remote` line of its store by hand to the new normalized remote, keep any `path` line, commit it in the store repo, and confirm with `store-resolver.py find <folder>`, which then prints that store directory (`store-resolver.py identity <folder>` prints what the line must say). Moving a git checkout without a remote change needs nothing.
 
-**Using a parent's store.** A folder resolves to the store at or above it (inside git, up to the toplevel; outside git, through non-git parents, stopping before the home folder). The steps for using a parent's store when a folder already has its own, and the parent is at or above it within that walk (a parent outside the walk can never serve the folder): move the folder store's `memory/` entries and `plans/` files into the parent's store, delete the folder's store directory in the store repo and commit both in one store-repo commit, then re-run `/qwire-governance` in the folder, which regenerates its `.kiro/steering/__store__.md` and `__store_memory__.md` for the parent's store. To move the folder itself, use `/qmigrate-workspace`.
+**Using a parent's store.** A folder resolves to the store at or above it (inside git, up to the toplevel; outside git, through non-git parents, stopping before the home folder). The steps for using a parent's store when a folder already has its own, and the parent is at or above it within that walk (a parent outside the walk can never serve the folder): move the folder store's `memory/` entries and `plans/` files into the parent's store, delete the folder's store directory in the store repo and commit both in one store-repo commit, then re-run `/qwire-governance` in the folder, which regenerates its `.kiro/steering/__store__.md` and `__store_memory__.md` for the parent's store. To move the folder itself, use PowerAtlas's Move to folder….
 
 ### Path normalization
 
