@@ -43,10 +43,13 @@ class CaseRefreshTest(unittest.TestCase):
         return hashlib.sha256(self.case.read_bytes()).hexdigest()
 
     def run_update(self, events, expected=None, through="2026-01-01T01:00:00Z",
-                   complete=True, position="One finding.", case=None):
+                   complete=True, position="One finding.", case=None, stream=None):
         fd, name = tempfile.mkstemp(dir=self.root)
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(dict(events=events, position=position, complete=complete, checked_through=through), stream)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            update = dict(events=events, position=position, complete=complete, checked_through=through)
+            if stream is not None:
+                update["stream"] = stream
+            json.dump(update, out)
         return subprocess.run([sys.executable, "-I", str(SCRIPT), "--case", str(case or self.case),
                                "--expected", expected or self.initial, "--update", name],
                               env=dict(os.environ, AGENT_PLAYBOOK_STORES=str(self.store)),
@@ -80,6 +83,65 @@ class CaseRefreshTest(unittest.TestCase):
         result = self.run_update([self.second], expected=before, through="2026-01-02T00:00:00Z")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.case.read_text().count("Second verified event."), 1)
+
+    def test_streams_advance_and_fail_independently(self):
+        self.case.write_bytes(BASE.replace("<!-- position:start -->", "Last complete Teams check: never\n<!-- position:start -->").encode())
+        self.assertEqual(self.run_update([self.first], expected=self.digest(), stream="mail").returncode, 0)
+        mail = self.digest()
+        team = {"key": "chat-one", "source": {"chat_id": "room", "message_id": "message:1"}, "text": "Chat finding."}
+        self.assertEqual(self.run_update([team], expected=mail, stream="teams", complete=False).returncode, 2)
+        self.assertEqual(self.digest(), mail)
+        self.assertIn("Last complete Teams check: never", self.case.read_text())
+        # Timestamp older than mail is valid for the Teams first pass.
+        earlier = "2025-12-31T16:00:00Z"
+        first = self.run_update([team], expected=mail, stream="teams", through=earlier)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        checked = self.digest()
+        self.assertEqual(self.run_update([team], expected=mail, stream="teams", through=earlier).returncode, 0)
+        self.assertEqual(self.run_update([], expected=checked, stream="mail", complete=False).returncode, 2)
+        self.assertEqual(self.digest(), checked)
+        second = dict(team, key="chat-two", source={"chat_id": "elsewhere", "message_id": "message:1"})
+        result = self.run_update([team, second], expected=checked, stream="teams", through="2026-01-03T00:00:00Z")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        page = self.case.read_text()
+        self.assertEqual(page.count("Chat finding."), 2)
+        self.assertEqual(page.count("First verified event."), 1)
+        self.assertIn("Last complete mail check: 2026-01-01T01:00:00Z", page)
+        self.assertIn("Last complete Teams check: 2026-01-03T00:00:00Z", page)
+
+    def test_stream_requires_its_own_checkpoint_and_stable_identity(self):
+        for stream in ("teams", "calendar"):
+            self.assertEqual(self.run_update([], stream=stream).returncode, 2)
+            self.assertEqual(self.digest(), self.initial)
+        self.case.write_bytes(BASE.replace("mail check", "Teams check").encode())
+        before = self.digest()
+        self.assertEqual(self.run_update([], expected=before, stream="mail").returncode, 2)
+        self.assertEqual(self.run_update([self.first], expected=before, stream="teams").returncode, 2)
+        self.assertEqual(self.digest(), before)
+
+    def test_teams_material_edit_and_replay_of_each_version(self):
+        # The original source receipt was written by the first Teams writer.
+        original = {"chat_id": "room", "message_id": "17"}
+        original_hash = hashlib.sha256(b"\0teams\0room\x0017").hexdigest()
+        page = BASE.replace("mail check: never", "Teams check: 2026-01-01T01:00:00Z")
+        page = page.replace("<!-- events -->", "- Review scheduled.\n<!-- event:scheduled source:%s -->\n<!-- events -->" % original_hash)
+        self.case.write_bytes(page.encode())
+        prior = self.digest()
+        original_again = dict(key="repeat", source=original, text="Review scheduled.")
+        invalid_version = dict(key="declined", source=dict(original, revision=""), text="Review declined.")
+        result = self.run_update([invalid_version], expected=prior, stream="teams")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.digest(), prior)
+        correction = dict(invalid_version, source=dict(original, revision="2026-01-02T11:20:00Z"))
+        later = "2026-01-02T12:00:00Z"
+        result = self.run_update([original_again, correction], expected=prior, stream="teams", through=later)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        saved = self.digest()
+        result = self.run_update([correction, original_again], expected=prior, stream="teams", through=later)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.digest(), saved)
+        self.assertEqual(self.case.read_text().count("<!-- event:"), 2)
+        self.assertEqual(self.case.read_text().count("Review declined."), 1)
 
     @unittest.skipUnless(os.name == "nt", "Windows DACL")
     def test_file_specific_dacl_survives_refresh(self):

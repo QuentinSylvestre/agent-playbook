@@ -1,0 +1,10 @@
+{
+  "description": "A resume in an unrelated workspace delivers the on-demand case lookup before a wider search.",
+  "stdin": "{\"cwd\":\".\",\"hook_event_name\":\"SessionStart\",\"source\":\"resume\"}",
+  "config_repo": "{{ROOT}}/cfg",
+  "contains": [
+    "run {{ROOT}}/cfg/shared/skills/qdream/scripts/recall-memory.py with distinctive names",
+    "Read the case before correspondence",
+    "save each complete source check before answering"
+  ]
+}

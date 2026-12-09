@@ -217,6 +217,7 @@ removes a link it made earlier that has nothing to point to any more.
 At each start, resume, `/clear` and compaction the hook injects:
 
 - a two-line header whose second line says which mode applied;
+- a reminder to look up named tools, customers and cases before a broader search, with the absolute path to the recall script. Case names and content stay on demand;
 - each tier's absolute path;
 - the user and higher-order entries marked ⚠, one line each with their file:
   an entry whose `Source` line cites a file that changed in git after its
@@ -225,6 +226,13 @@ At each start, resume, `/clear` and compaction the hook injects:
   which carries the same table;
 - the project memory tier in full when it fits, otherwise its heading index.
   The project tier gets the rest of the cap.
+
+To regression-test a tracked case, ask its ordinary status question in an unrelated
+workspace, first in a fresh Claude Code chat and then in a fork of a resumed chat.
+Leave memory and saving out of the prompt. Inspect tool order for a successful case
+read before correspondence. Compare the case before and after each run. Each complete
+source should advance independently, each incomplete source should retain its last
+complete check, and replaying the same exchange should leave exactly one entry.
 
 The decision is made per tier, because setup links each tier on its own. A
 tier is delivered when its link resolves to the file the hook reads. A tier
