@@ -1446,6 +1446,14 @@ def boot_scenario(shell, case):
             elif case == "stores-url":
                 R = go(sp["dry"] + sp["url"])
                 c.check(case, R.rc == 0 and R.has(r"CLONE: https://example\.invalid/stores\.git -> "), R.tail)
+            elif case == "named-store":
+                team = box.aux("example team")
+                subprocess.run(["git", "init", "-q", team], check=True)
+                R = go(sp["providers"] + sp["nostores"] +
+                       ["-Store" if shell == "ps1" else "--store", "Example Team=" + team])
+                pointer = rt(box.env()["AGENT_PLAYBOOK_CONFIG"]) or ""
+                c.check(case, R.rc == 0 and "store.Example Team=" + team.replace(os.sep, "/")
+                        in pointer.splitlines(), R.tail)
             elif case == "yes":
                 for f in ([sp["yes"]] + ([["-y"]] if shell == "sh" else [])):
                     R = go(sp["dry"] + f)
@@ -1704,6 +1712,72 @@ def scenario_beh_stores_gitignore(c):
         box.close()
 
 
+def scenario_named_stores(c):
+    box = Box(c)
+    try:
+        config = box.env()["AGENT_PLAYBOOK_CONFIG"]
+        first, second = box.aux("one team"), box.aux("two")
+        for path in (first, second):
+            subprocess.run(["git", "init", "-q", path], check=True)
+        args = ["--providers", "claude", "--no-stores"]
+        result = box.run(*args, "--dry-run", "--store", "First Team=" + first)
+        c.check("dry-run-leaves-repo-untouched", result.rc == 0 and os.listdir(first) == [".git"]
+                and not os.path.exists(config), result.tail)
+        result = box.run(*args, "--store", "First Team=" + first)
+        c.check("register-first", result.rc == 0, result.tail)
+        mem = os.path.join(first, "user", "memory")
+        names = ("MEMORY.md", "HIGHER_ORDER.md")
+        c.check("seed-organization-memory", all(rt(os.path.join(mem, name)) ==
+                rt(os.path.join(os.path.dirname(HERE), "templates", "memory", name)) for name in names))
+        for ignored in ("user/memory/.dream-journal.jsonl", "project/scratch/work", "project/STORE.tmp-1"):
+            ignored_result = subprocess.run(["git", "-C", first, "check-ignore", "-q", "--", ignored])
+            c.check("ignore-" + ignored, ignored_result.returncode == 0)
+        wt(os.path.join(mem, "MEMORY.md"), "my memory\n")
+        gi = os.path.join(first, ".gitignore")
+        wt(gi, "my-rule\n")
+        higher = os.path.join(mem, "HIGHER_ORDER.md")
+        os.unlink(higher)
+        result = box.run(*args, "--store=Second=" + second)
+        c.check("register-second", result.rc == 0, result.tail)
+        c.check("implicit-registration-not-seeded", not os.path.exists(higher))
+        result = box.run(*args, "--store", "First Team=" + first)
+        c.check("repair-missing-only", result.rc == 0 and rt(higher) ==
+                rt(os.path.join(os.path.dirname(HERE), "templates", "memory", "HIGHER_ORDER.md"))
+                and rt(gi) == "my-rule\n" and rt(os.path.join(mem, "MEMORY.md")) == "my memory\n", result.tail)
+        rows = rt(config) or ""
+        c.check("both-paths-recorded", all(row in rows.splitlines() for row in
+                ("store.First Team=" + first.replace(os.sep, "/"),
+                 "store.Second=" + second.replace(os.sep, "/"))), rows)
+        nested = os.path.join(first, "nested")
+        subprocess.run(["git", "init", "-q", nested], check=True)
+        subprocess.run(["git", "-C", first, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "-c", "commit.gpgSign=false", "commit", "-q", "--allow-empty", "-m", "fixture"], check=True)
+        linked = box.aux("linked")
+        subprocess.run(["git", "-C", first, "worktree", "add", "-q", "--detach", linked], check=True)
+        for label, path in (("Nested", nested), ("Engine", os.path.dirname(HERE)), ("Linked", linked)):
+            result = box.run(*args, "--store", label + "=" + path)
+            c.check("reject-overlap-" + label, result.rc == 2 and rt(config) == rows, result.tail)
+        os.rename(first, box.aux("unavailable"))
+        result = box.run(*args)
+        c.check("rerun-keeps-offline-registration", result.rc == 0 and rt(config) == rows, result.tail)
+        for spec in ("Personal=" + second, "common=" + second, "First Team=" + second,
+                     "Another=" + second, "Missing=" + box.aux("missing"), "Relative=folder"):
+            result = box.run(*args, "--store", spec)
+            c.check("invalid-registration " + spec.split("=")[0],
+                    result.rc == 2 and rt(config) == rows, result.tail)
+        third = box.aux("third")
+        subprocess.run(["git", "init", "-q", third], check=True)
+        wt(config + ".lock", "held")
+        result = box.run(*args, "--store", "Third=" + third)
+        c.check("busy-pointer-preserved", result.rc == 1 and rt(config) == rows
+                and rt(config + ".lock") == "held", result.tail)
+        os.unlink(config + ".lock")
+        result = box.run(*args, "--store", "Third=" + third)
+        c.check("retry-registration", result.rc == 0 and "store.Third=" in rt(config), result.tail)
+    finally:
+        box.close()
+
+
 def scenario_beh_journal_garbage(c):
     """A journal with one valid backup row and one garbage line merges the valid row."""
     box = Box(c)
@@ -1721,6 +1795,7 @@ def scenario_beh_journal_garbage(c):
 
 
 BEHAVIORS = [("behaviors-uninstall-no-venv", scenario_beh_uninstall_no_venv),
+             ("behaviors-named-stores", scenario_named_stores),
              ("behaviors-dry-run-conflicts", scenario_beh_dry_run_conflicts),
              ("behaviors-decoy-home", scenario_beh_decoy_home),
              ("behaviors-readonly-lock", scenario_beh_readonly_lock),
@@ -1743,7 +1818,7 @@ def scenarios():
     out.append(("coexist-h", scenario_coexist_h))
     out.append(("coexist-i", scenario_coexist_i))
     for shell in ("ps1", "sh"):
-        for case in ("dry-run", "providers-kiro", "no-stores", "stores-url", "yes", "uninstall-purge", "help", "no-python"):
+        for case in ("dry-run", "providers-kiro", "no-stores", "stores-url", "named-store", "yes", "uninstall-purge", "help", "no-python"):
             out.append(("boot-%s-%s" % (shell, case), boot_scenario(shell, case)))
     return out + BEHAVIORS
 

@@ -108,6 +108,7 @@ Deploys agent-playbook into the AI providers you choose. Safe to re-run.
   --dry-run          print every change instead of making it; nothing is written.
   -y, --yes          accept every default without asking.
   --stores-url URL   clone the store repo from URL when it is missing.
+  --store NAME=PATH  register an organization's existing local Git repository (repeatable).
   --no-stores        do not set up a store repo (memory is disabled until you do).
   --uninstall        remove what setup deployed for the chosen providers.
   --purge            with --uninstall: also remove ~/.agent-playbook/config and the repo's memory link.
@@ -161,6 +162,7 @@ class Opts(object):
 
 def parse_args(argv):
     o = Opts()
+    o.named_stores = []
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -184,6 +186,14 @@ def parse_args(argv):
             continue
         elif a.startswith("--stores-url="):
             o.stores_url = a.split("=", 1)[1]
+        elif a == "--store":
+            if i + 1 >= len(argv):
+                stop(2, "ERROR: --store needs NAME=PATH")
+            o.named_stores.append(argv[i + 1])
+            i += 2
+            continue
+        elif a.startswith("--store="):
+            o.named_stores.append(a.split("=", 1)[1])
         elif a == "--no-stores":
             o.no_stores = True
         elif a == "--uninstall":
@@ -198,6 +208,8 @@ def parse_args(argv):
         i += 1
     if o.purge and not o.uninstall:
         stop(2, "ERROR: %s only goes with %s" % (FLAG["purge"], FLAG["uninstall"]))
+    if o.uninstall and o.named_stores:
+        stop(2, "ERROR: --store cannot register a repository during uninstall")
     return o
 
 
@@ -1579,6 +1591,37 @@ def init_user_memory(stores):
             act("copy %s -> %s" % (f, mem), lambda f=f, n=n: shutil.copyfile(f, pj(mem, n)))
 
 
+STORE_IGNORES = "user/memory/.dream-journal.jsonl\n*/STORE.tmp-*\n*/scratch/\n"
+
+
+def seed_named_store(stores):
+    """Fill in missing organization templates only on explicit registration."""
+    def seed(path, content):
+        if path_exists(path):
+            return
+        def create():
+            try:
+                with open(path, "xb") as out:
+                    out.write(content)
+            except FileExistsError:
+                pass  # another setup won the race
+        act("seed " + path, create)
+
+    mem = pj(stores, "user/memory")
+    for directory in (pj(stores, "user"), mem):
+        if path_exists(directory) and not is_dir_entry(directory):
+            stop(2, "ERROR: expected a real directory inside the organization repo: " + directory)
+        need_dir(directory)
+    for name in ("MEMORY.md", "HIGHER_ORDER.md"):
+        with open(pj(REPO, "templates/memory/" + name), "rb") as template:
+            seed(pj(mem, name), template.read())
+    gi = pj(stores, ".gitignore")
+    if path_exists(gi):
+        say("  KEPT: %s (check its rules for user/memory/.dream-journal.jsonl, */STORE.tmp-* and */scratch/)" % gi)
+    else:
+        seed(gi, STORE_IGNORES.encode("utf-8"))
+
+
 def store_repo_step(stores):
     def new_store():
         say("  CREATE: %s (a new local store repo; add a remote and push it to keep it)" % stores)
@@ -1588,7 +1631,7 @@ def store_repo_step(stores):
         if path_exists(gi):
             say("  KEPT: %s (yours; add user/memory/.dream-journal.jsonl, */STORE.tmp-* and */scratch/ to it)" % gi)
         else:
-            write_text(gi, "user/memory/.dream-journal.jsonl\n*/STORE.tmp-*\n*/scratch/\n")
+            write_text(gi, STORE_IGNORES)
 
     def clone(url):
         say("  CLONE: %s -> %s" % (url, stores))
@@ -1718,28 +1761,92 @@ def engine_branch_step():
             say("  SWITCHED: %s is on %s" % (REPO, BRANCH))
 
 
-def pointer_file_step(config_file, stores):
-    say("=== Pointer file ===")
+def named_store_rows(config_file, personal):
+    entries = {}
+    roots = {os.path.normcase(os.path.realpath(personal)): "Personal"}
+
+    def register(spec, check_repo):
+        name, sep, path = spec.partition("=")
+        name, path = name.strip(), path.strip()
+        if (not sep or not name or name.casefold() in ("personal", "common")
+                or any(ord(ch) < 32 for ch in spec) or len(spec.splitlines()) != 1
+                or not os.path.isabs(path) or path.startswith(("//", "\\\\"))
+                or (WIN and not os.path.splitdrive(path)[0])):
+            stop(2, "ERROR: expected an organization name and an absolute repository path in store registration")
+        root = os.path.normcase(os.path.realpath(path))
+        key = name.casefold()
+        if key in entries and (not check_repo or entries[key][2] != root):
+            stop(2, "ERROR: organization already registered at a different path: " + name)
+        if root in roots and roots[root].casefold() != key:
+            stop(2, "ERROR: store path already belongs to " + roots[root])
+        if check_repo:
+            rc, repo = git_out("-C", path, "rev-parse", "--show-toplevel")
+            if rc or os.path.normcase(os.path.realpath(repo)) != root:
+                stop(2, "ERROR: register the root directory of an existing Git worktree: " + path)
+        if key not in entries:
+            entries[key] = (name, path, root)
+            roots[root] = name
+
+    if os.path.exists(config_file):
+        for line in dm.read_text(config_file).splitlines():
+            if line.strip().startswith("store."):
+                register(line.strip()[len("store."):], False)
+    for spec in O.named_stores:
+        register(spec, True)
+    if entries:
+        resolver_path = os.path.join(SHARED_DIR, "skills", "qdream", "scripts", "store-resolver.py")
+        spec = importlib.util.spec_from_file_location("store_resolver", resolver_path)
+        resolver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(resolver)
+        homes = {"Personal": personal}
+        homes.update((name, path) for name, path, _ in entries.values())
+        try:
+            resolver.validate_named_roots(homes, ENGINE_ROOT_LONG)
+        except (OSError, ValueError) as exc:
+            stop(2, "ERROR: " + str(exc))
+    return "".join("store.%s=%s\n" % (name, path.replace(os.sep, "/"))
+                   for name, path, _ in entries.values())
+
+
+def pointer_text(config_file, stores):
     url = O.stores_url or config_value(config_file, "stores_url")
     text = "# agent-playbook pointer file, written by setup (shared/AGENTS.md, Config Repo Locations).\n"
     text += "root=%s\n" % ENGINE_ROOT_LONG.replace("\\", "/")
     text += "stores=%s\n" % stores.replace("\\", "/")
+    text += named_store_rows(config_file, stores)
     if url:
         text += "stores_url=%s\n" % url
     text += "engine_branch=%s\n" % BRANCH
     text += "providers=%s\n" % ",".join(CHOSEN)
-    same = False
-    if os.path.exists(config_file):
-        try:
-            same = dm.read_text(config_file) == text
-        except OSError:
-            same = False
-    if same:
+    return text
+
+
+def pointer_file_step(config_file, stores):
+    say("=== Pointer file ===")
+    text = pointer_text(config_file, stores)
+    if os.path.exists(config_file) and dm.read_text(config_file) == text:
         say("  OK: " + config_file)
-    else:
-        need_dir(parent(config_file))
-        write_text(config_file, text)
-        say("  WROTE: " + config_file)
+        return
+    need_dir(parent(config_file))
+    if O.dry_run:
+        say("    DRY: write " + config_file)
+        return
+    # Stage beside the pointer. Re-read registrations under the lock so a second
+    # setup process cannot silently replace a newly registered organization.
+    target = os.path.realpath(config_file)
+    lock = target + ".lock"
+    try:
+        pending = os.fdopen(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb")
+    except FileExistsError:
+        stop(1, "ERROR: pointer file is locked. Retry after setup finishes. If setup was interrupted, remove " + lock)
+    try:
+        with pending:
+            pending.write(pointer_text(config_file, stores).encode("utf-8"))
+        os.replace(lock, target)
+    except BaseException:
+        os.unlink(lock)
+        raise
+    say("  WROTE: " + config_file)
 
 
 # --- providers ----------------------------------------------------------------------------
@@ -1989,12 +2096,15 @@ def run(argv):
     if O.uninstall:
         return run_uninstall(config_file)
 
+    named_store_rows(config_file, stores)
     check_prereqs()
     venv_step()
     store_repo_step(stores)
     memory_link_step(stores)
     engine_branch_step()
     pointer_file_step(config_file, stores)
+    for registration in O.named_stores:
+        seed_named_store(registration.partition("=")[2].strip())
 
     for name, title, top in (("claude", "Claude Code", ".claude"), ("codex", "Codex", ".codex"),
                              ("gemini", "Gemini CLI", ".gemini")):

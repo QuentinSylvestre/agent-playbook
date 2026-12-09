@@ -7,9 +7,9 @@ governance avoids them; so should contributions. The canonical list for the memo
 | Term | Meaning |
 |---|---|
 | **Config repo / engine** | This repository: governance, skills, setup and guard scripts. |
-| **Pointer file** | `~/.agent-playbook/config`, written by setup: `root=`, `stores=`, `stores_url=`, `engine_branch=`, `providers=`. |
+| **Pointer file** | `~/.agent-playbook/config`, written by setup. `root=` locates the engine, `stores=` locates Personal, and each optional `store.<organization>=` names an organization's absolute store repo path. It also records `stores_url=`, `engine_branch=` and `providers=`. |
 | **Engine branch** | `local-improvements`: where your clone's own engine commits land. `main` moves only by your merge. |
-| **Store repo** | Your private git repository at `~/.agent-playbook/stores` holding every workspace store and your user memory. Not "stores repo". |
+| **Store repo** | A private Git repository holding workspace stores. Personal also holds common user memory and workspaces classified as Common. Each configured organization has its own repo. |
 | **Workspace store** | A `<name>-<hex>` directory in the store repo holding one workspace's memory, plans and artifacts. |
 | **Store scratch folder** | The gitignored `scratch/` in a workspace store, for temporary working files that must outlive a session. It cleans itself. Not "scratch space". |
 | **Session scratchpad** | A harness's own per-session temporary folder, for files needed only in that session. |

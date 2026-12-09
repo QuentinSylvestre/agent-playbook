@@ -167,13 +167,26 @@ agent-playbook/ (this repo, public)         ~/.agent-playbook/
                                                            user/memory/       your user memory
                                                            <workspace>-<id>/  per-project memory, plans,
                                                                               gitignored scratch/
-                                                         config    (pointer file: root=, stores=)
+                                                         config    (root=, stores=, optional store.<name>=)
 ```
 
 - **Store repo.** Your memory, plans and artifacts never live in this repo. They live in a private
-  git repo of your own at `~/.agent-playbook/stores`: one store per workspace, plus `user/` for
+  git repo of your own at `~/.agent-playbook/stores` by default: one store per workspace, plus `user/` for
   your cross-project memory. Setup can create it locally; push it to a private remote to keep it
   across machines.
+- **Organization stores.** Personal and Common share the repo recorded by `stores=`.
+  To register a separate local Git worktree for an organization, run
+  `./setup.sh --store "Example Team=/absolute/path/to/team-records"` or
+  `.\setup.ps1 -Store "Example Team=C:\Records\team"`. Supply one `--store` per
+  organization, or an array of entries to PowerShell's `-Store`. Setup records each
+  path as `store.<organization>=` in the pointer file and retains it on later runs.
+  Choose a repo with its own Git history, outside Personal and the engine. Explicit
+  registration seeds missing `user/memory/MEMORY.md` and `HIGHER_ORDER.md` from
+  `templates/memory/`. A fresh `.gitignore` excludes `user/memory/.dream-journal.jsonl`,
+  `*/STORE.tmp-*` and `*/scratch/`. If you already have a `.gitignore`, add any
+  missing rules there.
+  Leave `AGENT_PLAYBOOK_STORES` unset to use the registered organizations. Setting
+  it restricts workspace resolution to the single path it names.
 - **Engine branch.** Your clone's own improvements (from `/qconfig-sync` and `/qdream`) land on a
   `local-improvements` branch, never on `main`. Merge to `main`, or open a pull request upstream,
   when you choose.
