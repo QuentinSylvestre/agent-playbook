@@ -86,70 +86,19 @@ as High and the labeling failure surfaced).
 
 ### Scoring discipline
 
-- **Worst instance, not the mean**: a finding's severity is that of the worst
-  concrete instance it covers, not an average over its occurrences.
-- **Tie-break upward (single-reviewer rule)**: when genuinely torn between two
-  adjacent levels after assessing actual impact, assign the more severe. Distinct
-  from the cross-persona merge rule (Sub-agent execution keeps the highest severity
-  when deduplicating across reviewers) — that rule reconciles multiple scorers; this
-  rule resolves one scorer's uncertainty.
-- **Never re-score toward a preferred verdict**: severity is assigned once, from the
-  anchors; it is never adjusted afterward because of the health rating, gate outcome,
-  or workload it produces.
-- **Class floors**: where governance maps a finding class to a fixed severity (e.g.
-  /qqa FAIL findings entering /qdev's fix loop → Medium; invariant regression → High), that mapping is a
-  floor — the anchors may escalate an instance above it, never below. High-mapped
-  classes are unaffected (already maximal).
+Rate the worst concrete instance. If actual impact falls between adjacent levels, choose the higher. Treat every governance-mapped severity as a floor (/qqa FAIL entering /qdev at least Medium, invariant regression High). Merge duplicates at the highest reported severity. Never re-score to change health, a gate or workload.
 
 ### Override discipline (justified overrides)
 
-A finding may be closed other than by a fix only through a recorded, reasoned
-decision: `User: accepted — <user's reason>` (see the `Resolution column values`
-block in /qdev Step 7, project-file update) is the justified-override audit
-category, greppable as such. The cell cites the user turn as it is written (a quote,
-a `YYYY-MM-DD` date, or a turn or decision reference); `qvalidate`'s
-`acceptance-evidence` check FAILs one without it, and no marker is added to an
-existing row the user did not give. Wherever you mention or quote the label (a
-Finding cell, prose), write it in backticks, since plain text there is a hit; never
-backtick it in a cell that records an acceptance, whether a Resolution or a
-decisions-table cell. A finding dismissed, downgraded, or waved through
-without a justification string is itself a finding (Medium floor) in the next review
-that observes it — reviewers carry this audit duty via the Spawn brief contract. The
-same convention governs guard-script overrides — owned by the Guard-override
-discipline paragraph in `shared/skills/qvalidate/SKILL.md § Failure semantics`.
+Only a fix or a reasoned user decision closes a finding. Record `User: accepted — <user's reason>` with the actual user quote, date or decision reference as you write the cell. Never supply a reason or evidence the user did not give. Leave the label unquoted in acceptance cells and use backticks when mentioning it elsewhere. Audit unsupported dismissals, downgrades or closures as findings of at least Medium. See /qdev's Resolution column values, `shared/skills/qvalidate/SKILL.md § Failure semantics` (Guard-override discipline), and its `acceptance-evidence` check.
 
-A finding closed this way that leaves a future action item — a fix not applied now
-but worth tracking — must also get a one-line pointer in the project file's
-`## Follow-up Work (Deferred)` section (`shared/skills/qplan/TEMPLATES.md § Follow-up
-Work (Deferred)`; create the heading if absent). A closure with nothing left to act
-on later (the design is intentional, no future action needed) does not require an
-echo.
+For an accepted closure with future work, add a one-line pointer under `## Follow-up Work (Deferred)` in the project file, creating the heading if needed. A permanent decision with no outstanding action needs no follow-up.
 
-A delivery stage (for example a time-boxed pilot versus production) never changes a finding's severity and never removes a finding from the reviewer's return: severity comes from the Severity anchors alone, and Silent-drop prevention still applies. The stage changes only the disposition. When the project file, a `human:`-verified entry in the project's memory, or the user states a delivery stage, the caller puts it, with its source, in the Spawn brief, and the reviewer still reports every candidate. A finding that meets no Medium or High anchor and only hardens an edge the stage does not need (an improbable input, scale beyond the stated horizon) is rated Low, labeled `stage-deferred`, and closed as `User: accepted — stage-deferred: <stage> ("<the user's words>", <YYYY-MM-DD>) — <reason>`, whose quote and date cite the user turn it records, with a one-line pointer in `## Follow-up Work (Deferred)` as above. A finding that meets a Medium or High anchor stays at that severity whatever the stage. Findings inside behaviour that a user decision added during the same review cycle are reviewed like any other finding. They are not counted as regressions of the earlier cycle.
+The caller passes any stated delivery stage and its source (project file, human-verified project memory or user). Report every candidate at its anchored severity. For Low hardening outside that stage, label it `stage-deferred`. With the user's decision, record `User: accepted — stage-deferred: <stage> ("<user's words>", <YYYY-MM-DD>) — <reason>` and the follow-up. Without that decision, leave it open. Stage never lowers a Medium or High. Review behavior added by a new user decision in the current cycle on its merits and exclude it from the earlier cycle's regression count.
 
 ### Health derivation
 
-Implementation/plan health ∈ {Green, Yellow, Red} is **derived, not rated**: Red if
-any unresolved High finding exists; Yellow if any unresolved Medium; Green otherwise.
-The resolved/unresolved test is a total partition over Resolution values:
-**resolved** = a Resolution beginning `Fixed` or `User: accepted`;
-**unresolved** = everything else — an empty cell,
-`Escalated` (a cell still reading Escalated records no user response; it is
-rewritten when the user responds), `Orchestrator: proposed-accept — pending user
-decision`, and any out-of-set value. An out-of-set value is additionally surfaced
-as a Medium-floor finding per Override discipline; pre-plan legacy vocabulary
-(`Noted`, `Resolved --`, free text) is a re-label, not a governance-contract
-violation — it never triggers the High anchor's contract clause. The resolved-arm
-prefix is a literal, case-sensitive token match on `Fixed` / `User: accepted`;
-only the separator punctuation after the token varies. Health is a recomputable
-function of the current merged findings and their resolution states, evaluated
-fresh at each consumption point (per-phase log write, auto-continue gate,
-parallel-group joint gate, final synthesis, library-mode plan-review return
-(informational)) — never frozen at merge time. The rule applies identically to per-phase,
-final, and plan reviews. The orchestrator computes it; review sub-agents do not
-return a health rating — there is no separate health channel, so a reviewer's
-residual or systemic concern must be expressed as a finding with a severity, or it
-does not exist for gating purposes.
+The orchestrator recomputes health from current merged resolutions at each phase log, continuation or parallel-group gate, final synthesis and informational plan-review return. An unresolved High gives Red. Otherwise an unresolved Medium gives Yellow. All other cases give Green. A case-sensitive leading token `Fixed` or `User: accepted` marks a finding resolved, irrespective of separator punctuation. All other values remain open, including blank, escalated and pending user decision. An unrecognized value also raises a Medium-floor finding. Relabel legacy vocabulary without treating it as a High governance violation. Reviewers report systemic concerns as findings with severity.
 
 ## 7) Subset declaration per call site
 
