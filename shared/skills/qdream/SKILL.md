@@ -18,9 +18,7 @@ $ARGUMENTS
 
 ### Mode detection
 
-If argument is `lightweight`: execute the **Lightweight Consolidation** section below. Do not run the 5-phase full process.
-
-Otherwise: run the full 5-phase sweep, loading each sweep file per the **Phase index** below.
+For `lightweight`, run only **Lightweight Consolidation**. Otherwise follow the **Phase index**, loading each sweep file in order.
 
 ### Interpreter
 
