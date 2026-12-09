@@ -200,11 +200,11 @@ def store_identity(store):
         return ""
 
 
-def store_operation(sr):
+def store_operation(root):
     """The git operation the store repo is stopped in ("rebase", "merge", "cherry-pick"), or ''.
     Read from the files git leaves in .git (no git call), as dream-write.py's in_progress does."""
     try:
-        g = os.path.join(str(sr.store_repo_root()), ".git")
+        g = os.path.join(str(root), ".git")
         for marker, name in (("rebase-merge", "rebase"), ("rebase-apply", "rebase"), ("MERGE_HEAD", "merge"),
                              ("CHERRY_PICK_HEAD", "cherry-pick")):
             if os.path.exists(os.path.join(g, marker)):
@@ -251,7 +251,7 @@ def locate_project(config_repo, cwd, sr):
     start = os.path.abspath(cwd)
     art = sr.resolve_artifact(start, "memory")
     notes = []
-    if art.store_repo == "unreadable":
+    if art.store_repo == "unreadable" or (art.store_repo == "missing" and len(sr.store_roots()) > 1):
         why = " ".join(str(art.reason).replace("store repo skipped: ", "", 1).split())
         notes.append("Note: store repo unreadable: %s; project memory kept there cannot be shown "
                      "(resolve it with /qconfig-sync)." % why)
@@ -323,26 +323,32 @@ def _old_uncommitted(root, out, now):
     return False
 
 
-def store_notice(sr, repo_state, deadline):
+def store_notice(sr, repo_state, deadline, project_store=None):
     """-> [one note line] or []. A missing store repo says how to get it; one with paths
     uncommitted or commits unpushed for over a day points at /qconfig-sync. Any git failure or
     timeout says nothing: the notice is advisory and never blocks session start. An unreadable
     store repo already has its own note (locate_project), so no git runs against it; nor does any
     git run unless the scan was "ok". Any unexpected error gives no notice."""
     try:
-        return _store_notice(sr, repo_state, deadline)
+        roots = [str(sr.store_repo_root())]
+        if project_store:
+            project_root = os.path.dirname(str(project_store))
+            if os.path.normcase(project_root) != os.path.normcase(roots[0]):
+                roots.append(project_root)
+        if repo_state == "missing" and len(sr.store_roots()) > 1:
+            return []  # locate_project names the missing repo
+        return [line for root in roots for line in _store_notice(root, repo_state, deadline)]
     except Exception:
         return []
 
 
-def _store_notice(sr, repo_state, deadline):
-    root = str(sr.store_repo_root())
+def _store_notice(root, repo_state, deadline):
     if repo_state == "missing":
         return ["Note: the store repo is missing at %s; clone it (see providers/claude/README.md "
                 "§ Store repo on a new machine), then run /qconfig-sync." % root]
     if repo_state != "ok":
         return []
-    op = store_operation(sr)
+    op = store_operation(root)
     if op:
         return ["Note: the store repo (%s) has a %s in progress; its memory files may hold conflict markers. "
                 "Finish it (/qconfig-sync Step 2b) before writing memory." % (root, op)]
@@ -650,7 +656,7 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     if proj_path is not None:
         proj_text, proj_problem = read_tier(proj_path)
         if proj_text is not None and info.get("store") is not None:
-            op = store_operation(sr)
+            op = store_operation(os.path.dirname(str(info["store"])))
             if op or has_conflict_markers(proj_text):
                 index_only = True
                 if not op:
@@ -669,7 +675,7 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         notes.append("Note: no user memory at %s: run the playbook setup to link it to the store repo's "
                      "user/memory/ (shared/AGENTS.md § Config Repo Locations)." % mem_dir)
     elif os.path.islink(mem_dir) and not isinstance(sr, Exception):
-        op = store_operation(sr)
+        op = store_operation(sr.store_repo_root())
         conflicted = [tiers[t][0] for t in ("user", "higher-order")
                       if tiers[t][1] is None and has_conflict_markers(read_tier(tiers[t][0])[0] or "")]
         if op:
@@ -683,7 +689,7 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     marked = marks.resolve() if marks.checks else set()
     # After the marks: the store repo notice spends what is left of the same deadline.
     if not isinstance(sr, Exception):
-        notes += store_notice(sr, repo_state, deadline)
+        notes += store_notice(sr, repo_state, deadline, info.get("store"))
     if isinstance(dm, Exception):
         status = "%s marks omitted: dream-manifest.py could not load (%s)." % (MARK, type(dm).__name__)
     elif marks.status == "timeout":
