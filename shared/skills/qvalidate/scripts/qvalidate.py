@@ -89,8 +89,8 @@ Applicability guard: a file whose basename does not match
 ^[0-9]{6}_[A-Z0-9_]+\\.md$, or that lives under plans/done/, is rejected with
 exit 2 (not a validatable active plan). One exception: an active plan that
 carries the archive convention's time prefix (YYMMDD-HHMM_NAME.md) outside
-plans/done/ is validated, and filename-grammar WARNs with the rename, so its
-gates never silently stop running.
+plans/done/ is validated. The filename warning recommends a rename only
+before the first phase commit.
 
 Cross-repo note: when the plan lives in a workspace store inside the config
 repo (shared/skills/qdream/memory-rules.md "Workspace Store") the plan root
@@ -921,8 +921,9 @@ def validate(argv, out, err):
         # (The applicability guard already proved the match; emit it as a suite member.)
         m = RE_ARCHIVE_NAME.fullmatch(basename)
         if m:
-            r.emit("filename-grammar", "WARN", "basename '%s' carries the archive time prefix (YYMMDD-HHMM_) but is "
-                   "not under plans/done/ -- an active plan is named YYMMDD_NAME.md; rename it to '%s_%s'"
+            r.emit("filename-grammar", "WARN", "basename '%s' carries the archive time prefix outside plans/done/. "
+                   "Before the first phase commit, rename it to '%s_%s'. "
+                   "After a phase commit, keep the current filename to preserve its commit scope."
                    % (basename, m.group(1), m.group(2)))
         else:
             r.emit("filename-grammar", "PASS", "basename '%s' matches ^[0-9]{6}_[A-Z0-9_]+\\.md$" % basename)
@@ -1144,6 +1145,9 @@ def _c(name, layout, argv, rc, expect=(), summary=None, note="", cwd=None, env=N
 P1 = "260101_PARITY_FIXTURE"
 P2 = "260102_PARITY_FIXTURE_COMPLETE"
 WIN = WINDOW_DESC
+TIME_PREFIX_WARN = ("CHECK\tfilename-grammar\tWARN\tbasename '260101-1200_QV_ARCHIVED.md' carries the archive time prefix "
+                    "outside plans/done/. Before the first phase commit, rename it to '260101_QV_ARCHIVED.md'. "
+                    "After a phase commit, keep the current filename to preserve its commit scope.")
 NA = "CHECK\tcompleteness\tPASS\tnot applicable - State not Complete"
 HP = "CHECK\tharness-section\tPASS\t'## Harness Improvement Opportunities' present"
 HW = "CHECK\tharness-section\tWARN\tno '## Harness Improvement Opportunities' section -- /qclose Pass 2 and /qdream GAT-PLANS will harvest nothing; absent is not the same as no-friction"
@@ -1318,11 +1322,14 @@ CASES = [
        summary="pass=6 warn=0 fail=0"),
     _c("x2-not-a-plan", "plain:not-a-plan", ["{plan}"], 2),
     _c("time-prefix-warns", "plain:time-suffix", ["{plan}"], 0,
-       expect=["CHECK\tfilename-grammar\tWARN\tbasename '260101-1200_QV_ARCHIVED.md' carries the archive time "
-               "prefix (YYMMDD-HHMM_) but is not under plans/done/ -- an active plan is named YYMMDD_NAME.md; "
-               "rename it to '260101_QV_ARCHIVED.md'", NA, HP],
+       expect=[TIME_PREFIX_WARN, NA, HP],
        summary="pass=5 warn=1 fail=0",
        note="an active plan with the archive prefix is validated, never silently refused"),
+    _c("time-prefix-with-phase-history", "git:pair-branch:time-suffix",
+       ["--check-commits", "--project-root", "{repo}", "{plan}"], 1,
+       expect=[TIME_PREFIX_WARN,
+               "CHECK\tcommit-pairing\tFAIL\tcode phase(s) 2 for 260101-1200_QV_ARCHIVED "
+               "lack a paired docs(260101-1200_QV_ARCHIVED) commit in main..HEAD"]),
     _c("x2-plans-done", "plain:archived", ["{plan}"], 2),
     _c("help", "none", ["--help"], 0, note="the header names qvalidate.py and adds --selftest"),
 ]
