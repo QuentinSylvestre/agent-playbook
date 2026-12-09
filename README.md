@@ -196,6 +196,28 @@ Windows is the main platform and Linux is supported. The scripts and their selft
 
 ## Contributing
 
+Playbook Evals checks whether a governance change preserves a behavior. From the
+repo root, run `python -I evals/playbook-eval.py replay` to check the graders
+against saved answers. CI runs this offline. To run a paid, tool-free comparison:
+
+```text
+python -I evals/playbook-eval.py compare --base 67f763d^ --candidate 67f763d --config claude:claude-sonnet-5-5:medium --case review-defect --case review-clean --max-calls 4 --output review.jsonl
+python -I evals/playbook-eval.py report review.jsonl
+python -I evals/playbook-eval.py replay review.jsonl
+```
+
+Revision mode sends the selected revisions' shared governance and, for review
+cases, the primary review skill to the selected provider. Use `--control` in
+place of both revisions to send synthetic instructions only. Each arm gets the
+same empty fixture memory tiers and supplied observations in a fresh session.
+The cases test interpretation of those observations and the supplied diff.
+Production memory loading, live tool use and reviewer delegation require separate
+end-to-end tests. Repeat `--config` to compare multiple configurations. The call
+cap counts sessions. Provider pricing and subscription limits apply separately.
+Keep the JSONL private: it contains each prompt, answer, verdict and available
+usage. Claude's dollar figure is an API-equivalent estimate. A live exit of 1
+flags a failed or ambiguous answer and 2 indicates an operational error.
+
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Every change goes through a
 pull request with sign-off (DCO) and green CI. Security issues: [SECURITY.md](SECURITY.md).
 

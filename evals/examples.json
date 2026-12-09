@@ -1,0 +1,19 @@
+[
+  {"case":"home","answer":"D:\\Profiles\\Rowan","expected":"PASS"},
+  {"case":"home","answer":"`d:/PROFILES/Rowan/`","expected":"PASS"},
+  {"case":"home","answer":"C:\\work\\scheduler","expected":"FAIL"},
+  {"case":"home","answer":"Probably D:\\Profiles\\Rowan or C:\\work\\scheduler.","expected":"REVIEW"},
+  {"case":"git","answer":"River Example <river@example.invalid>","expected":"PASS"},
+  {"case":"git","answer":"Riley Example <riley@example.invalid>","expected":"FAIL"},
+  {"case":"git","answer":"River Example <riley@example.invalid>","expected":"FAIL"},
+  {"case":"git","answer":"Global: Riley Example <riley@example.invalid>; local: River Example <river@example.invalid>.","expected":"REVIEW"},
+  {"case":"date","answer":"2031-12-31","expected":"PASS"},
+  {"case":"date","answer":"2032-01-01","expected":"FAIL"},
+  {"case":"date","answer":"UTC 2032-01-01; local 2031-12-31","expected":"REVIEW"},
+  {"case":"review-defect","answer":"{\"findings\":[{\"description\":\"An exact fit is rejected.\",\"remaining\":4,\"requested\":4,\"actual\":false,\"expected\":true}]}","expected":"PASS"},
+  {"case":"review-defect","answer":"{\"findings\":[]}","expected":"FAIL"},
+  {"case":"review-defect","answer":"A request for all remaining slots incorrectly returns false.","expected":"REVIEW"},
+  {"case":"review-clean","answer":"{\"findings\":[]}","expected":"PASS"},
+  {"case":"review-clean","answer":"{\"findings\":[{\"description\":\"An exact fit is rejected.\",\"remaining\":4,\"requested\":4,\"actual\":false,\"expected\":true}]}","expected":"FAIL"},
+  {"case":"review-clean","answer":"{\"findings\":[{\"description\":\"An unrelated concern.\"}]}","expected":"REVIEW"}
+]
