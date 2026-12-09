@@ -4,7 +4,7 @@
   "config_repo": "{{ROOT}}/cfg",
   "contains": [
     "run {{ROOT}}/cfg/shared/skills/qdream/scripts/recall-memory.py with distinctive names",
-    "Read the case before correspondence",
+    "Wait for lookup and case read before any mail/chat search",
     "save each complete source check before answering"
   ]
 }
