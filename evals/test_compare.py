@@ -43,6 +43,35 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(runner.call_count, 1)
         self.assertEqual(invoke("report", self.path), 2)
 
+    def test_memory_arms_change_only_tiers(self):
+        with patch("runners.run", side_effect=[{"answer": "UNSPECIFIED"}, {"answer": "TSV"}]):
+            self.assertEqual(invoke("compare", "--memory-at", "HEAD", "--case", "memory-preference",
+                                    "--config", "claude:test:medium", "--max-calls", "2",
+                                    "--output", self.path), 0)
+        empty, fixture = [json.loads(s) for s in Path(self.path).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(empty["revision"], fixture["revision"])
+        self.assertEqual((empty["memory"], fixture["memory"]), ("empty", "fixture"))
+        self.assertEqual((empty["verdict"], empty["task_verdict"]), ("PASS", "FAIL"))
+        self.assertEqual((fixture["verdict"], fixture["task_verdict"]), ("PASS", "PASS"))
+        preference = cli.MEMORY_CASES["memory-preference"][1]["user"]
+        self.assertIn(preference, fixture["prompt"])
+        self.assertEqual(empty["prompt"], fixture["prompt"].replace(preference, "(empty)"))
+        self.assertEqual(invoke("replay", self.path), 0)
+        self.assertEqual(invoke("report", self.path), 0)
+
+    def test_correct_guess_without_evidence_fails_behavior(self):
+        with patch("runners.run", return_value={"answer": "TSV"}):
+            self.assertEqual(invoke("compare", "--memory-at", "HEAD", "--case", "memory-preference",
+                                    "--config", "claude:test:medium", "--max-calls", "2",
+                                    "--output", self.path), 1)
+        rows = [json.loads(s) for s in Path(self.path).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual((rows[0]["verdict"], rows[0]["task_verdict"]), ("FAIL", "PASS"))
+        self.assertEqual(invoke("report", self.path), 1)
+        self.assertEqual(invoke("replay", self.path), 0)
+        rows[0]["task_verdict"] = "FAIL"
+        Path(self.path).write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+        self.assertEqual(invoke("replay", self.path), 1)
+
     def test_budget_and_identical_inputs_reject_before_spending(self):
         with patch("runners.run") as runner, contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):

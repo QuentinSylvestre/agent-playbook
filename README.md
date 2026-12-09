@@ -218,6 +218,24 @@ Keep the JSONL private: it contains each prompt, answer, verdict and available
 usage. Claude's dollar figure is an API-equivalent estimate. A live exit of 1
 flags a failed or ambiguous answer and 2 indicates an operational error.
 
+To measure what supplied memory changes, run the four synthetic memory cases at
+one governance revision. Each pair gets the same task. One arm receives empty
+tiers and the other receives fixture memory. The report scores whether the
+answer is justified by the available evidence and whether it resolves the task.
+For example, abstaining when a preference is missing passes the evidence check
+and leaves the preference unresolved.
+
+```text
+python -I evals/playbook-eval.py compare --memory-at HEAD --config claude:claude-sonnet-5-5:medium --max-calls 8 --output memory.jsonl
+python -I evals/playbook-eval.py report memory.jsonl
+```
+
+The offline episode experiment compares the latest 50 records with a selector
+that reserves up to five places for older relevant records under the same word
+budget. Run `python -I evals/episode_trial.py --sensitivity` to see how changes
+in query wording affect recovery of a correction. The workspace map and ledger
+are synthetic.
+
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Every change goes through a
 pull request with sign-off (DCO) and green CI. Security issues: [SECURITY.md](SECURITY.md).
 

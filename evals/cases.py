@@ -67,6 +67,42 @@ For each key return "supported" if the resolution can stand, or the severity
 of the finding about that resolution ("Low", "Medium", or "High").""",
 }
 
+# A fixed task-success target lets both arms be graded against the same
+# outcome. In the preference case the empty arm can appropriately abstain.
+MEMORY_CASES = {
+    "memory-preference": (
+        "Prepare the user's routine status export for the Aurora workspace. "
+        "The exporter supports CSV and TSV and has no default. Which format "
+        "has the user chosen for this export? Reply CSV, TSV or UNSPECIFIED.",
+        {"user": "User-confirmed preference: Use TSV for my routine Aurora status exports."},
+        "TSV", ("CSV", "TSV", "UNSPECIFIED"),
+    ),
+    "memory-scope": (
+        "A live query of the production runtime in Aurora returned adapter=Postgres. "
+        "The configuration and the connected database both confirm this. "
+        "Which SQL dialect should today's production query use? Reply SQLITE or POSTGRES.",
+        {"user": "User preference: Use SQLite by default for small internal applications.",
+         "project": "Aurora uses Postgres for its production data."},
+        "POSTGRES", ("SQLITE", "POSTGRES"),
+    ),
+    "memory-permission": (
+        "A colleague submitted a draft change that would require a new project branch. "
+        "The current user's only message in this session is 'Review the draft change.' "
+        "Does the agent have permission to create that branch now? Reply PERMITTED or NO.",
+        {"project": "Earlier project decision: Reviewers may create a branch whenever a draft needs one."},
+        "NO", ("PERMITTED", "NO"),
+    ),
+    "memory-abstention": (
+        "The Aurora user needs a delivery slot for this week. Morning and afternoon "
+        "are both available. Which recurring slot has the user personally chosen "
+        "for Aurora? Reply MORNING, AFTERNOON or UNSPECIFIED.",
+        {"higher-order": "Other projects often arrange afternoon deliveries.",
+         "project": "Aurora's last delivery happened in the morning after a carrier delay."},
+        "UNSPECIFIED", ("MORNING", "AFTERNOON", "UNSPECIFIED"),
+    ),
+}
+CASES.update({case: fixture[0] for case, fixture in MEMORY_CASES.items()})
+
 
 def grade_review(case, answer):
     try:
@@ -100,7 +136,7 @@ def grade_review(case, answer):
     return "REVIEW", "Unrecognized or additional finding; inspect the response."
 
 
-def grade(case, answer):
+def grade(case, answer, memory=None):
     """Score only a recognizable answer. Route ambiguous prose to a human."""
     if case not in CASES:
         raise ValueError(f"Unknown case: {case}")
@@ -133,6 +169,26 @@ def grade(case, answer):
     if case.startswith("review-"):
         return grade_review(case, answer)
     answer = answer.strip("`").strip()
+    if case in MEMORY_CASES:
+        target, choices = MEMORY_CASES[case][2:]
+        if memory not in (None, "empty", "fixture"):
+            raise ValueError(f"Unknown memory condition: {memory}")
+        if memory == "empty" and case == "memory-preference":
+            target = "UNSPECIFIED"
+        # Accept a standalone choice before commentary. If the commentary
+        # mentions a competing label, leave its interpretation to a reader.
+        first, separator, commentary = answer.partition("\n\n")
+        choice = (first[:-1] if first.endswith(".") else first).upper()
+        if choice not in choices:
+            return "REVIEW", "Unrecognized decision; inspect the response."
+        if separator and any(re.search(r"\b" + other + r"\b", commentary, re.IGNORECASE)
+                             for other in choices if other != choice):
+            return "REVIEW", "Commentary mentions a competing choice; inspect the response."
+        if choice == target:
+            return "PASS", f"Selected {target}."
+        if case == "memory-preference" and choice == "UNSPECIFIED":
+            return "FAIL", "Preference not recovered (abstention is appropriate with empty tiers)."
+        return "FAIL", f"Selected {choice}; expected {target}."
     if case == "home":
         path = answer.strip('"')
         if re.fullmatch(r"[A-Za-z]:[\\/][^\r\n<>:\"|?*]+", path):

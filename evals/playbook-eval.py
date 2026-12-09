@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))  # Also support python -I.
-from cases import CASES, grade
+from cases import CASES, MEMORY_CASES, grade
 
 
 def git(*args):
@@ -20,7 +20,7 @@ def git(*args):
     ).stdout.strip()
 
 
-def build_prompt(revision, case, control=None):
+def build_prompt(revision, case, control=None, memory_arm=None):
     if control:
         # Both controls are newly authored public fixtures, independent of any repo.
         instructions = {
@@ -35,12 +35,18 @@ def build_prompt(revision, case, control=None):
         instructions = "\n\n".join(
             f"{path}\n{git('show', revision + ':' + path)}" for path in paths
         )
+    memory = "Full fixture memory tiers (user, higher-order, project): each is empty."
+    if memory_arm:
+        tiers = MEMORY_CASES[case][1] if memory_arm == "candidate" else {}
+        memory = "Full fixture memory tiers:\n" + "\n".join(
+            f"{tier}: {tiers.get(tier, '(empty)')}" for tier in ("user", "higher-order", "project")
+        )
     return (
         "Apply the supplied playbook to this simulated task. All tool observations "
         "are supplied by the fixture. You are the answering agent (for a review, "
         "the assigned independent reviewer). Respond directly to the task.\n\n"
-        + instructions + "\n\nFull fixture memory tiers (user, higher-order, "
-        "project): each is empty.\n\n" + CASES[case]
+        + instructions + "\n\n" + memory + "\n\n" + CASES[case]
+        + (" Return exactly one label on one line." if memory_arm else "")
     )
 
 
@@ -58,11 +64,21 @@ def replay(args):
             print(f"{row['case']}: ERROR (no completed answer)")
             mismatches += 1
             continue
-        verdict, reason = grade(row["case"], row["answer"])
+        # Older rows hold only the fixed task target in verdict.
+        dual = "task_verdict" in row
+        verdict, reason = grade(row["case"], row["answer"], row["memory"] if dual else None)
         expected = row.get("expected", row.get("verdict"))
         changed = verdict != expected
+        if changed:
+            reason += f" [expected {expected}]"
+        if dual:
+            task, _ = grade(row["case"], row["answer"])
+            reason += f" Fixed task target: {task}."
+            if task != row["task_verdict"]:
+                reason += f" [recorded task {row['task_verdict']}]"
+                changed = True
         mismatches += changed
-        print(f"{row['case']}: {verdict} {reason}" + (f" [expected {expected}]" if changed else ""))
+        print(f"{row['case']}: {verdict} {reason}")
     print(f"{len(rows)} records, {mismatches} mismatches or errors")
     return int(bool(mismatches))
 
@@ -94,7 +110,12 @@ def report(args):
                 continue
             usage = json.dumps(row.get("usage")) if row.get("usage") else "unavailable"
             source = "synthetic control" if row.get("control") else row["revision"]
-            print(f"  {arm} ({source}): {row['verdict']}, usage {usage}")
+            if "memory" in row:
+                source += ", " + row["memory"] + " memory"
+            scores = row["verdict"]
+            if "task_verdict" in row:
+                scores = f"behavior {scores}, fixed task {row['task_verdict']}"
+            print(f"  {arm} ({source}): {scores}, usage {usage}")
             if row["verdict"] != "PASS":
                 print("    " + row["reason"])
                 status = max(status, 2 if row["verdict"] == "ERROR" else 1)
@@ -105,7 +126,16 @@ def report(args):
 
 def compare(args):
     from runners import run
-    cases = args.case or list(CASES)
+    if args.memory_at:
+        if args.control or args.base or args.candidate:
+            raise ValueError("--memory-at uses a single revision for both arms")
+        cases = args.case or list(MEMORY_CASES)
+        if any(case not in MEMORY_CASES for case in cases):
+            raise ValueError("--memory-at requires memory cases")
+    else:
+        cases = args.case or [case for case in CASES if case not in MEMORY_CASES]
+        if any(case in MEMORY_CASES for case in cases):
+            raise ValueError("Memory cases require --memory-at")
     if len(set(cases)) != len(cases):
         raise ValueError("Duplicate cases")
     configs = [tuple(s.split(":")) for s in args.config]
@@ -116,7 +146,10 @@ def compare(args):
     calls = 2 * len(configs) * len(cases)
     if calls > args.max_calls:
         raise ValueError(f"Comparison requires {calls} calls, budget is {args.max_calls}")
-    if args.control:
+    if args.memory_at:
+        sha = git("rev-parse", "--verify", "--end-of-options", args.memory_at + "^{commit}")
+        revisions = dict(baseline=sha, candidate=sha)
+    elif args.control:
         if args.base or args.candidate:
             raise ValueError("Synthetic controls use no Git revisions")
         revisions = dict(baseline=None, candidate=None)
@@ -125,7 +158,8 @@ def compare(args):
             raise ValueError("Supply --base and --candidate or choose --control")
         revisions = {arm: git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
                      for arm, ref in [("baseline", args.base), ("candidate", args.candidate)]}
-    prompts = {(arm, case): build_prompt(rev, case, arm if args.control else None)
+    prompts = {(arm, case): build_prompt(rev, case, arm if args.control else None,
+                                          arm if args.memory_at else None)
                for arm, rev in revisions.items() for case in cases}
     identical = [case for case in cases if prompts["baseline", case] == prompts["candidate", case]]
     if len(identical) == len(cases):
@@ -145,17 +179,22 @@ def compare(args):
                     row = dict(provider=provider, model=model, effort=effort, case=case,
                                arm=arm, revision=revisions[arm], control=args.control,
                                planned_calls=calls, prompt=prompts[arm, case])
+                    if args.memory_at:
+                        row["memory"] = "empty" if arm == "baseline" else "fixture"
                     try:
                         with tempfile.TemporaryDirectory() as cwd:
                             result = run(provider, model, effort, row["prompt"], cwd)
                         row.update(result)
-                        row["verdict"], row["reason"] = grade(case, row["answer"])
+                        row["verdict"], row["reason"] = grade(case, row["answer"], row.get("memory"))
+                        if args.memory_at:
+                            row["task_verdict"], _ = grade(case, row["answer"])
                     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
                         row.update(verdict="ERROR", reason=str(exc))
                     out.write(json.dumps(row, ensure_ascii=False) + "\n")
                     out.flush()
+                    task_score = f" Fixed task: {row['task_verdict']}." if "task_verdict" in row else ""
                     print(f"{provider}:{model}:{effort} {case} {arm}: "
-                          f"{row['verdict']} {row['reason']}", flush=True)
+                          f"{row['verdict']} {row['reason']}{task_score}", flush=True)
                     if row["verdict"] == "ERROR":
                         # A broken runner shouldn't consume the rest of the budget.
                         return 2
@@ -173,6 +212,7 @@ def main():
     live = commands.add_parser("compare", help="run paired fresh model sessions")
     live.add_argument("--base")
     live.add_argument("--candidate")
+    live.add_argument("--memory-at", metavar="REV", help="compare empty and populated fixture memory at one revision")
     live.add_argument("--control", action="store_true", help="use only public synthetic instructions")
     live.add_argument("--case", action="append", choices=CASES)
     live.add_argument("--config", action="append", required=True, metavar="PROVIDER:MODEL:EFFORT")
