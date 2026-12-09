@@ -10,6 +10,7 @@
   ],
   "steps": [],
   "units": [
-    "store-first-write"
+    "store-first-write",
+    "named-home"
   ]
 }

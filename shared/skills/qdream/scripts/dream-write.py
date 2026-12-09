@@ -720,6 +720,17 @@ def ascii_safe(s, n=120):
 # Run context, guard, allowlist
 # --------------------------------------------------------------------------
 
+def home_memory(run):
+    return dm.sweep_memory(run.repo, getattr(run, "dirty", {}).get("store_home"))
+
+
+def ensure_home_parent(run, target):
+    """Called only after check_target. A new named repo may have no user tier yet."""
+    home = getattr(run, "dirty", {}).get("store_home")
+    if home and home != "Personal" and dm.is_inside(target, home_memory(run)):
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+
+
 class Run:
     """A write-side run: the Orient snapshot is read only bound to
     --snapshot-sha (D27; missing is exit 3), and the manifest must carry the
@@ -730,6 +741,15 @@ class Run:
         self.work, self.man = ds.open_work(ctx)
         self.dirty = ds.load_dirty(self.work, args.snapshot_sha, required=True)
         self.repo = Path(self.dirty["repo"])
+        home = self.dirty.get("store_home")
+        if home is None and len(dm.resolver().store_roots()) > 1:
+            raise Precond("the store configuration changed; start a fresh home-scoped sweep")
+        if self.man.get("store_home") != home:
+            raise Precond("manifest and Orient snapshot disagree about the sweep home")
+        if home and ds.nk(dm.resolver().store_roots().get(home, "")) != ds.nk(self.dirty.get("store_root", "")):
+            raise Precond("the sweep home's configured repository changed since Orient")
+        if home and not (Path(self.dirty["store_root"]) / ".git").exists():
+            raise Precond("the sweep home's repository is unavailable; no writes will be attempted")
         # The manifest's user-memory files must belong to this config repo
         # (check_config_repo refuses otherwise).
         ds.check_config_repo(str(self.repo), self.work, self.man)
@@ -743,11 +763,11 @@ class Run:
 
     @property
     def state_path(self):
-        return self.repo / "memory" / ".dream-state.json"
+        return home_memory(self) / ".dream-state.json"
 
     @property
     def journal_path(self):
-        return self.repo / "memory" / ".dream-journal.jsonl"
+        return home_memory(self) / ".dream-journal.jsonl"
 
 
 LOCK = "sweep/write.lock"
@@ -947,18 +967,23 @@ def allowed_targets(run):
     unaffected."""
     out = {}
     failed = store_repo_failed(run)
-    store_root = dm.resolver().store_repo_root()
+    registry = dm.resolver().store_roots()
+    home = run.dirty.get("store_home")
+    roots = (registry[home],) if home else tuple(registry.values())
     repo = run.repo
-    mem = repo / "memory"
+    mem = home_memory(run)
+    user_anchor = registry[home] if home and home != "Personal" else repo
     for name, kind in (("MEMORY.md", "memory"), ("HIGHER_ORDER.md", "memory"),
                        (".dream-state.json", "state"), (".dream-journal.jsonl", "journal")):
-        out[_real(mem / name)] = (kind, repo)
+        out[_real(mem / name)] = (kind, user_anchor)
     for path, proj in run.man["projects"].items():
         mf = proj.get("memory_file") if isinstance(proj, dict) else None
         if isinstance(mf, str):
             if Path(mf).name != "MEMORY.md" or Path(mf).parent.name != "memory":
                 continue
-            if not dm.is_inside(mf, store_root):
+            parent = Path(mf).parent.parent.parent
+            store_root = next((root for root in roots if ds.nk(root) == ds.nk(parent)), None)
+            if store_root is None:
                 if failed is not None and dm.is_inside(mf, path):
                     out.setdefault(_real(mf), ("store-unreadable", failed))
                 continue    # an in-workspace copy (or a file elsewhere) is never a target
@@ -969,7 +994,9 @@ def allowed_targets(run):
             if kind != "store":
                 continue    # no store (none) or the store repo cannot be read (failed): no target
             # The anchor is the tree the file may sit under: the store repo.
-            anchor = dm.resolver().store_repo_root()
+            anchor = sdir.parent
+            if not any(ds.nk(anchor) == ds.nk(root) for root in roots):
+                continue
             out.setdefault(_real(sdir / "memory" / "MEMORY.md"), ("memory", anchor))
             # the STORE file the first write may create (ensure_store); committed with the file
             # kind "store": committable (commit_refusal) but never a memedit target (check_target "memory")
@@ -977,7 +1004,7 @@ def allowed_targets(run):
     for f in ds.user_memory_detail(run.work, run.man).get("files") or []:
         if isinstance(f, str) and Path(f).name == "MEMORY.md" and _real(Path(f).parent) == \
                 _real(mem):
-            out.setdefault(_real(f), ("memory", repo))
+            out.setdefault(_real(f), ("memory", user_anchor))
     # manifest.json is not bound (review S11): a target it alone names must
     # also be a candidate of the bound Orient snapshot. The config repo's
     # fixed files and topics/*.md hang off the snapshot's own repo.
@@ -998,7 +1025,9 @@ def check_target(run, path, want=None):
     if hit is None:
         p = Path(os.path.realpath(path))
         if ds.nk(p.parent) == topics and p.suffix == ".md":
-            hit = ("memory", run.repo)
+            home = run.dirty.get("store_home")
+            anchor = dm.resolver().store_roots()[home] if home and home != "Personal" else run.repo
+            hit = ("memory", anchor)
     if hit is None:
         raise Precond("refused: %s is outside the write allowlist" % path)
     kind, anchor = hit
@@ -1047,14 +1076,12 @@ def refuse_mid_operation(ops):
     mid-operation: the edit would land in a conflicted working tree, and the user's `rebase --continue` or
     `--abort` would then fold it into the resolution or drop it. The commit step refuses too (in_progress);
     this stops the write itself."""
-    sroot = dm.resolver().store_repo_root()
-    if not any(dm.is_inside(o["file"], str(sroot)) for o in ops):
-        return
-    busy = store_operation(sroot)
-    if busy:
-        raise Precond("refused: the store repo %s is stopped mid-operation (%s present); a memory write now would "
-                      "land in its conflicted working tree. Finish it (/qconfig-sync Step 2b), then run the write "
-                      "again" % (sroot, busy))
+    for sroot in dm.resolver().store_roots().values():
+        if any(dm.is_inside(os.path.realpath(o["file"]), os.path.realpath(sroot)) for o in ops):
+            busy = store_operation(sroot)
+            if busy:
+                raise Precond("refused: the store repo %s is stopped mid-operation (%s present); finish it "
+                              "(/qconfig-sync Step 2b), then run the write again" % (sroot, busy))
 
 
 def ensure_store(run, path):
@@ -1069,7 +1096,7 @@ def ensure_store(run, path):
         return
     sdir = mem.parent.parent
     R = dm.resolver()
-    if ds.nk(sdir.parent) != ds.nk(R.store_repo_root()):
+    if not any(ds.nk(sdir.parent) == ds.nk(root) for root in R.store_roots().values()):
         return
     if sdir.name == R.USER_DIR:
         mem.parent.mkdir(parents=True, exist_ok=True)   # user-tier memory: the reserved user/, never a store
@@ -1108,7 +1135,7 @@ def record_store_file(run, path):
     R = dm.resolver()
     sdir = mem.parent.parent
     store = sdir / R.STORE_FILE
-    if ds.nk(sdir.parent) != ds.nk(R.store_repo_root()) or not os.path.isfile(str(store)):
+    if not any(ds.nk(sdir.parent) == ds.nk(root) for root in R.store_roots().values()) or not store.is_file():
         return
     if orient_record(run, str(store))[0] != "absent":
         return
@@ -1404,7 +1431,7 @@ def track_problems(dec, policy=None):
         if not (isinstance(t, str) and t.strip() and os.path.isabs(t) and "\0" not in t):
             out.append("track[%d] is not an absolute path" % i)
         elif policy is not None and not any(dm.is_inside(t, r) for r in
-                                            list(policy.roots) + [dm.resolver().store_repo_root()]):
+                                            list(policy.roots) + list(dm.resolver().store_roots().values())):
             out.append("track[%d] is outside the config repository, the manifest's project "
                        "roots and the store repo" % i)
     return out
@@ -1465,13 +1492,13 @@ def op_new_text(o):
 
 def node_file(run):
     """The one file a node (a higher-order memory entry) lives in."""
-    return run.repo / "memory" / "HIGHER_ORDER.md"
+    return home_memory(run) / "HIGHER_ORDER.md"
 
 
 def user_tier(run, path):
     """path lies under <config repo>/memory/: user memory, its topic files and
     HIGHER_ORDER.md. A project's memory file, a store's included, does not."""
-    return dm.is_inside(Path(ds.native(path)), Path(ds.native(run.repo / "memory")))
+    return dm.is_inside(Path(ds.native(path)), Path(ds.native(home_memory(run))))
 
 
 FIELD_RE = re.compile(r"(?m)^[ \t]*\*\*(?:Affirmed|Governance-conflict(?:-quote)?)\*\*:.*$")
@@ -1609,7 +1636,7 @@ def promotion_targets(run, item):
 def promotion_dest_ok(run, path):
     """A promotion's dest is the config repo's memory/MEMORY.md or a memory/topics/*.md file other
     than improvement-signals.md: base user memory, never a higher-order node."""
-    mem = Path(ds.native(run.repo / "memory"))
+    mem = Path(ds.native(home_memory(run)))
     p = Path(ds.native(path))
     if fkey(p) == fkey(mem / "MEMORY.md"):
         return True
@@ -2206,7 +2233,7 @@ def fq_target(run, path, heading):
     repo's `memory` link (into the store repo) and the same file named by its
     real path are one file: both name user memory."""
     k = ds.nk(path)
-    mem = run.repo / "memory"
+    mem = home_memory(run)
     real = ds.nk(os.path.realpath(str(path)))
     mem_real = Path(os.path.realpath(str(mem)))
     for m in (mem, mem_real):
@@ -2541,6 +2568,7 @@ def flush_journal(run, wm, point=None):
     other journal that differs from the last recorded sha is refused."""
     jp = run.journal_path
     check_target(run, str(jp), "journal")
+    ensure_home_parent(run, jp)
     text = journal_text(wm, orient_journal_records(run))
     probs = journal_problems(text)
     if probs:
@@ -2658,7 +2686,7 @@ def bound_file(run, path):
     p = Path(path)
     if p.name.lower() == "memory.md":
         return True
-    return (fkey(p.parent) == fkey(run.repo / "memory" / "topics")
+    return (fkey(p.parent) == fkey(home_memory(run) / "topics")
             and p.name.lower() != "improvement-signals.md")
 
 
@@ -2705,7 +2733,7 @@ def unbound_create(run, o):
     p = Path(o["file"])
     mem = p.name.lower() == "memory.md"
     if o["op"] != "create" or o.get("decision_id") is not None or not (
-            mem or fkey(p.parent) == fkey(run.repo / "memory" / "topics")):
+            mem or fkey(p.parent) == fkey(home_memory(run) / "topics")):
         return None
     seen = []
     for line in EOL_RE.split(o["text"]):
@@ -2945,6 +2973,7 @@ def persist(run, step, applied, wm):
     _crash(run.ctx, pt + "3")
     check_target(run, step["path"], "memory")
     ensure_store(run, step["path"])
+    ensure_home_parent(run, step["path"])
     atomic_write(step["path"], step["data"])
     _crash(run.ctx, pt + "4")
     record_hash(run, step["path"], "memory", "memedit", step["decisions_sha"],
@@ -3220,6 +3249,8 @@ def state_swap(run, op_name, new_obj, style, pre_raw, decisions_sha=None, clear=
     pre_sha = ds.sha256_bytes(pre_raw) if pre_raw is not None else "absent"
     post_sha = ds.sha256_bytes(data)
     ds.put(run.work, STATE_BEFORE, pre_raw if pre_raw is not None else b"")
+    check_target(run, str(p), "state")
+    ensure_home_parent(run, p)
     tmp = temp_beside(p, data)
     try:
         ok, tail = run_validator(run, "state", tmp, run.work / STATE_BEFORE
@@ -4034,7 +4065,7 @@ def _commit(run, args):
     for n in run.notes:
         s.add(n)
     s.emit()
-    return EXIT_PRECOND if bad else EXIT_OK
+    return EXIT_PRECOND if bad or (run.dirty.get("store_home") and other) else EXIT_OK
 
 
 def commit_refusal(run, p, edits):
@@ -4120,12 +4151,11 @@ def store_refusal(r, commit_set, why):
     """plan 261016 Phase 5. The refusal text for a commit the store repo cannot take: it names the store
     repo, says to resolve it with /qconfig-sync, and lists the stores whose files wait, because one refusal
     here stops the commits of every store. Any other repository keeps the plain reason."""
-    root = dm.resolver().store_repo_root()
-    if ds.nk(r) != ds.nk(root):
+    if not any(ds.nk(r) == ds.nk(root) for root in dm.resolver().store_roots().values()):
         return why
     stores = sorted({x.replace("\\", "/").split("/")[0] for x in commit_set})
     return ("%s -- this is the store repo (%s); resolve it with /qconfig-sync before another sweep commit; "
-            "no store can be committed until then; waiting: %s" % (why, r, ", ".join(stores) or "none"))
+            "this repository's commits are pending; waiting: %s" % (why, r, ", ".join(stores) or "none"))
 
 
 def commit_repo(run, r, files, commits, track, subjects, snap_date, usage_line, edits):
@@ -4569,7 +4599,7 @@ def tier_ok(run, tgt, path, project_file):
     `target` names: user -> the config repo's memory/MEMORY.md or a
     memory/topics/*.md; project -> the label's own memory file."""
     if tgt == "user":
-        mem = run.repo / "memory"
+        mem = home_memory(run)
         return ds.nk(path) == ds.nk(mem / "MEMORY.md") or (
             ds.nk(Path(path).parent) == ds.nk(mem / "topics") and path.lower().endswith(".md"))
     if tgt == "project":
@@ -4664,7 +4694,7 @@ def _generate_ops(args, ctx):
             tgt = str(p.get("target") or "").strip().lower()
             if target is None:
                 if tgt == "user":
-                    target = str(run.repo / "memory" / "MEMORY.md")
+                    target = str(home_memory(run) / "MEMORY.md")
                 elif tgt == "project" and mf_of.get(it["label"]):
                     target = mf_of[it["label"]]
                 else:
@@ -4956,8 +4986,8 @@ def prune_plan(run):
         cands |= {e["heading"] for e in gi["items"] if isinstance(e, dict) and isinstance(e.get("heading"), str)}
     fresh = queued_new_headings(run, load_rec(run, QUEUE, {"version": 1, "entries": []}))
     ops, lines = [], []
-    user_md = run.repo / "memory" / "MEMORY.md"
-    words, pin, _note = dm.memory_budget(run.repo)
+    user_md = home_memory(run) / "MEMORY.md"
+    words, pin, _note = dm.memory_budget(home_memory(run).parent)
     if words > pin and user_md.is_file():
         over = words - pin
         pool, _n = prune_candidates(run, str(user_md), cands, fresh)
@@ -6048,6 +6078,91 @@ def _unit_store_first_write(root, home, ctx):
     return fails
 
 
+def _unit_named_home(root, home, ctx):
+    """Three homes have identically named topics. Only the chosen home is mutable."""
+    repo = root / "repo"
+    roots = {label: root / (label + "-store") for label in ("Personal", "North", "West")}
+    pointer = Path(os.environ["AGENT_PLAYBOOK_CONFIG"])
+    old = pointer.read_bytes()
+    override = os.environ.pop("AGENT_PLAYBOOK_STORES")
+    R = dm.resolver()
+    fails = []
+    try:
+        pointer.write_text("stores=%s\nstore.North=%s\nstore.West=%s\n" % tuple(roots.values()), encoding="utf-8")
+        for label, store in roots.items():
+            _init_repo(store)
+            R.fixture_store(store, label.lower() + "-aa0000", "remote example.org/" + label.lower())
+        (repo / "memory").mkdir(exist_ok=True)
+        notes = {}
+        for label in roots:
+            mem = dm.sweep_memory(repo, label)
+            (mem / "topics").mkdir(parents=True, exist_ok=True)
+            notes[label] = mem / "topics" / "overlap.md"
+            notes[label].write_text(label, encoding="utf-8")
+            words = dm.MEMORY_BUDGET_WORDS + 1 if label == "West" else 1
+            (mem / "MEMORY.md").write_text("## Pattern\n\n### Local finding\n\n" + "word " * words,
+                                           encoding="utf-8")
+        dispatch = dm.expected_work(home) / ds.DISPATCH
+        dispatch.parent.mkdir(parents=True, exist_ok=True)
+        dispatch.write_text('{"agents": []}', encoding="utf-8")
+        for label in roots:
+            mem = notes[label].parent.parent
+            args = dm.parse_args(["manifest", "--repo", str(repo), "--state", str(mem / ".dream-state.json")])
+            manifest, _, _, _ = dm.build_run(args, ctx)
+            expected_project = "store:remote example.org/" + label.lower()
+            if manifest.get("store_home") != label or set(manifest["projects"]) != {expected_project}:
+                fails.append("%s: expected one owned project, got %s" % (label, list(manifest["projects"])))
+            cands = ds.candidate_files(dm.expected_work(home), manifest, repo)
+            run = types.SimpleNamespace(repo=repo, man=manifest, work=dm.expected_work(home), ctx=ctx,
+                                        dirty={"store_home": label, "candidates": cands})
+            planned, _ = prune_plan(run)
+            expected = [str(mem / "MEMORY.md")] if label == "West" else []
+            if [op["file"] for op in planned] != expected:
+                fails.append("%s: prune preview used another home's budget or target" % label)
+            for owner, path in notes.items():
+                try:
+                    check_target(run, str(path), "memory")
+                    allowed = True
+                except Precond:
+                    allowed = False
+                if allowed != (owner == label):
+                    fails.append("%s: incorrect write decision for %s" % (label, owner))
+            for name, kind in ((".dream-state.json", "state"), (".dream-journal.jsonl", "journal"),
+                               ("HIGHER_ORDER.md", "memory")):
+                if check_target(run, str(mem / name), kind)[0] != kind:
+                    fails.append("%s: wrong destination for %s" % (label, name))
+            if label != "Personal":
+                store = roots[label]
+                _init_repo(store)
+                run.dirty["repos"] = {str(store): ds.repo_info(store)}
+                topic = notes[label]
+                run.dirty["candidates"][str(topic)] = {"sha256": ds.sha256_file(topic)}
+                topic.write_text("Lesson for " + label, encoding="utf-8")
+                files = [(str(topic), {"sha256": ds.sha256_file(topic)})]
+                def commit_current():
+                    saved = load_rec(run, COMMITS, {"version": 1, "repos": {}})
+                    return commit_repo(run, str(store), files, saved, set(), {}, "2026-12-09", "fixture", {})
+                if label == "North":
+                    ctx.crash_after = "commit:committed"
+                    try:
+                        commit_current()
+                        fails.append("interruption never reached the named repository's commit")
+                    except Crash:
+                        pass
+                    finally:
+                        ctx.crash_after = None
+                result = commit_current()
+                expected = "committed (adopted after a stop)" if label == "North" else "committed"
+                if result["outcome"] != expected or commit_current()["outcome"] != "already committed":
+                    fails.append("%s: named repository commit recovery: %s" % (label, result))
+                if head_paths(str(store), "HEAD") != ["user/memory/topics/overlap.md"]:
+                    fails.append("%s: unexpected committed paths" % label)
+    finally:
+        os.environ["AGENT_PLAYBOOK_STORES"] = override
+        pointer.write_bytes(old)
+    return fails
+
+
 def _first_memedit(root, home, ctx, extra="", text=None):
     """The first memedit write of the manifest's store-less project beta, into the store repo <root>/stores:
     -> (fails, target, text, store directory). `extra` is appended to the memory text; `text` replaces it."""
@@ -7027,6 +7142,7 @@ UNITS = {
     "guard-hashes-unbound": _unit_guard_hashes_unbound,
     "journal-replay": _unit_journal_replay,
     "store-first-write": _unit_store_first_write,
+    "named-home": _unit_named_home,
     "store-first-memedit": _unit_store_first_memedit,
     "queue-then-memedit": _unit_queue_then_memedit,
     "prune-and-subsumption": _unit_prune_and_subsumption,

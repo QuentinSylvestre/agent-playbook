@@ -750,6 +750,7 @@ def run(argv, disabled=()):
         ctx = {"ME": ME, "user_headings": {}, "topic_missing": topic_missing, "topic_indexed": topic_indexed}
         out, skips = [], []
         files = [MemFile(ME, "memory/MEMORY.md", mem_data.decode("utf-8"), "root")]
+        named_contexts = {}
         scan_order = ["memory/MEMORY.md"]
         if not opts.topics:
             extra = []
@@ -765,10 +766,35 @@ def run(argv, disabled=()):
             if opts.stores:
                 os.environ["AGENT_PLAYBOOK_STORES"] = opts.stores
             R = _load("store_resolver", "store-resolver.py")
-            root = R.store_repo_root()
-            if not os.path.isdir(str(root)) or not os.path.lexists(os.path.join(str(root), ".git")):
-                skips.append("SKIP\t%s\t0\tstores\tno store repo -- store memory not checked" % root)
-            else:
+            try:
+                roots = R.store_roots()
+            except (OSError, ValueError) as exc:
+                raise CouldNotRun("cannot enumerate store repositories: %s" % exc)
+            for name, root in roots.items():
+                if not os.path.isdir(str(root)) or not os.path.lexists(os.path.join(str(root), ".git")):
+                    if len(roots) > 1:
+                        raise CouldNotRun("configured store repo is unavailable: %s" % root)
+                    skips.append("SKIP\t%s\t0\tstores\tno store repo -- store memory not checked" % root)
+                    continue
+                if name != "Personal":
+                    memory = root / R.USER_DIR / "memory"
+                    root_file = memory / "MEMORY.md"
+                    topic_files = sorted((memory / "topics").glob("*.md"))
+                    if root_file.is_file() or topic_files:
+                        label = name + "/memory/MEMORY.md"
+                        data = read_bytes(str(root_file), label)
+                        if not_utf8(data):
+                            raise CouldNotRun("invalid UTF-8 in %s" % label)
+                        missing, indexed = topic_check(ME, repo, data, inv_data)
+                        local_ctx = dict(ctx, user_headings={}, topic_missing=missing,
+                                         topic_indexed={name + "/" + p for p in indexed})
+                        for path, kind in [(root_file, "root")] + [(p, "topic") for p in topic_files]:
+                            label = name + "/" + path.relative_to(root / R.USER_DIR).as_posix()
+                            named_contexts[label] = local_ctx
+                            extra.append((label, str(path), kind))
+                    higher = memory / "HIGHER_ORDER.md"
+                    if higher.is_file():
+                        extra.append((str(higher), str(higher), "higher"))
                 status, valid, _invalid, why = R.scan_stores(root)
                 if status != "ok":
                     raise CouldNotRun("store scan failed: %s" % why)
@@ -784,7 +810,7 @@ def run(argv, disabled=()):
                         out.append(("FAIL", label, 0, "unreadable",
                                     "not UTF-8 text (invalid UTF-8, UTF-16 byte-order mark or NUL byte)"))
                     # A topic file that cannot be read is still checked for its Topics row.
-                    if kind == "topic" and "topic-unindexed" not in disabled and label not in topic_indexed:
+                    if kind == "topic" and "topic-unindexed" not in disabled and label not in named_contexts.get(label, ctx)["topic_indexed"]:
                         out.append(("FAIL", label, 0, "topic-unindexed", UNINDEXED_DETAIL % label))
                     continue
                 files.append(MemFile(ME, label, data.decode("utf-8"), kind))
@@ -794,7 +820,7 @@ def run(argv, disabled=()):
         # user-tier files first so a cross-file duplicate is reported on the later file, in scan order
         for mf in files:
             for name, fn in rules:
-                for sev, line, detail in fn(mf, ctx):
+                for sev, line, detail in fn(mf, named_contexts.get(mf.label, ctx)):
                     out.append((sev, mf.label, line, name, detail))
         order = {label: i for i, label in enumerate(scan_order)}
         out.sort(key=lambda f: (order[f[1]], f[2]))
@@ -1021,6 +1047,23 @@ def selftest():
         rc, out, err = run([str(repo), "--stores", str(stores)])
         chk("the clean fixture is clean", rc == 0 and not findings(out)
             and out[-1] == "SUMMARY\tfail=0\twarn=0\tfiles=6", "%s %r %r" % (rc, out, err))
+
+        org = Path(tmp) / "organization"
+        org.mkdir()
+        (org / ".git").mkdir()
+        shutil.copytree(repo / "memory", org / "user" / "memory")
+        pointer = Path(tmp) / "named-config"
+        pointer.write_text("stores=%s\nstore.Example=%s\n" % (stores, org), encoding="utf-8")
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"AGENT_PLAYBOOK_CONFIG": str(pointer), "AGENT_PLAYBOOK_STORES": ""}):
+            rc, out, err = run([str(repo)])
+            chk("same topic headings in different homes are valid", rc == 0 and not findings(out), repr((out, err)))
+            topic = org / "user" / "memory" / "topics" / "unindexed.md"
+            topic.write_text("# Fixture\n", encoding="utf-8")
+            rc, out, err = run([str(repo)])
+            chk("a named home's unindexed topic is reported", rc == 1 and any(
+                f[1] == "Example/memory/topics/unindexed.md" and f[3] == "topic-unindexed"
+                for f in findings(out)), repr((out, err)))
 
         # --- each rule: the mutated twin flips the verdict; the same twin with the rule disabled does not ---
         covered = set()

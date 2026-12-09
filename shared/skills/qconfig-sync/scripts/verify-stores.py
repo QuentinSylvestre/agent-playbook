@@ -276,13 +276,9 @@ def blocklist_terms(root):
     return [(n, x.strip()) for n, x in enumerate(lines, 1) if x.strip() and not x.strip().startswith("#")]
 
 
-def mask_terms(line, root, _cache={}):
-    """`line` with each BLOCKLIST term replaced by `<BLOCKLIST n>`, case-insensitively."""
-    key = str(root)
-    if key not in _cache:
-        _cache.clear()
-        _cache[key] = [(n, re.compile(re.escape(t), re.I)) for n, t in blocklist_terms(root)]
-    for n, rx in _cache[key]:
+def mask_terms(line, patterns):
+    """Mask terms from every checked repository, including in other stores' diagnostics."""
+    for n, rx in patterns:
         line = rx.sub("<BLOCKLIST %d>" % n, line)
     return line
 
@@ -803,7 +799,8 @@ def store_checks(R, root, rep, opts, repo, now):
             rep.good("stores/%s  %s" % (name, ident_text(idents[name])))
     uncommitted_and_unpushed(root, rep, now)
     improvised_home_dirs(R, rep)
-    origin_check(R, root, repo, rep)
+    if root == R.store_repo_root():
+        origin_check(R, root, repo, rep)
     blocklist_check(root, repo, rep)
     state_keys, state_reason = load_state(opts.state)
     cwds = session_cwds(opts.claude_projects, opts.kiro_sessions, now, ORPHAN_DAYS)
@@ -851,19 +848,33 @@ def run(argv, now=None):
         if not os.path.isfile(os.path.join(repo, "shared", "AGENTS.md")):
             raise CouldNotRun("%s does not look like an agent-playbook repo" % repo)
         home = os.path.expanduser("~")
-        opts.state = opts.state or os.path.join(repo, "memory", ".dream-state.json")
+        selected_state = opts.state
         opts.claude_projects = opts.claude_projects or os.path.join(home, ".claude", "projects")
         opts.kiro_sessions = opts.kiro_sessions or os.path.join(home, ".kiro", "sessions")
         if opts.stores:
             os.environ["AGENT_PLAYBOOK_STORES"] = opts.stores
         rep = Report()
         R = load_resolver()
-        root = R.store_repo_root()
-        if not os.path.isdir(str(root)) or not os.path.lexists(os.path.join(str(root), ".git")):
-            # /qconfig-sync Step 2b treats a missing store repo as a skip, not a failure.
-            rep.add("SKIP: no store repo at %s -- store-repo checks not run; clone it "
-                    "(providers/claude/README.md § Store repo on a new machine)" % root)
-        else:
+        roots = R.store_roots()
+        patterns = []
+        if len(roots) > 1:
+            status, _, _, _ = R.scan_stores()
+            if status != "ok":
+                raise CouldNotRun("configured store scan failed; check availability and duplicate workspace identities")
+        for label, root in roots.items():
+            if not os.path.isdir(str(root)) or not os.path.lexists(os.path.join(str(root), ".git")):
+                if len(roots) > 1:
+                    raise CouldNotRun("a configured store repo is unavailable; publication coverage is incomplete")
+                rep.add("SKIP: no store repo at %s -- store-repo checks not run; clone it "
+                        "(providers/claude/README.md § Store repo on a new machine)" % root)
+                continue
+            if len(roots) > 1:
+                rep.add("Store repo: %s" % label)
+            if selected_state and len(roots) > 1:
+                raise CouldNotRun("use --stores with --state to check a single store repo")
+            opts.state = selected_state or (os.path.join(repo, "memory", ".dream-state.json")
+                                            if label == "Personal" else str(root / R.USER_DIR / "memory" / ".dream-state.json"))
+            patterns.extend((n, re.compile(re.escape(t), re.I)) for n, t in blocklist_terms(root))
             rc, _out = _git(str(root), ["rev-parse", "--git-dir"])
             if os.path.isfile(os.path.join(str(root), ".git")) and rc not in (None, 0):
                 raise CouldNotRun("the store repo at %s is unusable: git cannot open it (a broken .git?)" % root)
@@ -871,9 +882,9 @@ def run(argv, now=None):
         rep.add("verify-stores: ok=%d fail=%d warn=%d" % (rep.ok, rep.fail, rep.warn))
         # Every line, not only the BLOCKLIST check's: an ok: line prints a store's live identity, which can
         # name a listed host, so no line of this guard ever carries a BLOCKLIST term.
-        rep.lines = [mask_terms(l, root) for l in rep.lines]
+        rep.lines = [mask_terms(l, patterns) for l in rep.lines]
         return (1 if rep.fail else 0), rep.lines, []
-    except CouldNotRun as exc:
+    except (CouldNotRun, ValueError, OSError) as exc:
         return 2, [], ["verify-stores.py: guard did not run: %s" % exc]
     finally:
         if saved is None:
@@ -1251,6 +1262,34 @@ def _selftest_stores(R, tmp, chk, skips):
     (root / "BLOCKLIST").write_text("# only a comment\n", encoding="utf-8")
     rc, out, _e = go(root, rp=br)
     chk("blocklist: comments only, nothing fails", not has(out, "FAIL: config-repo"), repr(out))
+
+    named = T / "named-store"
+    _mk_store_repo(named)
+    for project in ("used", "idle"):
+        _store_text(named / (project + "-222222"), "remote example.com/group/" + project + "\n")
+    own_state = named / "user" / "memory" / ".dream-state.json"
+    own_state.parent.mkdir(parents=True)
+    own_state.write_text(json.dumps({"projects": {"store:remote example.com/group/used": {}}}), encoding="utf-8")
+    (named / "BLOCKLIST").write_text("zebra-host-77\n", encoding="utf-8")
+    pointer = T / "named-config"
+    original_pointer = os.environ["AGENT_PLAYBOOK_CONFIG"]
+    original_override = os.environ.pop("AGENT_PLAYBOOK_STORES", None)
+    try:
+        pointer.write_text("stores=%s\nstore.Example=%s\n" % (root, named), encoding="utf-8")
+        os.environ["AGENT_PLAYBOOK_CONFIG"] = str(pointer)
+        args = [str(br), "--claude-projects", str(claude), "--kiro-sessions", str(kiro)]
+        rc, out, err = run(args)
+        chk("a second store's list blocks publication", rc == 1 and has(out, "FAIL: config-repo notes.md"), repr((out, err)))
+        chk("a second store's terms are masked across all diagnostics", not any("zebra" in l.lower() for l in out + err))
+        chk("store use reads the named home's own sweep state",
+            has(out, "INFO: stores/idle-222222") and not has(out, "INFO: stores/used-222222"), repr(out))
+        pointer.write_text("stores=%s\nstore.Example=%s\n" % (root, T / "missing"), encoding="utf-8")
+        rc, out, err = run(args)
+        chk("unavailable named store prevents a clean verdict", rc == 2, repr((out, err)))
+    finally:
+        os.environ["AGENT_PLAYBOOK_CONFIG"] = original_pointer
+        if original_override is not None:
+            os.environ["AGENT_PLAYBOOK_STORES"] = original_override
 
     # --- the plan's mutation: a deleted STORE file turns OK into FAIL ---
     root = clone()

@@ -166,7 +166,7 @@ Silently load all three tiers at session start unless already delivered in full.
 
 Match entries to the active request and current governance. Recency alone does not establish relevance. Verify patterns against code and decisions against recent plans. Recheck flagged or expired entries. Surface failed verification and propose a correction under **Plan-less governance capture**. Refer human-attested contradictions to the user. For other base entries a contradicting source can reduce confidence for this session. Only the sweep demotes entries. For higher-order nodes apply **Support-set referential integrity** within the tier. Removal requires the sweep's user decision. See **Cross-type optional metadata** for outcome capture.
 
-When blocked or working in an unfamiliar area, delegate transcript lookup using `providers/*/steering/memory-sources.md`. Return only the answer.
+For a recurring problem, search relevant lessons across configured stores with `shared/skills/qdream/scripts/recall-memory.py`. Verify the source entry before applying it and credit its workspace. When blocked or working in an unfamiliar area, delegate transcript lookup using `providers/*/steering/memory-sources.md`. Return only the answer.
 
 ### Authority hierarchy
 
@@ -180,7 +180,7 @@ Follow **Memory Lifecycle** for bootstrap and promotion. Promotion moves an entr
 
 ### Dream autonomy exception
 
-`/qdream` alone may write without a proposal during a full sweep. Its six memory targets are the store-resolved `memory/MEMORY.md`, its resolver-created `STORE` file, and the config repo’s `memory/topics/*.md`, `memory/HIGHER_ORDER.md`, `memory/.dream-state.json` and `memory/.dream-journal.jsonl`. Its work folder is `~/.agent-playbook/dream-work`. **The grant is bounded negatively, not only positively.** Within a sweep `/qdream` may NOT write any path outside the six above (the sole carve-out is a governance edit the user explicitly **Applied** in `shared/skills/qdream/sweep-decide-apply.md § Phase 4b — Decisions`, executed in its `§ Phase 5 — Apply`), edit a governance file autonomously, or run write-capable shell, `git` mutations, or network fetches, except the closing commit below.
+`/qdream` alone may write without a proposal during a full sweep. Its six memory targets are the store-resolved `memory/MEMORY.md`, its resolver-created `STORE` file, and the current sweep home's user-memory `memory/topics/*.md`, `memory/HIGHER_ORDER.md`, `memory/.dream-state.json` and `memory/.dream-journal.jsonl`. The snapshot binds one registered home per pass. Its work folder is `~/.agent-playbook/dream-work`. **The grant is bounded negatively, not only positively.** Within a sweep `/qdream` may NOT write any path outside the six above (the sole carve-out is a governance edit the user explicitly **Applied** in `shared/skills/qdream/sweep-decide-apply.md § Phase 4b — Decisions`, executed in its `§ Phase 5 — Apply`), edit a governance file autonomously, or run write-capable shell, `git` mutations, or network fetches, except the closing commit below.
 
 Only the orchestrator and phase agents may use the named sweep scripts or write handoffs. Other sub-agents are read-only and cannot run scripts or dispatch. Follow `shared/skills/qdream/SKILL.md § Sweep execution permissions` for these limits and the closing commit. Anything outside this grant is denied.
 
@@ -240,4 +240,4 @@ Config repo commits land on `local-improvements`; `main` moves only by the user'
 
 ### Config Repo Locations
 
-Setup writes `~/.agent-playbook/config`: `root=` (config repo), `stores=` (store repo). `AGENT_PLAYBOOK_ROOT`/`AGENT_PLAYBOOK_STORES` override it. Neither: ask the user. Venv `<python>`: `Scripts/python.exe` on Windows, else `bin/python`.
+Setup writes `~/.agent-playbook/config`. `root=` locates the engine, `stores=` Personal, and optional `store.<organization>=` entries each name an absolute repo path. `AGENT_PLAYBOOK_ROOT` overrides the engine. `AGENT_PLAYBOOK_STORES` selects a single store repo, ignoring named entries. If neither source identifies a required path, ask the user. Venv `<python>`: `Scripts/python.exe` on Windows, else `bin/python`.

@@ -431,33 +431,34 @@ def similar_corpus(repo, stores, target):
     """-> similarity documents of user memory and its topic files (improvement signals excluded)
     and every store's memory/MEMORY.md but the user store. Entries of `target` (the file the new
     entry would go to) share the candidate's store key, so they are never its pair."""
-    tkey = dm.norm_key(dm.canon_path(str(target)))
+    tkey = dm.norm_key(os.path.realpath(target))
     docs = []
-    mem = Path(repo) / "memory"
-    files = [mem / "MEMORY.md"] + sorted((mem / "topics").glob("*.md"))
-    for f in files:
-        if f.is_file() and f.name.lower() != "improvement-signals.md":
-            k = dm.norm_key(dm.canon_path(str(f)))
-            docs += dm.similar_docs(f, "user", "candidate" if k == tkey else "user")
-    real_user = os.path.realpath(str(mem))
-    for f in sorted(Path(stores).glob("*/memory/MEMORY.md")) if stores else []:
-        if os.path.realpath(str(f.parent)) == real_user:
-            continue
-        k = dm.norm_key(dm.canon_path(str(f)))
-        docs += dm.similar_docs(f, "project", "candidate" if k == tkey else k)
+    for label, root in stores.items():
+        mem = Path(repo) / "memory" if label == "Personal" else Path(root) / "user" / "memory"
+        files = [mem / "MEMORY.md"] + sorted((mem / "topics").glob("*.md"))
+        for f in files:
+            if f.is_file() and f.name.lower() != "improvement-signals.md":
+                k = dm.norm_key(os.path.realpath(f))
+                docs += dm.similar_docs(f, "user", "candidate" if k == tkey else "user")
+        for f in sorted(Path(root).glob("*/memory/MEMORY.md")):
+            if f.parent.parent.name == "user":
+                continue
+            k = dm.norm_key(os.path.realpath(f))
+            docs += dm.similar_docs(f, "project", "candidate" if k == tkey else k)
     return docs
 
 
 def cmd_similar(args, ctx):
     repo = Path(args.repo) if args.repo else default_repo(ctx)
-    stores = Path(args.stores) if args.stores else Path(dm.resolver().store_repo_root())
+    stores = {"Personal": Path(args.stores)} if args.stores else dm.resolver().store_roots()
     if not os.path.isfile(args.entry_file):
         raise Failure("cannot read %s" % args.entry_file)
-    for what, d in (("user memory", Path(repo) / "memory"), ("store repo", stores)):
+    for what, d in [("user memory", Path(repo) / "memory")] + list(stores.items()):
         if not d.is_dir():
             raise Failure("%s %s is not a directory: the check would compare against nothing" % (what, d))
-    tdir = os.path.realpath(str(Path(repo) / "memory"))
-    tier = "user" if os.path.realpath(str(Path(args.target).parent)) in (tdir, os.path.join(tdir, "topics"))         else "project"
+    user_dirs = [Path(repo) / "memory"] + [path / "user" / "memory" for path in stores.values()]
+    tier = "user" if any(Path(args.target).resolve().parent in (d.resolve(), d.resolve() / "topics")
+                         for d in user_dirs) else "project"
     # The draft is scored as a project document whatever its target, so it pairs with every user-tier
     # file but its target, and its own bars (a stated exception) apply.
     cand = [dict(d, store="candidate", file="(new entry)")

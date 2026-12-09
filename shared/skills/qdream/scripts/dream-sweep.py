@@ -1263,7 +1263,7 @@ def allowed_paths(work, man, repo):
     names. dirty-at-orient.json candidates and hashes.json records are read
     from files a phase agent could have written."""
     roots = [str(repo)] + [p for p in man["projects"]]
-    roots.append(str(dm.resolver().store_repo_root()))  # plan 261016 Phase 5: a would-be store memory file
+    roots.extend(str(root) for root in dm.resolver().store_roots().values())
     files = {nk(p.get("memory_file")) for p in man["projects"].values()
              if isinstance(p, dict) and isinstance(p.get("memory_file"), str)}
     files |= {nk(f) for f in user_memory_detail(work, man).get("files") or []
@@ -3257,7 +3257,7 @@ def candidate_files(work, man, repo):
             cands.setdefault(native(sdir / dm.resolver().STORE_FILE), "would-be")
     for f in user_memory_detail(work, man).get("files") or []:
         cands.setdefault(native(f), None)
-    mem = Path(repo) / "memory"
+    mem = dm.sweep_memory(repo, man.get("store_home"))
     for name in ("MEMORY.md", "HIGHER_ORDER.md", ".dream-state.json", ".dream-journal.jsonl"):
         cands.setdefault(native(mem / name), None)
     if mem.is_dir():
@@ -3282,7 +3282,8 @@ def check_config_repo(arg, work, man):
     for f in user_memory_detail(work, man).get("files") or []:
         fp = Path(f)
         base = fp.parent.parent.parent if fp.parent.name == "topics" else fp.parent.parent
-        if nk(os.path.realpath(str(base))) != nk(repo):
+        expected_memory = dm.sweep_memory(repo, man.get("store_home"))
+        if nk(os.path.realpath(base / "memory")) != nk(os.path.realpath(expected_memory)):
             raise Precond("--repo %s is not the config repo the manifest read (%s)" % (repo, f))
     return repo
 
@@ -3293,9 +3294,9 @@ def toplevel_of(p):
     repo, so the snapshot records that repository and the closing commit can take the file (review F4)."""
     if os.path.lexists(str(p)) or Path(p).parent.exists():
         return toplevel(p)
-    root = dm.resolver().store_repo_root()
-    if dm.is_inside(p, root) and os.path.isdir(str(root)):
-        return toplevel(root)
+    for root in dm.resolver().store_roots().values():
+        if dm.is_inside(p, root) and os.path.isdir(str(root)):
+            return toplevel(root)
     return None
 
 
@@ -3348,7 +3349,7 @@ def cmd_dirty(args, ctx):
         replace_in_work(work, GUARD_HASHES, dumps({"digest": digest, "files": files}))
     backup = {}
     for name in (".dream-state.json", ".dream-journal.jsonl"):
-        src = Path(repo) / "memory" / name
+        src = dm.sweep_memory(repo, man.get("store_home")) / name
         if src.is_file():
             with open(str(src), "rb") as fh:
                 data = fh.read()
@@ -3359,6 +3360,9 @@ def cmd_dirty(args, ctx):
     snap = {"taken_at": dm.iso(ctx.now), "snapshot_at": man.get("snapshot_at"),
             "repo": native(repo), "repos": repos, "candidates": cand_out,
             "governance_dirty": gov, "guard_digest": digest, "backup": backup}
+    if man.get("store_home"):
+        snap["store_home"] = man["store_home"]
+        snap["store_root"] = native(dm.resolver().store_roots()[man["store_home"]])
     snap_text = dumps(snap)
     create_once(work, DIRTY, snap_text)
     s = Summary()
@@ -3381,8 +3385,8 @@ def cmd_dirty(args, ctx):
 # dispatch
 # --------------------------------------------------------------------------
 
-def state_baselines(repo):
-    st = load_json(Path(repo) / "memory" / ".dream-state.json")
+def state_baselines(repo, home=None):
+    st = load_json(dm.sweep_memory(repo, home) / ".dream-state.json")
     projects = st.get("projects") if isinstance(st, dict) else None
     out = {}
     if isinstance(projects, dict):
@@ -3437,7 +3441,7 @@ def build_dispatch(work, man, orient, repo, budget):
             raise Precond("orient.json confirms %s, which manifest.json does not list" % c)
         confirmed.append(by_key[nk(c)])
     order = [p for p in man["projects"] if p in set(confirmed)]
-    baselines = state_baselines(repo)
+    baselines = state_baselines(repo, man.get("store_home"))
     nb = (man.get("new_project_baseline") or {}).get("since")
     agents, quiet, harvest, notd = [], [], [], []
 
@@ -5241,8 +5245,9 @@ def compute_drift(work, repo, dirty, recorded, dec=None, scripts_dir=None, guard
         entries.append({"kind": "check-failed", "check": check, "repo": native(where)})
 
     rinfo = dirty.get("repos") or {}
-    state_k = nk(Path(repo) / "memory" / ".dream-state.json")
-    journal_k = nk(Path(repo) / "memory" / ".dream-journal.jsonl")
+    mem = dm.sweep_memory(repo, dirty.get("store_home"))
+    state_k = nk(mem / ".dream-state.json")
+    journal_k = nk(mem / ".dream-journal.jsonl")
     applied = applied_targets(work, repo, recorded, dec)
     seen = set()
     for path, c in (dirty.get("candidates") or {}).items():

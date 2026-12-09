@@ -2589,6 +2589,16 @@ def kiro_subagent(meta):
     return isinstance(root, str) and bool(root) and root != meta.get("id")
 
 
+def sweep_memory(repo, home=None):
+    """Resolve a sweep's user tier. Keep the engine memory link for Personal."""
+    if home is None or home == "Personal":
+        return Path(repo) / "memory"
+    roots = resolver().store_roots()
+    if home not in roots:
+        raise Usage("sweep home is no longer configured: %s" % home)
+    return Path(roots[home]) / resolver().USER_DIR / "memory"
+
+
 class Run:
     def __init__(self, args, ctx):
         self.args, self.ctx = args, ctx
@@ -2597,6 +2607,20 @@ class Run:
         # candidates and drift then refuses as outside the config repo.
         self.repo = Path(canon_path(args.repo if _ABS_RE.match(args.repo)
                                     else os.path.abspath(args.repo)))
+        try:
+            roots = resolver().store_roots()
+        except (ValueError, OSError) as exc:
+            raise Usage("cannot enumerate the configured sweep homes: %s" % exc) from exc
+        self.home = None
+        if len(roots) > 1:
+            state = norm_key(os.path.realpath(args.state))
+            matches = [label for label in roots
+                       if state == norm_key(os.path.realpath(sweep_memory(self.repo, label) / ".dream-state.json"))]
+            if len(matches) != 1:
+                raise Usage("--state must identify exactly one configured home's .dream-state.json")
+            self.home = matches[0]
+            if self.home != "Personal" and not is_inside(args.state, roots[self.home]):
+                raise Usage("the selected state file resolves outside its registered store repo")
         self.claude_home = Path(args.claude_home) if args.claude_home else ctx.home / ".claude"
         self.kiro_home = Path(args.kiro_home) if args.kiro_home else ctx.home / ".kiro"
         # The config repo's shared/ and providers/ are part of the repo, never
@@ -2811,7 +2835,7 @@ class Run:
 
     def discover(self):
         R = resolver()
-        excluded = sorted(self.unmarked) + [norm_key(R.store_repo_root())]   # Method B never walks the store repo
+        excluded = sorted(self.unmarked) + [norm_key(r) for r in R.store_roots().values()]
         # Method C (plan 261016 Phase 5): every STORE names its folder (`local`) or its remote. A `local` store whose
         # folder exists is a project here; the other stores are mapped at the end of discovery.
         st, valid, invalid, why = R.scan_stores()
@@ -2970,6 +2994,8 @@ class Run:
             if sid in self.exclude or not cwd:
                 local.add(sid)
                 continue
+            if self.home and self.pkey(cwd) not in self.projects:
+                continue
             p = self.projects[self.pkey(cwd)]
             try:
                 parsed = parse_claude(f, sid, self.hist_by, self.skills)
@@ -3046,6 +3072,8 @@ class Run:
         for (pkey, sid), items in sorted(groups.items()):
             proj = items[0][3]
             known = self.projects.get(pkey)
+            if self.home and known is None:
+                continue
             base = self.baseline(known) if known else \
                 (None if pkey in self.full else self.new_baseline)
             recs = [(ln, "user", self.skills.replace_bodies(disp), ts)
@@ -3067,6 +3095,8 @@ class Run:
                 self.count_older(p, parsed, "claude", sid, "history_only")
         for sid, sdir, meta, ws in self.kiro_sessions:
             if sid in self.exclude or not ws:
+                continue
+            if self.home and self.pkey(ws) not in self.projects:
                 continue
             p = self.projects[self.pkey(ws)]
             msgs = sdir / "messages.jsonl"
@@ -3176,6 +3206,9 @@ class Run:
         a = self.art(p, artifact_dir)
         if a.source == "failed":
             got = (None, "%s: store lookup failed: %s" % (artifact_dir, a.reason))
+        elif self.home and a.store is not None and norm_key(Path(a.store).parent) != norm_key(
+                resolver().store_roots()[self.home]):
+            got = None, "%s inherited from a different home; excluded from this sweep" % artifact_dir
         elif is_config and artifact_dir == "memory":
             # Step 0: the config repo's own memory/ is the user tier; its project memory is a store's.
             got = (Path(a.path) if a.source == "store-repo" else None), None
@@ -3275,8 +3308,8 @@ class Run:
     def in_store_repo(self, path):
         """True for the store repo root or a path inside it (plan 261016 Phase 10): its stores hold other
         workspaces' memory, so nothing there is a project (the role the legacy workspaces/ exclusion had)."""
-        root = resolver().store_repo_root()
-        return norm_key(path) == norm_key(root) or is_inside(path, root)
+        return any(norm_key(path) == norm_key(root) or is_inside(path, root)
+                   for root in resolver().store_roots().values())
 
     def drop_store_repo_projects(self):
         """A project discovered at or inside the store repo root (a session started there) is not a project:
@@ -3285,10 +3318,33 @@ class Run:
             p = self.projects[k]
             if p.is_store_key or p.in_state or not self.in_store_repo(p.path):
                 continue
-            self.errors.append("%s is not a project: it is at or inside the store repo %s, whose stores hold other "
-                               "workspaces' memory (%d session(s) not read)"
-                               % (p.path, resolver().store_repo_root(), len(p.sessions)))
+            self.errors.append("%s is not a project: it is at or inside the store repo, whose stores hold other "
+                               "workspaces' memory (%d session(s) not read)" % (p.path, len(p.sessions)))
             del self.projects[k]
+
+    def select_home(self):
+        if self.home is None:
+            return
+        roots = resolver().store_roots()
+        selected = norm_key(roots[self.home])
+        if self.store_scan[0] != "ok":
+            raise Usage("cannot attribute projects while the store scan is incomplete: %s" % self.store_scan[3])
+        # History-only sessions have no checkout entry in scan_claude().
+        for items in [*self.hist_by.values(), self.hist_loose]:
+            for _, _, _, path in items:
+                if path and self.pkey(path) not in self.projects:
+                    self.project(path, "A")
+        for key, project in list(self.projects.items()):
+            directory = project.store_dir
+            if directory is None and not project.is_store_key and Path(project.path).is_dir():
+                result = resolver().find(project.path)
+                if result.status == "failed":
+                    raise Usage("cannot attribute %s to a sweep home: %s" % (project.path, result.reason))
+                directory = result.path if result.status == "found" else None
+            if directory is None:
+                self.errors.append("no confirmed store home; deferred from this sweep: %s" % project.path)
+            if directory is None or norm_key(Path(directory).parent) != selected:
+                del self.projects[key]
 
     def build(self):
         today = self.ctx.now.date()
@@ -3422,7 +3478,7 @@ class Run:
     def user_memory(self):
         """The config repo's own memory (user memory): memory/MEMORY.md and
         memory/topics/*.md, entries in the per-project entry shape."""
-        mem = self.repo / "memory"
+        mem = sweep_memory(self.repo, self.home)
         files = [mem / "MEMORY.md"] if (mem / "MEMORY.md").is_file() else []
         files += sorted(f for f in (mem / "topics").glob("*.md") if f.is_file())
         entries = []
@@ -3516,6 +3572,7 @@ def build_run(args, ctx):
     run.scan_claude()
     run.scan_kiro()
     run.discover()
+    run.select_home()
     run.attach_sessions()
     # After attach_sessions: a project history.jsonl alone names is known here.
     for key, path in sorted(run.full.items()):
@@ -3547,6 +3604,8 @@ def build_run(args, ctx):
                             **um_cadence),
         "projects": projects,
     }
+    if run.home is not None:
+        manifest["store_home"] = run.home
     return manifest, details, n_sessions, n_due
 
 
@@ -3713,7 +3772,7 @@ def memory_budget_line(config_repo):
 def cmd_count(args, ctx):
     manifest, _details, n_sessions, n_due = build_run(args, ctx)
     print(due_line(manifest, n_due))
-    print(memory_budget_line(canon_path(args.repo)))
+    print(memory_budget_line(sweep_memory(canon_path(args.repo), manifest.get("store_home")).parent))
     return EXIT_OK
 
 

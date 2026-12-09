@@ -74,7 +74,7 @@ Every `memory-rules.md` citation in the steps below refers to these extracted se
 
 Steps:
 1. Read project memory file (`memory/MEMORY.md` in the workspace's store; `memory-rules.md § Resolution contract`, step 1).
-2. Read user memory file (`memory/MEMORY.md` in config repo — see `shared/AGENTS.md § Config Repo Locations` for path).
+2. Read the workspace home's user memory. Personal and Common use the config repo's memory link. A named home uses its registered repo's `user/memory/`. Propose cross-home lessons at their chosen destination and keep the source attribution.
 3. If neither file exists, create `memory/MEMORY.md` (empty with type section headers) in the store `find-or-create` returns (`shared/skills/qdream/memory-rules.md § Resolution contract`, step 2). In a no-create folder (step 3), create it in the folder and ask the user whether to git-track it; on `failed` (step 4), create nothing.
 4. Scan the just-completed plan (or, for a research run, its research log and `research.md`) for: resolved decisions, feedback corrections, patterns discovered. Also scan it for these signal tags, each a candidate for step 5: `correction`, `frustration`, `approval` (explicit), `verification_pushback` (e.g. "shouldn't we test this?"), `repeated_friction`, `agent_retry` (3+ attempts at one task), `agent_behavior`, `governance_friction` (a step or rule that did not fit), `decision`, `manual_workflow` (a repeated manual pattern) and `durable_fact`. `governance_friction`, `verification_pushback` and `manual_workflow` become proposals only as an existing entry type that passes the gates.
 5. For each signal worth persisting (max 3):
@@ -82,7 +82,7 @@ Steps:
    - Apply write-time quality gates from `shared/skills/qdream/memory-rules.md`.
    - Include the verbatim evidence quote that grounds the signal as prose within the proposal (in the `Why` or `Source`), not as a separate structured field — lightweight has no cross-validation verifier to consume a structured `evidence_quote`, so the quote is user-facing context and the standard proposal template is left unchanged.
    - Present all proposals in one message, numbered, each in the standard proposal format. Ask for one typed reply covering every number (for example `1 Save, 2 Skip, 3 Edit: <change>`). A number the reply leaves out stays undecided: re-ask for it, never default it.
-6. Report: entries proposed, accepted, skipped. End it with the `count` lines: run `<python> <skill-dir>/scripts/dream-manifest.py count --state <config-repo>/memory/.dream-state.json --repo <config-repo>` (read-only) and print its `sweep due:` and `memory budget:` lines verbatim; on a non-zero exit or without an interpreter print `sweep due: unknown (<reason>)` and `memory budget: unknown (<reason>)`.
+6. Report: entries proposed, accepted, skipped. End it with the `count` lines: run `<python> <skill-dir>/scripts/dream-manifest.py count --state <home-memory>/.dream-state.json --repo <config-repo>` (read-only) and print its `sweep due:` and `memory budget:` lines verbatim; on a non-zero exit or without an interpreter print `sweep due: unknown (<reason>)` and `memory budget: unknown (<reason>)`.
 
 ---
 
