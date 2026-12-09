@@ -166,7 +166,7 @@ Silently load all three tiers at session start unless already delivered in full.
 
 Match entries to the active request and current governance. Recency alone does not establish relevance. Verify patterns against code and decisions against recent plans. Recheck flagged or expired entries. Surface failed verification and propose a correction under **Plan-less governance capture**. Refer human-attested contradictions to the user. For other base entries a contradicting source can reduce confidence for this session. Only the sweep demotes entries. For higher-order nodes apply **Support-set referential integrity** within the tier. Removal requires the sweep's user decision. See **Cross-type optional metadata** for outcome capture.
 
-For a recurring problem, search relevant lessons across configured stores with `shared/skills/qdream/scripts/recall-memory.py`. Verify the source entry before applying it and credit its workspace. When blocked or working in an unfamiliar area, delegate transcript lookup using `providers/*/steering/memory-sources.md`. Return only the answer.
+For recurring problems or questions about our tools, customers or prior correspondence, search across configured stores with the config repo's `shared/skills/qdream/scripts/recall-memory.py`. Use distinctive names or terms. Verify the source before applying it and credit its workspace or home. For a user-tracked case, follow its refresh instructions before answering: check incoming and sent mail, save each material change once in the owning case, and disclose incomplete coverage. When blocked or working in an unfamiliar area, delegate transcript lookup using `providers/*/steering/memory-sources.md`. Return only the answer.
 
 ### Authority hierarchy
 

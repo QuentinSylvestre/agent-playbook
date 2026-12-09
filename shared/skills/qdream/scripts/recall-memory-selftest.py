@@ -82,6 +82,40 @@ class RecallTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("0 of 0", result.stdout)
 
+    def test_subject_and_case_discovery_from_unrelated_workspace(self):
+        knowledge = self.org / "user/knowledge"
+        subject = knowledge / "subjects/Workbench.md"
+        case = knowledge / "cases/supplier-followup/Case.md"
+        write(subject, "# Workbench\nSee the workspace's release notes.\n")
+        self.add_memory(self.personal / "user", "Workbench preference", "Retain the old UI")
+        write(case, "# Northwind supplier review\nAwaiting approval for the inventory script.\n")
+        write(case.with_name("Notes.md"), "# Notes\nAn unrelated invoice\n")
+        for query, label, page in (("workbench", "subject", subject), ("northwind script", "case", case)):
+            hit = self.recall(self.private, "--limit", "1", query)
+            self.assertEqual(hit.returncode, 0, hit.stderr)
+            self.assertIn("Example | %s | %s:1 |" % (label, page.resolve()), hit.stdout)
+        self.assertIn("0 of 0", self.recall(self.private, "unrelated invoice").stdout)
+
+    def test_redirected_case_does_not_publish_an_external_result(self):
+        outside = self.root / "external-case"
+        write(outside / "Case.md", "# External results\n")
+        alias = self.org / "user/knowledge/cases/shortcut"
+        alias.parent.mkdir(parents=True)
+        try:
+            alias.symlink_to(outside, target_is_directory=True)
+        except OSError as exc:
+            if os.name != "nt":
+                raise
+            linked = subprocess.run(["cmd", "/c", "mklink", "/J", str(alias), str(outside)],
+                                    capture_output=True)
+            if linked.returncode:
+                self.skipTest("directory links unavailable: %s" % exc)
+        self.addCleanup(os.rmdir if os.name == "nt" else os.unlink, alias)
+        result = self.recall(self.private, "external results")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("0 of 0", result.stdout)
+        self.assertIn("redirected", result.stderr)
+
     def test_project_delivery_and_conflicted_owner(self):
         hook_path = ENGINE / "providers/claude/memory-load-hook.py"
         spec = importlib.util.spec_from_file_location("startup_hook", hook_path)

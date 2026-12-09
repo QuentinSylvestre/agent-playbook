@@ -117,6 +117,7 @@ def build_checks(repo, jobs):
     python("store-resolver-selftest", "selftest", qd + "store-resolver.py", "--selftest")
     python("memory-entries-selftest", "selftest", qd + "memory-entries.py", "--selftest")
     python("recall-memory-selftest", "selftest", qd + "recall-memory-selftest.py")
+    python("refresh-case-selftest", "selftest", qd + "refresh-case-selftest.py")
     python("venv-selfcheck-selftest", "selftest", qd + "venv-selfcheck.py", "--selftest")
     python("verify-stores-selftest", "selftest", qs + "verify-stores.py", "--selftest")
     python("verify-memory-selftest", "selftest", qs + "verify-memory.py", "--selftest")

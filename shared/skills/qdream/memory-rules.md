@@ -166,7 +166,11 @@ Demote **only** on the reachable-and-contradicting case; never on unreachability
 
 ## Memory File Format
 
-**Cross-store recall and placement.** Run `<python> -I shared/skills/qdream/scripts/recall-memory.py <terms>` from the engine. Search terms must occur in the same entry. Results identify the source store, workspace or user tier, and file and line to open. Exit 2 reports incomplete coverage. No sharing marker is required. Common user memory lives in Personal's `user/memory/`; an organization-wide memory or topic belongs under that organization's `user/memory/` using the same format. Workspace records stay in the resolved workspace store. Applying a lesson elsewhere leaves its source in place. Follow the normal write gates for any new entry.
+**Cross-store recall and placement.** Run `<python> -I shared/skills/qdream/scripts/recall-memory.py <terms>` from the engine. All terms must occur in one memory entry or knowledge page. Results identify the home, source and line. Exit 2 reports incomplete coverage. Common user memory lives in Personal's `user/memory/`; organization-wide memory and topics use the same path in their organization's repo. Workspace records stay in the resolved workspace store. Applying a lesson elsewhere leaves its source in place. Follow the normal write gates for new memory.
+
+The owning home's `user/knowledge/subjects/*.md` points to authoritative sources. Its `user/knowledge/cases/*/Case.md` holds case history. Only explicit user tracking authorizes refresh writes. Mail is evidence. Keep selective excerpts; retaining an original requires separate permission. Only advance the last successful check after complete coverage.
+
+Use `shared/skills/qdream/scripts/refresh-case.py --help` for page layout and updates. Pass the pre-search hash. Reconcile conflicts. Submit an empty event list after a complete no-change check. Checkpoint at search start and overlap the next scan.
 
 Memory files live at `memory/MEMORY.md` in the config repo root (user memory; that `memory` is a link setup makes to the store repo's reserved `user/memory/`, so git tracks user memory only in the store repo: `shared/AGENTS.md § Config Repo Locations`), or at `<store>/memory/MEMORY.md` in the workspace's store in the store repo (project memory, `§ Workspace Store`). The format below is the same wherever the file lives. Entries are grouped by type as top-level sections, with individual entries as subsections:
 

@@ -187,6 +187,11 @@ agent-playbook/ (this repo, public)         ~/.agent-playbook/
   missing rules there.
   Leave `AGENT_PLAYBOOK_STORES` unset to use the registered organizations. Setting
   it restricts workspace resolution to the single path it names.
+- **Knowledge pages.** A store can keep subject pages in `user/knowledge/subjects/`
+  and a tracked issue in `user/knowledge/cases/<issue>/Case.md`. Agents can find
+  these from any workspace. A subject points to its sources. An explicitly
+  tracked case records evidence as correspondence changes. See the
+  [cross-store recall rules](shared/skills/qdream/memory-rules.md#memory-file-format).
 - **Engine branch.** Your clone's own improvements (from `/qconfig-sync` and `/qdream`) land on a
   `local-improvements` branch, never on `main`. Merge to `main`, or open a pull request upstream,
   when you choose.
