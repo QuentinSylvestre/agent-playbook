@@ -413,9 +413,9 @@ def uncommitted_and_unpushed(root, rep, now):
             rep.warning("stores-repo  %d commit(s) not pushed, the oldest %s old -- run /qconfig-sync to push" % (len(times), _human(age)))
 
 
-def improvised_home_dirs(R, rep, home=None):
+def improvised_home_dirs(R, rep, roots):
     """WARN on a folder directly under ~/.agent-playbook that nothing owns. Read-only."""
-    home = home if home is not None else os.path.dirname(R.config_path())
+    home = os.path.dirname(R.config_path())
     if os.path.basename(home) != ".agent-playbook":
         return  # the pointer file was moved elsewhere (AGENT_PLAYBOOK_CONFIG): that folder is not the playbook's
     try:
@@ -424,6 +424,9 @@ def improvised_home_dirs(R, rep, home=None):
         return
     for name in names:
         if name.startswith(".") or name in KNOWN_HOME_DIRS or name.startswith(KNOWN_HOME_PREFIXES):
+            continue
+        folder = Path(home, name).resolve()
+        if any(folder == root or folder in root.parents for root in roots):
             continue
         if os.path.isdir(os.path.join(home, name)):
             rep.warning("%s  improvised folder -- temporary files belong in a store scratch folder "
@@ -798,7 +801,6 @@ def store_checks(R, root, rep, opts, repo, now):
         else:
             rep.good("stores/%s  %s" % (name, ident_text(idents[name])))
     uncommitted_and_unpushed(root, rep, now)
-    improvised_home_dirs(R, rep)
     if root == R.store_repo_root():
         origin_check(R, root, repo, rep)
     blocklist_check(root, repo, rep)
@@ -879,6 +881,8 @@ def run(argv, now=None):
             if os.path.isfile(os.path.join(str(root), ".git")) and rc not in (None, 0):
                 raise CouldNotRun("the store repo at %s is unusable: git cannot open it (a broken .git?)" % root)
             store_checks(R, root, rep, opts, repo, now)
+        if any(root.is_dir() for root in roots.values()):
+            improvised_home_dirs(R, rep, [root.resolve() for root in roots.values()])
         rep.add("verify-stores: ok=%d fail=%d warn=%d" % (rep.ok, rep.fail, rep.warn))
         # Every line, not only the BLOCKLIST check's: an ok: line prints a store's live identity, which can
         # name a listed host, so no line of this guard ever carries a BLOCKLIST term.
@@ -1371,6 +1375,12 @@ def _selftest_stores(R, tmp, chk, skips):
     os.environ["AGENT_PLAYBOOK_CONFIG"] = str(home_dir / "config")
     try:
         rc, out, _e = go(root)
+        team_root = home_dir / "organizations" / "team"
+        team_root.mkdir(parents=True)
+        sample = Report()
+        improvised_home_dirs(R, sample, [team_root.resolve()])
+        chk("registered organization storage is owned, unrelated scratch still warns",
+            len(sample.lines) == 1 and "p17" in sample.lines[0], repr(sample.lines))
     finally:
         os.environ["AGENT_PLAYBOOK_CONFIG"] = saved_cfg
     improvised = [ln for ln in out if "improvised folder" in ln]
