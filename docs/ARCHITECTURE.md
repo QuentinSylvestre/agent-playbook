@@ -9,11 +9,11 @@ vocabulary, see [GLOSSARY.md](GLOSSARY.md); for the authoritative rules, follow 
 | Place | What | Tracked by |
 |---|---|---|
 | The engine (this repo) | Governance (`shared/AGENTS.md`), skills, provider config, setup and guard scripts | this repo, public |
-| The store repo (`~/.agent-playbook/stores`) | Your user memory (`user/memory/`), and one store per workspace: its memory, plans, artifacts | your own private git repo |
+| Store repos | Workspace memory, plans and artifacts. Personal (default `~/.agent-playbook/stores`) also holds common user memory in `user/memory/`. | each repo has its own private Git history |
 | Provider config folders (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.kiro`, the Kiro IDE folder) | Links into the engine, plus files the apps own | not tracked |
 
 The pointer file `~/.agent-playbook/config` ties them together. Setup writes it (`root=` the
-engine, `stores=` the store repo, `stores_url=`, `engine_branch=`, `providers=`), and scripts read
+engine, `stores=` for Personal, optional `store.<organization>=` entries with absolute repo paths, `stores_url=`, `engine_branch=`, `providers=`), and scripts read
 it through the store resolver (`store-resolver.py paths`). Environment variables override it
 (`shared/AGENTS.md § Config Repo Locations`).
 
@@ -48,7 +48,7 @@ Memory sits below governance, never above it (`shared/AGENTS.md § Memory Manage
 
 1. **Governance**: `shared/AGENTS.md`, the skills, project `AGENTS.md` files.
 2. **User memory**: `memory/MEMORY.md` (and on-demand `memory/topics/*.md`), cross-project. In the
-   engine, `memory` is a gitignored link to the store repo's `user/memory/`, so the files are
+   engine, `memory` is a gitignored link to Personal's `user/memory/`, so the files are
    committed there.
 3. **Higher-order memory**: `memory/HIGHER_ORDER.md`, abstractions the sweep induces. Read-time advisory.
 4. **Project memory**: `<store>/memory/MEMORY.md` in the workspace's store.
@@ -70,7 +70,9 @@ A workspace's store is a directory `<name>-<hex>` in the store repo, identified 
 file: the folder's normalized git remote (plus a subpath), or `local <path>`. The store resolver
 (`shared/skills/qdream/scripts/store-resolver.py`) maps a folder to its store by reading `STORE`
 files, never by deriving a name. The engine repo is a workspace like any other: its own plans live
-in its store. The reserved `user/` directory holds user memory and is never a store.
+in its store. The reserved `user/` directory in Personal holds common user memory.
+
+Lookup searches the configured repos before creation. When a new workspace needs a home on a multi-store installation, the user chooses Personal, Common or a configured organization. Common and Personal keep distinct classifications in the same repo. An unavailable repo or a duplicate workspace identity blocks creation.
 
 ## The self-improvement loop
 
@@ -91,3 +93,20 @@ in its store. The reserved `user/` directory holds user memory and is never a st
 
 Memory health is measurable with `/qmemory-eval`. Entries are re-verified when something they
 depend on changes ("event-driven validity"), and expire on their own dates or conditions.
+
+## Moving a workspace store
+
+Use `setup/migrate_store.py` with the playbook Python interpreter. Register both local repositories first and pause writers to the workspace store, including sweeps and sync. For a new organization, start with a fresh local Git repository. Cloning the source repo would bring its history into the destination.
+
+```text
+python setup/migrate_store.py preview --from Personal --to Example --store <store-dir> --checkout <workspace>
+python setup/migrate_store.py apply --from Personal --to Example --store <store-dir> --checkout <workspace> --expect <preview-digest>
+python setup/migrate_store.py repair --from Personal --to Example --store <store-dir> --checkout <another-checkout>
+python setup/migrate_store.py rollback --from Personal --to Example --store <store-dir> --checkout <workspace> --checkout <another-checkout>
+```
+
+The preview lists source files, hashes and tracked notes that name the store directory or identity. Review those references and any mixed user memories separately. Reconcile untracked or missing source files before proceeding. Scratch stays with the source snapshot. Inspect the destination file list and both repos' path-scoped Git diffs before committing. Review the remote independently before publishing.
+
+The move verifies copied bytes, records the selected classification, publishes the destination, then retires the source to its Git metadata directory. A short interval with two active copies causes the resolver to refuse writes. Rerun `apply` with the same digest after an interruption. The backup and journal live under the source Git directory's `playbook-migrations/`; neither belongs to the published tree. The source Git history still contains its prior records.
+
+Pass each wired checkout with `--checkout` or run `repair` when it reopens. The helper updates existing generated wiring and preserves hand-edited files. Keep the original `--from` and `--to` arguments for rollback and repair. Rollback checks the destination against its cutover manifest. If it changed, save and reconcile the later writes separately, verify the original manifest contents at the destination, then retry. Review and commit the restored paths in both repos and verify the two Kiro targets again. A subsequent pilot starts with a fresh preview.
