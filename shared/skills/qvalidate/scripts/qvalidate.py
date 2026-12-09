@@ -348,7 +348,7 @@ def resolve_paths(o):
     base = os.path.basename(plan_abs)
     if not RE_PLAN_NAME.fullmatch(base) and not RE_ARCHIVE_NAME.fullmatch(base):
         raise Usage("not a project file (basename must match ^[0-9]{6}_[A-Z0-9_]+\\.md$): %s" % base)
-    if RE_DONE.search(plan_abs):
+    if RE_DONE.search(os.path.normcase(plan_abs)):
         raise Usage("archived plans under plans/done/ are not validated: %s" % plan_abs)
     plan_root = plan_root_arg if plan_root_arg != "" else os.path.dirname(plan_abs)
     code_root = project_root if project_root != "" else plan_root
@@ -1472,6 +1472,18 @@ def selftest():
                     lines[-1:] == ["SUMMARY\tpass=%d warn=%d fail=%d" % (n["PASS"], n["WARN"], n["FAIL"])], repr(lines))
             if case["name"] == "help":
                 chk("help: prints the header", text.startswith("qvalidate.py -- deterministic validator") and "--selftest" in text)
+
+        if os.name == "nt":
+            archive = os.path.join(tmp, "plans", "done")
+            archived_plan = _copy_fixture("time-suffix", archive)
+            alias = os.path.join(tmp, "PLANS", "DONE", os.path.basename(archived_plan))
+            if os.path.isfile(alias):
+                rc, out, err = _run_py([alias], {}, tmp)
+                chk("Windows archive alias is rejected before validation",
+                    rc == 2 and out == b"" and b"archived plans under plans/done/" in err,
+                    "exit %s, stdout %r, stderr %r" % (rc, out, err))
+            else:
+                skips.append("archive alias: temporary directory is case-sensitive")
 
         # --- exit 2 on an unexpected error, keeping the lines already printed (in process) ---
         plan = _copy_fixture("clean", os.path.join(tmp, "boom"))
