@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search canonical memory entries across configured stores without creating or updating anything."""
+"""Search memory entries, subjects and cases across configured stores without writing."""
 import argparse
 import importlib.util
 from pathlib import Path
@@ -21,6 +21,45 @@ def local_path(root, path):
     return path
 
 
+def knowledge_matches(root, user_dir, name, terms, problems):
+    """Read subject and case pages only. Sibling notes and attachments stay on demand."""
+    knowledge = root / user_dir / "knowledge"
+    for folder, label in (("subjects", "subject"), ("cases", "case")):
+        try:
+            children = list(local_path(root, knowledge / folder).iterdir())
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, RuntimeError) as exc:
+            problems.append("%s: %s" % (name, exc))
+            continue
+        for child in children:
+            try:
+                if label == "subject":
+                    if child.suffix.casefold() != ".md":
+                        continue
+                    page = child
+                else:
+                    if not local_path(root, child).is_dir():
+                        continue
+                    page = child / "Case.md"
+                if not local_path(root, page).is_file():
+                    continue
+                content = page.read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
+                problems.append("%s: %s" % (name, exc))
+                continue
+            line, title = next(((n, s[2:].strip()) for n, s in enumerate(content.splitlines(), 1)
+                                if s.startswith("# ") and s[2:].strip()), (1, child.stem))
+            names = (title + "\n" + child.stem).casefold()
+            words = names + "\n" + content.casefold()
+            if all(term in words for term in terms):
+                # A named page is the entry point even when many memory headings mention it.
+                score = sum(term in names for term in terms)
+                if score == len(terms):
+                    score += 1
+                yield (-score, name, label, str(page), line, title)
+
+
 def search(resolver, parser, terms):
     matches, problems = [], []
     for name, root in resolver.store_roots().items():
@@ -30,6 +69,7 @@ def search(resolver, parser, terms):
             continue
         for directory, reason in invalid:
             problems.append("%s/%s: %s" % (name, directory.name, reason))
+        matches.extend(knowledge_matches(root, resolver.USER_DIR, name, terms, problems))
         sources = [(root / resolver.USER_DIR, "user memory")]
         sources.extend((directory, resolver.store_key(identity)) for directory, identity in stores)
         for directory, label in sources:
@@ -64,7 +104,7 @@ def search(resolver, parser, terms):
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("terms", nargs="+", help="match every term in the same entry, ignoring case")
+    cli.add_argument("terms", nargs="+", help="match every term in one memory entry or knowledge page, ignoring case")
     cli.add_argument("--limit", type=int, default=5)
     args = cli.parse_args(argv)
     terms = {term.casefold() for arg in args.terms for term in arg.split()}
