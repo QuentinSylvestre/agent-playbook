@@ -117,6 +117,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import functools
 import hashlib
 import os
@@ -132,7 +133,7 @@ STORE_FILE = "STORE"
 KINDS = ("memory", "plans", "explanations", "artifacts")
 # Reserved top-level directory of the store repo holding user-tier state (user/memory/); never a store.
 USER_DIR = "user"
-STATUSES = ("found", "created", "none", "failed")
+STATUSES = ("found", "created", "none", "failed", "choice-needed")
 
 # How long find waits for an empty (creation in progress) STORE before treating it as invalid,
 # and the age after which an empty STORE is abandoned and is invalid at once (no wait).
@@ -486,7 +487,11 @@ def read_config():
             continue
         k, sep, v = t.partition("=")
         k, v = k.strip(), v.strip()
-        if not sep or k not in CONFIG_KEYS or not v:
+        if k.startswith("store.") and (not k[6:].strip() or not sep or not v
+                or any(prev.casefold() == k.casefold() for prev in out)):
+            problems.append("%s:%d: invalid named store registration" % (path, n))
+            continue
+        if not sep or (k not in CONFIG_KEYS and not k.startswith("store.")) or not v:
             problems.append("%s:%d: ignored malformed line (expected one of %s=<value>)"
                             % (path, n, "/".join(CONFIG_KEYS)))
             continue
@@ -513,6 +518,76 @@ def _stores_root() -> Path:
     if env:
         return _as_root(env)
     return Path(os.path.join(_home_verbatim(), ".agent-playbook", "stores"))
+
+
+def validate_named_roots(roots, engine):
+    """Named homes must have separate working trees and Git histories, including from the engine."""
+    paths, histories = {}, {}
+    for label, value in ([("playbook engine", engine)] if engine else []) + list(roots.items()):
+        if _is_unc(str(value)):
+            raise ValueError("network repository paths are unsupported: %s" % value)
+        path = os.path.normcase(os.path.realpath(value))
+        for other, other_label in paths.items():
+            if os.path.splitdrive(path)[0] != os.path.splitdrive(other)[0]:
+                continue
+            if os.path.commonpath([path, other]) in (path, other):
+                raise ValueError("repository paths overlap: %s and %s" % (label, other_label))
+        paths[path] = label
+        gitdir = os.path.join(path, ".git")
+        if not os.path.lexists(gitdir):
+            continue  # callers report unavailable roots; setup preserves offline registrations
+        if os.path.isfile(gitdir):
+            directive = _read_text(gitdir).strip()
+            if not directive.startswith("gitdir: ") or _is_unc(directive[8:]):
+                raise ValueError("invalid or unsupported gitdir for %s" % label)
+            gitdir = os.path.join(path, directive[8:])
+            if not os.path.isdir(gitdir):
+                raise ValueError("Git directory unavailable for %s" % label)
+        common = _common_dir(gitdir)
+        if _is_unc(common):
+            raise ValueError("network Git directory is unsupported for %s" % label)
+        if not os.path.isdir(common):
+            raise ValueError("common Git directory unavailable for %s" % label)
+        common = os.path.normcase(os.path.realpath(common))
+        if common in histories:
+            raise ValueError("repositories share Git history: %s and %s" % (label, histories[common]))
+        histories[common] = label
+
+
+def store_roots():
+    """Configured display names and absolute repo paths. An explicit stores override isolates one root."""
+    override = os.environ.get("AGENT_PLAYBOOK_STORES")
+    if override:
+        return {"Personal": _as_root(override)}
+    cfg, problems = read_config()
+    if any("invalid named store" in p or "cannot read " in p for p in problems):
+        raise ValueError("; ".join(problems))
+    roots = {"Personal": _as_root(cfg.get("stores") or os.path.join(_home_verbatim(), ".agent-playbook", "stores"))}
+    for key, value in cfg.items():
+        if not key.startswith("store."):
+            continue
+        name = key[6:]
+        if (not name.strip() or name.strip() != name or name.casefold() in ("personal", "common")
+                or not os.path.isabs(value) or _is_unc(value) or any(ord(ch) < 32 for ch in name)
+                or (os.name == "nt" and not os.path.splitdrive(value)[0])):
+            raise ValueError("invalid named store registration: %s" % key)
+        root = _as_root(value)
+        roots[name] = root
+    if len(roots) > 1:
+        validate_named_roots(roots, playbook_root())
+    return roots
+
+
+def _select_home(home, roots):
+    if home is None and len(roots) > 1:
+        return None, None, Result("choice-needed", reason="choose --home from: %s" % ", ".join(["Personal", "Common", *list(roots)[1:]]))
+    label = "Personal" if home is None else str(home)
+    if label.casefold() == "common":
+        return "Common", roots["Personal"], None
+    for name, root in roots.items():
+        if label.casefold() == name.casefold():
+            return name, root, None
+    return None, None, Result("failed", reason="unknown store home: %s" % label)
 
 
 def playbook_root() -> Path:
@@ -572,7 +647,7 @@ def _is_config_repo(top):
 
 
 def _exact_stop_set() -> set:
-    s = {_home_cmp(), _agent_playbook_cmp(), _cmp(str(_stores_root()))}
+    s = {_home_cmp(), _agent_playbook_cmp(), *(_cmp(str(r)) for r in store_roots().values())}
     s.update(_temp_dirs())
     s.update(_downloads_dirs())
     return s
@@ -595,7 +670,7 @@ def _no_create_reason(c: str) -> str:
     for t in _temp_dirs():
         if _under(c, t):
             return "the system temp directory"
-    if _under(c, _agent_playbook_cmp()) or _under(c, _cmp(str(_stores_root()))):
+    if _under(c, _agent_playbook_cmp()) or any(_under(c, _cmp(str(r))) for r in store_roots().values()):
         return "~/.agent-playbook"
     for d in _downloads_dirs():
         if _under(c, d):
@@ -1058,7 +1133,9 @@ def _check_root(root):
 
 def scan_stores(root=None):
     """(status, valid [(dir, Identity)], invalid [(dir, reason)], reason). Read-only."""
-    root = Path(root) if root else _stores_root()
+    if root is None:
+        return _combined_scan(scan_stores)
+    root = Path(root)
     why = _check_root(root)
     if why:
         return ("failed", [], [], why)
@@ -1107,6 +1184,26 @@ _SCAN_CACHE = {}  # str(root) -> (monotonic time the scan started, fingerprint, 
 _SCAN_LOCK = threading.Lock()
 
 
+def _combined_scan(scan):
+    try:
+        roots = store_roots()
+    except (OSError, ValueError) as exc:
+        return "failed", [], [], str(exc)
+    valid, invalid, seen = [], [], {}
+    for name, root in roots.items():
+        status, entries, malformed, reason = scan(root)
+        if status != "ok":
+            return "failed", [], [], reason if len(roots) == 1 else "%s store unavailable: %s" % (name, reason)
+        for directory, identity in entries:
+            key = id_key(identity)
+            if key in seen and seen[key] != root:
+                return "failed", [], [], "duplicate workspace identity across store repos: %s and %s" % (seen[key], root)
+            seen[key] = root
+        valid.extend(entries)
+        invalid.extend(malformed)
+    return "ok", valid, invalid, ""
+
+
 def _scan_fingerprint(root):
     """A tuple that changes when the store root's listing or any STORE file changes, or None when it cannot be taken."""
     try:
@@ -1138,7 +1235,9 @@ def _invalidate_scan_cache():
 
 def _scan_cached(root=None, fresh=False):
     """scan_stores' answer, reused while the cache conditions above hold. `fresh` always rescans (and refreshes the cache)."""
-    r = Path(root) if root else _stores_root()
+    if root is None:
+        return _combined_scan(lambda path: _scan_cached(path, fresh))
+    r = Path(root)
     key = str(r)
     fp = None if _is_unc(key) else _scan_fingerprint(r)  # a network root is never touched here: scan_stores refuses it
     started = time.monotonic()
@@ -1148,7 +1247,7 @@ def _scan_cached(root=None, fresh=False):
         if hit is not None and hit[1] == fp and started - hit[0] < SCAN_CACHE_SECONDS:
             st, valid, invalid, why = hit[2]
             return (st, list(valid), list(invalid), why)
-    res = scan_stores() if root is None else scan_stores(root)
+    res = scan_stores(root)
     # Only a clean success is kept. An empty STORE still being written is not final, so it is not kept either.
     if (fp is not None and res[0] == "ok" and not any(w.startswith("empty STORE (creation") for _d, w in res[2])
             and SCAN_CACHE_SECONDS > 0):
@@ -1364,7 +1463,7 @@ def _clean_stale_tmp(d: Path) -> None:
                 pass
 
 
-def _create_store(i, root: Path) -> "Result":
+def _create_store(i, root: Path, classification=None) -> "Result":
     bad = _writable(i)
     if bad:
         return Result("failed", None, reason=bad)
@@ -1377,6 +1476,15 @@ def _create_store(i, root: Path) -> "Result":
             return Result("failed", None, reason=why)
         os.makedirs(str(d), exist_ok=True)
         _clean_stale_tmp(d)
+        if classification is not None:
+            # Publish classification before STORE makes the new directory discoverable.
+            try:
+                with (d / "CLASSIFICATION").open("x", encoding="utf-8") as record:
+                    record.write(classification + "\n")
+            except FileExistsError:
+                marker = d / "CLASSIFICATION"
+                if marker.is_symlink() or marker.read_text(encoding="utf-8") != classification + "\n":
+                    return Result("failed", reason="conflicting incomplete store classification at %s" % d)
         got = _publish(d, _store_text(i))
         if got == "published":
             _invalidate_scan_cache()  # a store was just created: no cached scan may outlive that
@@ -1402,7 +1510,7 @@ _AT_NOT_REACHABLE = ("at=%s is outside the walk of %s (the folder and its ancest
 
 
 @_safe
-def find_or_create(folder, kind="memory", at=None):
+def find_or_create(folder, kind="memory", at=None, home=None):
     """find; when no store exists at or above the session folder, create one at that folder itself.
 
     The lookup always starts from `folder`. `at` (only when the user said so) moves the creation
@@ -1437,11 +1545,49 @@ def find_or_create(folder, kind="memory", at=None):
     why = _no_create_reason(loc.paths[idx])
     if why:
         return Result("none", None, reason="no store is created under %s" % why)
-    return _create_store(loc.levels[idx], _stores_root())
+    roots = store_roots()
+    name, root, error = _select_home(home, roots)
+    if error is not None:
+        return error
+    if len(roots) == 1 and home is None:
+        return _create_store(loc.levels[idx], root)
+    with _creation_lock(roots["Personal"]):
+        result, _ = _find(folder, kind, fresh=True)
+        if result.status != "none":
+            return result
+        return _create_store(loc.levels[idx], root, name)
+
+
+@contextlib.contextmanager
+def _creation_lock(personal):
+    """Serialize first-home decisions across processes. The OS releases the lock on exit or crash."""
+    gitdir = personal / ".git"
+    if gitdir.is_file():
+        directive = gitdir.read_text(encoding="utf-8").strip()
+        if not directive.startswith("gitdir: "):
+            raise ValueError("invalid store repo gitdir: %s" % gitdir)
+        gitdir = personal / directive[8:]
+    # The permanent lock file is Git metadata, outside the tracked workspace.
+    with (Path(_common_dir(str(gitdir))) / "playbook-create.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
 @_safe
-def would_create_path(folder, kind="memory"):
+def would_create_path(folder, kind="memory", home=None):
     """Read-only mirror of find_or_create (without `at`): the same (status, path), with nothing written.
 
     A 'created' status here means find_or_create would create that directory (it need not exist yet).
@@ -1458,7 +1604,10 @@ def would_create_path(folder, kind="memory"):
     bad = _writable(loc.levels[0])
     if bad:
         return Result("failed", None, reason=bad)
-    state, d, why = _plan_dir(_stores_root(), loc.levels[0])
+    _name, root, error = _select_home(home, store_roots())
+    if error is not None:
+        return error
+    state, d, why = _plan_dir(root, loc.levels[0])
     if state == "failed":
         return Result("failed", None, reason=why)
     return Result("found" if state == "hit" else "created", d)
@@ -1574,7 +1723,7 @@ def parse_store_key(text):
 
 
 @_safe
-def create(folder, subpath=None):
+def create(folder, subpath=None, home=None):
     """Migration only: create (or find) the store keyed to folder's repo plus an explicit subpath.
 
     Bypasses the no-create roots, because the migration names its sources explicitly. Remote repos:
@@ -1600,7 +1749,20 @@ def create(folder, subpath=None):
             keyed = os.path.join(_verbatim(folder), sub) if sub else _verbatim(folder)
             keyed = _verbatim(keyed)
             base = Identity("local", _cmp(keyed), "", _keyname(keyed), None)
-    root = _stores_root()
+    roots = store_roots()
+    if len(roots) > 1 or home is not None:
+        with _creation_lock(roots["Personal"]):
+            status, valid, invalid, reason = scan_stores()
+            if status != "ok":
+                return Result("failed", reason=reason)
+            existing = _match(valid, [base])
+            if existing is not None:
+                return Result("found", existing)
+            name, root, error = _select_home(home, roots)
+            if error is not None:
+                return error
+            return _create_store(base, root, name)
+    root = roots["Personal"]
     why = _check_root(root)
     if why:
         return Result("failed", None, reason=why)
@@ -1879,8 +2041,8 @@ def _scratch_root_problem(root):
     <store repo>/<store>/scratch or ~/.agent-playbook/scratch: a link at any level below those is refused."""
     root = Path(root)
     real = os.path.normcase(os.path.realpath(str(root)))
-    allowed = (os.path.join(os.path.realpath(str(_stores_root())), root.parent.name, SCRATCH_DIR),
-               os.path.join(os.path.realpath(_home_verbatim()), ".agent-playbook", SCRATCH_DIR))
+    allowed = [os.path.join(os.path.realpath(r), root.parent.name, SCRATCH_DIR) for r in store_roots().values()]
+    allowed.append(os.path.join(os.path.realpath(_home_verbatim()), ".agent-playbook", SCRATCH_DIR))
     if real not in [os.path.normcase(a) for a in allowed]:
         return "resolves to %s, which is not a scratch root" % real
     if _scratch_is_link(root) or not os.path.isdir(str(root)):
@@ -2049,8 +2211,8 @@ def scratch_close(plan_path):
             return [_scratch_row("FAILED", plan, note="the project file is still there: archive it first")]
         store = plan.parent.parent
         name = plan.stem
-        inside = os.path.normcase(os.path.realpath(str(store))) == os.path.normcase(
-            os.path.join(os.path.realpath(str(_stores_root())), store.name))
+        inside = any(os.path.normcase(os.path.realpath(str(store))) == os.path.normcase(
+            os.path.join(os.path.realpath(str(r)), store.name)) for r in store_roots().values())
         if plan.parent.name != "plans" or not inside or not (store / STORE_FILE).is_file() or not _scratch_name_ok(name):
             return []
         root = store / SCRATCH_DIR
@@ -2078,14 +2240,14 @@ def _emit_scratch_rows(rows) -> int:
 # CLI
 # ---------------------------------------------------------------------------
 
-_EXIT = {"found": 0, "created": 0, "none": 3, "failed": 2}
+_EXIT = {"found": 0, "created": 0, "none": 3, "failed": 2, "choice-needed": 4}
 
 
 def _emit(res: Result, is_identity: bool = False) -> int:
     code = _EXIT[res.status]
     if res.notice:
         print(res.notice, file=sys.stderr)
-    if res.status == "failed":
+    if res.status in ("failed", "choice-needed"):
         print("store-resolver: " + (res.reason or "failed"), file=sys.stderr)
     elif res.status == "none":
         # stdout stays empty (exit 3 is the answer); the reason tells a skill caller why there is no store
@@ -2138,7 +2300,8 @@ def _main(argv=None) -> int:
     ap.add_argument("--selftest", action="store_true", help="run the fixture tests")
     sub = ap.add_subparsers(dest="cmd")
     for name, extra in (("find", "kind"), ("find-or-create", "kind-at"), ("would-create", "kind"),
-                        ("identity", ""), ("list", "nofolder"), ("resolve", "kind"), ("paths", "nofolder")):
+                        ("identity", ""), ("list", "nofolder"), ("resolve", "kind"), ("paths", "nofolder"),
+                        ("store-roots", "nofolder")):
         sp = sub.add_parser(name)
         if extra != "nofolder":
             sp.add_argument("folder")
@@ -2147,6 +2310,8 @@ def _main(argv=None) -> int:
         if extra == "kind-at":
             sp.add_argument("--at", default=None,
                             help="create at this ancestor of the folder (only when the user said so)")
+        if name in ("find-or-create", "would-create"):
+            sp.add_argument("--home", help="Personal, Common, or a configured organization")
     sp = sub.add_parser("scratch", help="create and print the scratch folder for a folder")
     sp.add_argument("folder")
     sp.add_argument("name", help="the plan slug, or <YYMMDD>-<topic> for plan-less work")
@@ -2162,11 +2327,18 @@ def _main(argv=None) -> int:
         return _emit(scratch_folder(args.folder, args.name))
     if args.cmd == "scratch-clean":
         return _emit_scratch_rows(scratch_close(args.plan) if args.plan else scratch_clean())
+    if args.cmd == "store-roots":
+        for name, path in store_roots().items():
+            print("%s\t%s" % (name, path))
+        return 0
     if args.cmd == "paths":
         # tab-separated name, value: where this machine keeps the engine, the store repo and user memory
         root = playbook_root()
         print("root\t%s" % (root if root else ""))
         print("stores\t%s" % _stores_root())
+        for name, path in store_roots().items():
+            if name != "Personal":
+                print("store.%s\t%s" % (name, path))
         print("user_memory\t%s" % user_memory_dir())
         print("engine_branch\t%s" % engine_branch())
         print("config\t%s" % _config_path())
@@ -2194,8 +2366,8 @@ def _main(argv=None) -> int:
     if args.cmd == "find":
         return _emit(find(args.folder, args.kind))
     if args.cmd == "would-create":
-        return _emit(would_create_path(args.folder, args.kind))
-    return _emit(find_or_create(args.folder, args.kind, args.at))
+        return _emit(would_create_path(args.folder, args.kind, args.home))
+    return _emit(find_or_create(args.folder, args.kind, args.at, args.home))
 
 
 def main(argv=None) -> int:

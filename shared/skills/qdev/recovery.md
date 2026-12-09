@@ -12,3 +12,11 @@
 | Mid-phase, sub-agent committed but never returned (in-session) | The phase has a new code commit from the sub-agent, but its return never arrived (quota, harness exit). | Verify the commit's output, as in the results-based row: read its diff against the phase spec and run the phase's verification commands. If complete and green, write the plan notes from the diff with an authorship note (sub-agent-committed; notes orchestrator-written after a lost return) and proceed to the normal review step. If incomplete, re-spawn with that commit named in the brief as the starting point. |
 
 Cited from `SKILL.md` Step 1 (rows 1-2) and Step 4 (rows 3-6).
+
+## Handoff ingestion
+
+Check the in-plan `## Handoff` and the most recent `.handoff-*.md` by filename date directly under the resolved project-file root. Before consuming or deleting a standalone file, match its header or Suggested next line to the plan filename or title. An ad-hoc handoff qualifies only when no other in-progress plan is a closer match. Leave unrelated files untouched and tell the user. If both belong to this plan, consume the in-plan handoff and remove its superseded standalone counterpart.
+
+Compare the `Handoff written` timestamp to the latest implementation log entry. On the same date, obtain the committer time of the commit adding that entry (`git log --format=%cI -S"<heading>" --reverse -- <project-file>`, first match). If the handoff is older, tied, or a same-day tie cannot be resolved, use the implementation log as current and the handoff as background.
+
+Before removal, carry outstanding Parked items into the next implementation entry or, if no phase remains, the latest entry under `Carried forward from handoff:`. Avoid duplicating an existing block on retry. Remove the in-plan section through the next level-two heading (exclusive) or EOF, or delete the matched standalone file. Report successful ingestion, staleness or removal failure. A failed removal does not block execution.

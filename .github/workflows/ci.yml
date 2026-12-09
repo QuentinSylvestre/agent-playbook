@@ -30,6 +30,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Replay playbook evaluation fixtures
+        run: python -I evals/playbook-eval.py replay
+
+      - name: Test playbook evaluation and episode fixtures
+        run: python -I -m unittest discover -s evals
+
       # Setup runs for real into a throwaway home: --yes creates a local store repo seeded with
       # empty user memory, switches the checkout to the engine branch and deploys every provider.
       # The dry run before it must succeed and change nothing. Setup never links the repo's memory

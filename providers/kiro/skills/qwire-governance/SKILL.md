@@ -130,6 +130,8 @@ The pointer alone was the whole wiring until 2026-08-15. It is kept because the 
 
 In both steps, never retry with another tool and never make the store directory by hand: exit 2 means the store repo could not be read, and a hand-made directory could duplicate a store that exists. Do not use the `resolve` subcommand here. It answers for one artifact class, prints `<source>`, a tab and `<path>`, and reports a store only when that class holds content, so it cannot find a store that is still empty.
 
+Exit 4 asks for the workspace's first classification. Present the resolver's choices and rerun `find-or-create` with the user's `--home` selection.
+
 The result is `<store-path-native>`, the store directory as an absolute native path. A store the call just created is one new `STORE` file in the store repo; it stays uncommitted until `/qconfig-sync` Step 2b commits it, so tell the user.
 
 #### Step 3b.1 — the pointer
@@ -180,6 +182,8 @@ The file is written as an instruction rather than a description because the read
 **The content stays a pure function of `<store-path>`.** The paragraph about `__store_memory__.md` is unconditional prose — it describes the wiring, not the observed state — so the pointer is byte-identical whether or not the symlink was created. Content that varied with the symlink's presence would make a legitimate re-run read as a conflict under the idempotency check below.
 
 **A pointer written from an earlier template differs from this one**, so the idempotency check below reports it as a conflict. Delete it and re-run.
+
+For an already-wired checkout after a named-store migration, run the migration's `repair --checkout` operation first (see `docs/ARCHITECTURE.md § Moving a workspace store`). It verifies workspace identity and compares the pointer and link against both the previous and current generated targets before repairing them. This applies to a second checkout opened after cutover or rollback. Preserve any hand-edited conflict for the user.
 
 **Idempotency — reuse Step 5's byte-equality short-circuit; do not add a second predicate.** Compute the would-be content first, then:
 

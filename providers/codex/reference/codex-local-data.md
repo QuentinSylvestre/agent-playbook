@@ -2,7 +2,7 @@
 
 > **Reference only — not deployed.** What Codex (CLI, VS Code extension, desktop app) keeps on disk on
 > Windows, and what of it is keyed by a workspace path. **Read when** reading Codex's session store or
-> moving a workspace (`shared/skills/qmigrate-workspace/SKILL.md`).
+> moving a workspace.
 >
 > The measured record shapes, the writer lock, token records, process shape and read costs live in the
 > PowerAtlas repository's `docs/KNOWLEDGE.md` (section "Codex sessions", codex 0.159.2, 2026-10-01 and

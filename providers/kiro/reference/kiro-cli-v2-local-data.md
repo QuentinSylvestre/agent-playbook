@@ -149,5 +149,4 @@ the moved tree. A v2 session follows a workspace move when:
 
 **The `cwd` value is JSON-escaped on disk** (`C:\\Users\\...`). A search for the single-backslash form
 finds nothing and reads as "no v2 sessions here"; that is exactly how these 2,313 were first missed.
-Parse the `.json` (it is small and flat) or search the escaped form. Procedure and scripts:
-`shared/skills/qmigrate-workspace/SKILL.md`.
+Parse the `.json` (it is small and flat) or search the escaped form.

@@ -152,7 +152,7 @@ When the installed version differs from the ledger's, the line says so and the c
 | Memory | `/qdream` (the consolidation sweep), `/qmemory-eval` (memory health metrics), `/qextract` (mine an article or repo for playbook improvements) |
 | Delegation | `/qclaude-delegate`, `/qkiro-delegate` (hand a well-specified task to another agent and verify it), `/qauto-research` (autonomous experiment loop) |
 | Output | `/qexplain-change` (HTML review brief of a diff: brief, optional walkthrough, D2 maps with tours, file summary, diff review with word-level marks, syntax colours, changed functions and their callers; the reader comments on the page, its diagrams and their sources, edits a diagram's source, copies the feedback for any agent or saves the comments into the page file, and replies in threads with the agent), `/qvisualize` (interactive charts and diagrams), `/qdocument-interaction` (Word, PDF, PowerPoint, Excel), `/qicon-design` |
-| Maintenance | `/qconfig-sync` (pull, verify the deployment, push), `/qmigrate-workspace` (move a workspace folder, Windows), `/qutilities-disk-cleanup` |
+| Maintenance | `/qconfig-sync` (pull, verify the deployment, push), `/qutilities-disk-cleanup` |
 
 Kiro also gets `/qwire-governance`, `/qrecover-file`, `/qfewer-permission-prompts` and `/qslidedeck` (self-contained HTML slide decks with scripted layout checks).
 
@@ -167,13 +167,26 @@ agent-playbook/ (this repo, public)         ~/.agent-playbook/
                                                            user/memory/       your user memory
                                                            <workspace>-<id>/  per-project memory, plans,
                                                                               gitignored scratch/
-                                                         config    (pointer file: root=, stores=)
+                                                         config    (root=, stores=, optional store.<name>=)
 ```
 
 - **Store repo.** Your memory, plans and artifacts never live in this repo. They live in a private
-  git repo of your own at `~/.agent-playbook/stores`: one store per workspace, plus `user/` for
+  git repo of your own at `~/.agent-playbook/stores` by default: one store per workspace, plus `user/` for
   your cross-project memory. Setup can create it locally; push it to a private remote to keep it
   across machines.
+- **Organization stores.** Personal and Common share the repo recorded by `stores=`.
+  To register a separate local Git worktree for an organization, run
+  `./setup.sh --store "Example Team=/absolute/path/to/team-records"` or
+  `.\setup.ps1 -Store "Example Team=C:\Records\team"`. Supply one `--store` per
+  organization, or an array of entries to PowerShell's `-Store`. Setup records each
+  path as `store.<organization>=` in the pointer file and retains it on later runs.
+  Choose a repo with its own Git history, outside Personal and the engine. Explicit
+  registration seeds missing `user/memory/MEMORY.md` and `HIGHER_ORDER.md` from
+  `templates/memory/`. A fresh `.gitignore` excludes `user/memory/.dream-journal.jsonl`,
+  `*/STORE.tmp-*` and `*/scratch/`. If you already have a `.gitignore`, add any
+  missing rules there.
+  Leave `AGENT_PLAYBOOK_STORES` unset to use the registered organizations. Setting
+  it restricts workspace resolution to the single path it names.
 - **Engine branch.** Your clone's own improvements (from `/qconfig-sync` and `/qdream`) land on a
   `local-improvements` branch, never on `main`. Merge to `main`, or open a pull request upstream,
   when you choose.
@@ -195,6 +208,46 @@ More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the vocabulary in
 Windows is the main platform and Linux is supported. The scripts and their selftests run on both in CI, but a full `/qdream` sweep has been exercised on Windows only. macOS is untested: setup should work there, but expect rough edges. Kiro and Windows get the most day-to-day use.
 
 ## Contributing
+
+Playbook Evals checks whether a governance change preserves a behavior. From the
+repo root, run `python -I evals/playbook-eval.py replay` to check the graders
+against saved answers. CI runs this offline. To run a paid, tool-free comparison:
+
+```text
+python -I evals/playbook-eval.py compare --base 67f763d^ --candidate 67f763d --config claude:claude-sonnet-5-5:medium --case review-defect --case review-clean --max-calls 4 --output review.jsonl
+python -I evals/playbook-eval.py report review.jsonl
+python -I evals/playbook-eval.py replay review.jsonl
+```
+
+Revision mode sends the selected revisions' shared governance and, for review
+cases, the primary review skill to the selected provider. Use `--control` in
+place of both revisions to send synthetic instructions only. Each arm gets the
+same empty fixture memory tiers and supplied observations in a fresh session.
+The cases test interpretation of those observations and the supplied diff.
+Production memory loading, live tool use and reviewer delegation require separate
+end-to-end tests. Repeat `--config` to compare multiple configurations. The call
+cap counts sessions. Provider pricing and subscription limits apply separately.
+Keep the JSONL private: it contains each prompt, answer, verdict and available
+usage. Claude's dollar figure is an API-equivalent estimate. A live exit of 1
+flags a failed or ambiguous answer and 2 indicates an operational error.
+
+To measure what supplied memory changes, run the four synthetic memory cases at
+one governance revision. Each pair gets the same task. One arm receives empty
+tiers and the other receives fixture memory. The report scores whether the
+answer is justified by the available evidence and whether it resolves the task.
+For example, abstaining when a preference is missing passes the evidence check
+and leaves the preference unresolved.
+
+```text
+python -I evals/playbook-eval.py compare --memory-at HEAD --config claude:claude-sonnet-5-5:medium --max-calls 8 --output memory.jsonl
+python -I evals/playbook-eval.py report memory.jsonl
+```
+
+The offline episode experiment compares the latest 50 records with a selector
+that reserves up to five places for older relevant records under the same word
+budget. Run `python -I evals/episode_trial.py --sensitivity` to see how changes
+in query wording affect recovery of a correction. The workspace map and ledger
+are synthetic.
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Every change goes through a
 pull request with sign-off (DCO) and green CI. Security issues: [SECURITY.md](SECURITY.md).

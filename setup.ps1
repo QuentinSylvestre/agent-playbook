@@ -9,6 +9,7 @@ param(
     [switch]$DryRun,
     [switch]$Yes,
     [string]$StoresUrl = "",
+    [string[]]$Store = @(),
     [switch]$NoStores,
     [switch]$Uninstall,
     [switch]$Purge,
@@ -32,6 +33,7 @@ Deploys agent-playbook into the AI providers you choose. Safe to re-run.
                     in ~\.gemini\settings.json, with or without -Yes; when it cannot edit
                     that file (comments in it, say), it prints the line to add by hand.
   -StoresUrl URL    clone the store repo from URL when it is missing.
+  -Store NAME=PATH  register an existing local Git repo; pass an array for multiple organizations.
   -NoStores         do not set up a store repo (memory is disabled until you do).
   -Uninstall        remove what setup deployed for the chosen providers: links into
                     this repo, the files it wrote and you did not edit (by the deploy
@@ -84,6 +86,7 @@ if ($Providers) { $pass += @('--providers', $Providers) }
 if ($DryRun) { $pass += '--dry-run' }
 if ($Yes) { $pass += '--yes' }
 if ($StoresUrl) { $pass += @('--stores-url', $StoresUrl) }
+foreach ($entry in $Store) { $pass += @('--store', $entry) }
 if ($NoStores) { $pass += '--no-stores' }
 if ($Uninstall) { $pass += '--uninstall' }
 if ($Purge) { $pass += '--purge' }

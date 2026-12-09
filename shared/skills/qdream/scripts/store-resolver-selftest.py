@@ -2300,6 +2300,67 @@ def _run_selftest() -> int:
         else:
             skip("scratch-clean:a-junction-inside-does-not-reach-its-target", "no junction on this system")
 
+        # Registered roots participate in one lookup; an explicit override still isolates one root.
+        from concurrent.futures import ThreadPoolExecutor
+        personal = w.new_stores()
+        north = w.area("north")
+        south = w.area("south")
+        for repo_root in (north, south):
+            (repo_root / ".git").mkdir()
+        os.environ.pop("AGENT_PLAYBOOK_STORES")
+        _TEST["config"] = {"stores": str(personal), "store.North Team": str(north), "store.South": str(south)}
+        team_ws = w.repo(w.area("first"), url="https://example.org/example/routing.git")
+        engine = w.repo(w.area("engine"))
+        _TEST["config"]["root"] = str(engine)
+        linked = w.area("linked-checkout")
+        (linked / ".git").write_text("gitdir: " + str(engine / ".git") + "\n", encoding="utf-8")
+        for case, overlapping in (("engine", engine), ("engine-worktree", linked), ("ancestor", north.parent),
+                                  ("descendant", south / "nested")):
+            _TEST["config"]["store.Overlap"] = str(overlapping)
+            result = find_or_create(team_ws, home="Personal")
+            chk("named:reject-overlap-" + case, result.status == "failed"
+                and ("overlap" in result.reason or "share Git history" in result.reason), repr(result))
+        del _TEST["config"]["store.Overlap"]
+        (linked / ".git").write_text("gitdir: unavailable\n", encoding="utf-8")
+        _TEST["config"]["store.MissingGitdir"] = str(linked)
+        result = find_or_create(team_ws, home="Personal")
+        chk("named:unavailable-worktree-metadata-blocks-creation", result.status == "failed"
+            and "unavailable" in result.reason, repr(result))
+        del _TEST["config"]["store.MissingGitdir"]
+        checkout = w.repo(w.area("second"), url="https://example.org/example/routing.git")
+        before = w.snapshot()
+        chk("named:read-and-unanswered-creation-do-not-write", find(team_ws).status == "none"
+            and find_or_create(team_ws).status == "choice-needed" and w.snapshot() == before)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(find_or_create, checkout, home=h) for h in ("North Team", "South")]
+            pair = [j.result() for j in jobs]
+        chk("named:competing-choices-create-one-home", sorted(r.status for r in pair) == ["created", "found"]
+            and pair[0].path == pair[1].path, repr(pair))
+        team = find(team_ws)
+        chk("named:second-checkout-recovers-home", team.status == "found" and team.path.parent in (north, south))
+        for label in ("Personal", "Common", "North Team", "South"):
+            project = w.area("example-" + label)
+            expected = {"Personal": personal, "Common": personal, "North Team": north, "South": south}[label]
+            result = find_or_create(project, home=label)
+            chk("named:route-" + label, result.status == "created" and result.path.parent == expected
+                and (result.path / "CLASSIFICATION").read_text(encoding="utf-8").strip() == label, repr(result))
+        mem = team.path / "memory"
+        mem.mkdir()
+        (mem / "MEMORY.md").write_text("fixture", encoding="utf-8")
+        chk("named:artifact-uses-existing-home", resolve_artifact(checkout).path == mem)
+        scratch = scratch_folder(checkout, "261209_FIXTURE")
+        chk("named:scratch-can-be-reopened-in-selected-home", scratch.path == team.path / "scratch" / "261209_FIXTURE"
+            and scratch_folder(checkout, "261209_FIXTURE").path == scratch.path)
+        unplugged = w.area("offline")
+        _TEST["config"]["store.Offline"] = str(unplugged)
+        chk("named:missing-root-blocks-creation", find_or_create(w.area("new"), home="Personal").status == "failed")
+        del _TEST["config"]["store.Offline"]
+        (personal / "duplicate").mkdir()
+        (personal / "duplicate" / "STORE").write_bytes((team.path / "STORE").read_bytes())
+        chk("named:cross-repo-identity-conflict", find(team_ws).status == "failed"
+            and resolve_artifact(team_ws).store_repo == "unreadable")
+        os.environ["AGENT_PLAYBOOK_STORES"] = str(team.path.parent)
+        chk("named:override-isolates-one-root", find(team_ws).path == team.path and list(store_roots()) == ["Personal"])
         # --- the guard against a vacuous creation suite ---
         chk("meta:creation-cases-really-created", sum(1 for n in results if n.startswith(("sibling:", "non-git:creates", "race:"))) >= 5)
     except Exception:

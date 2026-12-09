@@ -6,16 +6,17 @@ This file is the single source of truth for memory entry format, type taxonomy, 
 
 ## Workspace Store
 
-Every workspace keeps its memory and its project files in the **store repo**, a private git repository at `~/.agent-playbook/stores` (`AGENT_PLAYBOOK_STORES` overrides the location), never inside the workspace. One store directory serves one workspace identity. The store resolver, `shared/skills/qdream/scripts/store-resolver.py`, is the single implementation of identity, naming, lookup and creation: no skill, script or agent re-implements any of them.
+A workspace keeps its memory and project files in one store directory. Its home is Personal, Common or a configured organization. Personal and Common use the same store repo (`stores=`, normally `~/.agent-playbook/stores`). Each organization has its own repo (`shared/AGENTS.md § Config Repo Locations`). Use `shared/skills/qdream/scripts/store-resolver.py` for identity, naming, lookup and creation.
 
 `/qexplore`, `/qplan`, `/qdev`, `/qclose`, `/qhandoff`, `/qtest`, `/qexplain-change`, `/qdream`, `/qmemory-eval` and `/qwire-governance` cite this section and resolve their paths through it. `/qtest` resolves the **project-files** class, then appends `tests/`; it has no artifact class of its own. `/qwire-governance` resolves **no artifact class**: it asks the resolver for the store *directory* and writes a Kiro steering file naming it. `/qconfig-sync` and the delegate skills cite only `§ Store scratch folder`. This list is hand-maintained prose, not machine-checked: `verify-citations` counts citations to this section but cannot tell whether the names above match them, so **update this sentence in the same commit that makes a skill a citer**.
 
 ### Store layout
 
 ```
-~/.agent-playbook/stores/        # the store repo
+<store-repo>/
   <name>-<hex>/
     STORE              # the store's identity (§ The STORE file)
+    CLASSIFICATION     # chosen home, one line. Legacy stores may lack this file.
     memory/MEMORY.md   # playbook typed-section format (§ Memory File Format)
     plans/             # active project files
     plans/done/        # archived project files
@@ -58,10 +59,10 @@ path <subpath>                    # optional: the folder's path within that repo
 
 or, for a folder with no usable remote, one line `local <path>` holding the folder's path in `§ Path normalization` form. One or two lines; nothing else. The resolver writes a `STORE` atomically when it creates a store, and refuses to write one that would not read back as the same identity. A store's identity changes only by the steps below:
 
-- **A non-git workspace moved.** `/qmigrate-workspace` rewrites its `local` line.
+- **A non-git workspace moved.** PowerAtlas's Move to folder… rewrites its `local` line.
 - **A git workspace's remote changed** (a rename, a new host). Edit the `remote` line of its store by hand to the new normalized remote, keep any `path` line, commit it in the store repo, and confirm with `store-resolver.py find <folder>`, which then prints that store directory (`store-resolver.py identity <folder>` prints what the line must say). Moving a git checkout without a remote change needs nothing.
 
-**Using a parent's store.** A folder resolves to the store at or above it (inside git, up to the toplevel; outside git, through non-git parents, stopping before the home folder). The steps for using a parent's store when a folder already has its own, and the parent is at or above it within that walk (a parent outside the walk can never serve the folder): move the folder store's `memory/` entries and `plans/` files into the parent's store, delete the folder's store directory in the store repo and commit both in one store-repo commit, then re-run `/qwire-governance` in the folder, which regenerates its `.kiro/steering/__store__.md` and `__store_memory__.md` for the parent's store. To move the folder itself, use `/qmigrate-workspace`.
+**Using a parent's store.** A folder resolves to the store at or above it (inside git, up to the toplevel; outside git, through non-git parents, stopping before the home folder). If the folder and its parent already have stores in the same repo, move the folder store's `memory/` entries and `plans/` files into the parent's store, delete the folder's store directory and commit both in one store-repo commit. Re-run `/qwire-governance` in the folder to regenerate `.kiro/steering/__store__.md` and `__store_memory__.md` for the parent's store. Moving records between store repos requires a separate migration. To move the folder itself, use PowerAtlas's Move to folder….
 
 ### Path normalization
 
@@ -92,7 +93,7 @@ Resolution answers one question: for this artifact class, in this folder, which 
 
 ```
 <python> shared/skills/qdream/scripts/store-resolver.py find <folder> [--kind <kind>]
-<python> shared/skills/qdream/scripts/store-resolver.py find-or-create <folder> [--kind <kind>]
+<python> shared/skills/qdream/scripts/store-resolver.py find-or-create <folder> [--kind <kind>] [--home <choice>]
 ```
 
 `<python>` is the playbook venv interpreter (`shared/skills/qdream/SKILL.md § Interpreter`). `<folder>` is the session's working folder; `<kind>` is `memory` (the default), `plans`, `explanations` or `artifacts`. Exit 0 prints the store directory (whatever the kind, except the config-repo carve-out in step 0): append `<kind>/` yourself. Exit 3 means none (the reason on stderr), exit 2 failed. **Never derive, hash or invent a store directory name**, and never build one from the folder's name.
@@ -101,13 +102,15 @@ Resolution answers one question: for this artifact class, in this folder, which 
 
 **1. Read with `find`.** Found: read `<store>/<kind>/`. A store holds content for a kind when that folder holds a `.md` file at any depth, `.handoff-*.md` scratch excluded; the readers that use `resolve_artifact` take the nearest store that holds content, while `find` prints the nearest store even when it is empty. None: the folder has no store; read the folder's own copy only in a no-create folder (step 3), else there is nothing to read and loading fails open (`shared/AGENTS.md § Read-time behavior`). An in-workspace `memory/` or `plans/` anywhere else is a leftover: it is not read, and `verify-stores` warns about it. Failed: say so, and read nothing. In the system temp directory and a Downloads folder only a `local` store (keyed by the folder's own path) matches: a `.git` there, or a `gitdir:` file, could claim another workspace's remote.
 
-**2. The first write runs `find-or-create`.** It returns the store that already serves the folder, or creates one at the session folder itself. **No prompt** — the store is the default for every workspace. The `/qdream` sweep writes there too, even when the folder reads its memory from an ancestor's store; that first write, a session's or the sweep's, moves the folder's reads to its own store, so the ancestor's memory is no longer shown there. Repeat any stderr notice to the user: on creation the resolver names a store that looks like this folder's under an old path or remote, which means the store needs a re-key (`§ The STORE file`), not a second store. Only when the user names another folder, pass `--at <folder>`: it must be the session folder or an ancestor within the same git toplevel (outside git, the same non-git walk). Any other `at` answers none, because a store there could never be found again; create the store at the folder or such an ancestor instead (the steps for using a parent's store, `§ The STORE file`).
+**2. The first write runs `find-or-create`.** The resolver searches existing homes first. An existing store keeps its home. If a new store needs a home and more than one repo is configured, exit 4 requests a choice. Ask the user for Personal, Common or a configured organization, then retry with `--home <choice>`. Cancellation or an unattended run leaves the workspace uncreated. A single-store installation defaults to Personal. The resolver records an explicit choice in `CLASSIFICATION`. A legacy store without that file belongs to its containing repo.
+
+Create at the session folder by default. Readers may previously have inherited content from an ancestor; after creation their own store can supply it. Pass `--at <folder>` only when the user names the session folder or an ancestor within the same resolver walk (`§ The STORE file`). Repeat any stderr notice about a possible old path or remote so the user can check whether to re-key an existing store.
 
 **3. None from `find-or-create` marks a no-create folder, which keeps the old behaviour.** The resolver creates no store in the system temp directory, `~/.agent-playbook`, the home folder itself, an agent tool's config folder under home (`~/.kiro`, `~/.claude`, `~/.codex`, `~/.gemini`), a drive root, `~/Downloads`, `.claude/worktrees` or a network (UNC) path; its reason names which. There, memory and project files stay in the folder: `memory/MEMORY.md` and `plans/` at the folder, or at the nearest level up to its git toplevel that holds them. The playbook's scripts never read a UNC folder at all, and the `/qdream` full-sweep scripts never write an in-workspace memory file anywhere (an in-session agent, `/qdream` lightweight mode included, follows this step).
 
-**4. Failed writes nothing.** A missing or unreadable store repo, or a repository the resolver cannot read, is `failed` for reads and writes alike, also in a no-create folder: write nothing and report the reason. A missing store repo is cloned as `providers/claude/README.md` describes.
+**4. Failed writes nothing.** An unavailable configured repo makes the search incomplete. A duplicate workspace identity makes its home ambiguous. Report either failure and write nothing, including in a no-create folder.
 
-**5. Commit.** A creation and every write are uncommitted changes in the store repo. Commit them by pathspec in the store repo at the skill's next commit point, or leave them for `/qconfig-sync`, the store repo's sync point, which commits and pushes them. The SessionStart hook names store-repo paths left uncommitted or unpushed for over a day.
+**5. Commit.** A creation and every write are uncommitted changes in the Git repo containing the returned store directory. Commit them by pathspec there at the skill's next commit point, or leave them for that repo's sync. The SessionStart hook reports stale uncommitted or unpushed paths in the repo it checks.
 
 > **Rejected:** locating or naming a store by hashing or slugging the folder path — two agents compute two names, and a name never identifies a store. **Use instead:** `store-resolver.py find` or `find-or-create`, and the path it prints.
 
@@ -162,6 +165,8 @@ Demote **only** on the reachable-and-contradicting case; never on unreachability
 ---
 
 ## Memory File Format
+
+**Cross-store recall and placement.** Run `<python> -I shared/skills/qdream/scripts/recall-memory.py <terms>` from the engine. Search terms must occur in the same entry. Results identify the source store, workspace or user tier, and file and line to open. Exit 2 reports incomplete coverage. No sharing marker is required. Common user memory lives in Personal's `user/memory/`; an organization-wide memory or topic belongs under that organization's `user/memory/` using the same format. Workspace records stay in the resolved workspace store. Applying a lesson elsewhere leaves its source in place. Follow the normal write gates for any new entry.
 
 Memory files live at `memory/MEMORY.md` in the config repo root (user memory; that `memory` is a link setup makes to the store repo's reserved `user/memory/`, so git tracks user memory only in the store repo: `shared/AGENTS.md § Config Repo Locations`), or at `<store>/memory/MEMORY.md` in the workspace's store in the store repo (project memory, `§ Workspace Store`). The format below is the same wherever the file lives. Entries are grouped by type as top-level sections, with individual entries as subsections:
 

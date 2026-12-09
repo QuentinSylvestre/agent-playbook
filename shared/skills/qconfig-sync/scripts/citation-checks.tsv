@@ -95,7 +95,7 @@ Symlink Safety	Symlink Safety	shared/AGENTS.md	shared/skills/qextract/references
 Sub-agent unavailability gate	Sub-agent unavailability gate	shared/skills/qcouncil/SKILL.md	shared/skills/qdev/SKILL.md	shared/skills/qexplore/SKILL.md	shared/skills/qplan/SKILL.md	shared/skills/qreview/SKILL.md	shared/skills/qtest/SKILL.md
 Destructive-path invariants	Destructive-path invariants	shared/skills/qdream/SKILL.md	shared/skills/qdream/sweep-orient.md	shared/skills/qdream/sweep-recovery.md
 ORI-ROUTE	ORI-ROUTE	shared/skills/qdream/sweep-orient.md	shared/skills/qdream/SKILL.md	shared/skills/qdream/sweep-decide-apply.md	providers/claude/steering/memory-sources.md	providers/kiro/steering/qdream-kiro-sweep.md
-APP-CLEAN	APP-CLEAN	shared/skills/qdream/sweep-decide-apply.md	shared/AGENTS.md	shared/skills/qdream/SKILL.md
+APP-CLEAN	APP-CLEAN	shared/skills/qdream/sweep-decide-apply.md	shared/skills/qdream/SKILL.md
 APP-COMMIT	APP-COMMIT	shared/skills/qdream/sweep-decide-apply.md	shared/skills/qdream/SKILL.md	shared/skills/qdream/sweep-handoff.md
 APP-METRICS	APP-METRICS	shared/skills/qdream/sweep-decide-apply.md	shared/skills/qdream/SKILL.md
 DEC-PROPOSALS	DEC-PROPOSALS	shared/skills/qdream/sweep-decide-apply.md	shared/skills/qdream/SKILL.md

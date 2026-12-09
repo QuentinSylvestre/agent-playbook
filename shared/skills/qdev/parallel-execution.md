@@ -9,8 +9,8 @@ This section holds the parallel-group execution machinery linked from Steps 4-8.
   - Phase number and goal (from the plan's `**Goal**:` line)
   - File-scope boundary: list of files the sibling will modify (from the plan's phase description or exit criteria)
   - Instruction: "Phase {N} is being implemented concurrently and owns these files: [{list}]. Do NOT modify these files. If you discover a need that crosses into Phase {N}'s scope, flag it as a divergence rather than implementing it yourself."
-- **Exit-criteria ticking suppressed**: "Do NOT edit the project file to tick exit criteria. Report satisfied criteria in your `exit_criteria_ticked` count only. The orchestrator will apply ticks after all parallel phases return."
-- **Commit suppressed**: "Do NOT stage or commit your changes. Make the code changes, run tests/verification, then return your **changed-files list** (paths you modified/created) plus your `change_description`; leave `commit_sha` empty. The orchestrator commits each parallel phase's code serially after all phases return." This overrides authority grant (d) for parallel dispatch only — parallel sub-agents committing concurrently in a shared working tree would race on the git `index.lock`, so the orchestrator owns all commits for the group.
+- **Exit-criteria ticking suppressed**: Leave the project file untouched. Return `exit_criteria_ticked` as the count of satisfied criteria and identify the corresponding criteria and verification evidence in `change_description`. The orchestrator applies those specific ticks after all phases return.
+- **Commit suppressed**: Instruct each agent to leave changes unstaged, return its changed paths and `change_description`, and leave `commit_sha` empty. The orchestrator owns all commits for the group, including fix rounds.
 
 **2. Dispatch**: Use the `subagent` tool with one stage per phase in the group, no `depends_on` between them (they start in parallel). Each stage's `prompt_template` is the constructed brief. Because parallel sub-agents do NOT commit (item 1), there is **no git-index race regardless of the dispatch mechanism** — the orchestrator owns all commits for the group and applies them serially (items 4 and 7). This keeps parallel dispatch safe under any sub-agent runner, including ones that share a single working tree and do not serialize shell access.
 
@@ -25,13 +25,13 @@ This section holds the parallel-group execution machinery linked from Steps 4-8.
 - If ANY file path appears in more than one phase's manifest: HALT. Report the overlap to the user. Present options: (a) discard the higher-numbered phase's working-tree changes (`git restore -- <its-files>`) and re-run it with adjusted scope, (b) accept the overlap and proceed (user acknowledges risk)
 - If no overlap: proceed to Step 5. (Because nothing is committed yet, an overlapping phase is resolved by discarding working-tree changes, not by reverting a commit.)
 
-**5. Parallel review**: Dispatch Step 5 reviews for all completed phases simultaneously. Each review evaluates only its assigned phase. Findings collected per-phase for Step 6.
+**5. Parallel review**: Collect independent Step 5 findings for each phase. Serialize mutation-capable reviews across the whole group in a shared working copy. Concurrent reviewers need separate copies containing the complete uncommitted state under review.
 
-**6. Auto-fix**: Run Step 6's auto-fix cycle for each phase in the group. Phases whose file scopes item 4 confirmed disjoint MAY run their cycles concurrently; serialize only where scopes overlap. In parallel mode the auto-fix re-spawn is **also commit-suppressed** (item 1) — it returns the updated changed-files manifest + `change_description` and does NOT commit; the orchestrator commits the final post-fix state in item 7, so there is no git-index race for phase-order serialization to prevent.
+**6. Auto-fix**: Apply Step 6 to each phase. Disjoint fixes may run concurrently. Every mutation-capable re-review needs exclusive use of the shared working copy, including a pause in other fixes and test runs, or an isolated complete snapshot as in item 5. Fix agents leave their changes unstaged and return updated file manifests and change descriptions. The orchestrator commits the final state in item 7.
 
 **7. Serialized commits + project-file updates**: Process Step 7 for each phase sequentially (phase-number order). Because parallel sub-agents did NOT commit (item 1), the orchestrator authors BOTH commits per phase, serially — no index race. For each phase the orchestrator:
   0. **Stages and commits that phase's code** (using the phase's changed-files manifest as the pathspec): `feat(<plan-slug>): phase N — <desc>` (or another appropriate type). The commit is orchestrator-authored but the `change_description` it summarizes is the sub-agent's. Capture the resulting `<sha>`. This is the parallel-mode substitute for the sub-agent's code commit; the same message format keeps qvalidate's `commit-pairing` check able to pair the phase's `feat`/`docs` commits.
-  1. Applies exit-criteria ticks for Phase N (from `exit_criteria_ticked` count)
+  1. Applies the verified criteria named in the phase report and checks the total against `exit_criteria_ticked`.
   2. Adds implementation notes for Phase N (the sub-agent's `change_description`, verbatim)
   3. Applies deferred exit criteria — **cross-deferral check**: if any deferral targets a phase within the same parallel group, HALT and escalate (phases were not truly independent)
   4. Appends review log entry for Phase N

@@ -25,6 +25,7 @@ Deploys agent-playbook into the AI providers you choose. Safe to re-run.
                      in ~/.gemini/settings.json, with or without --yes; when it cannot edit
                      that file (comments in it, say), it prints the line to add by hand.
   --stores-url URL   clone the store repo from URL when it is missing.
+  --store NAME=PATH  register an organization's existing local Git repo (repeatable).
   --no-stores        do not set up a store repo (memory is disabled until you do).
   --uninstall        remove what setup deployed for the chosen providers: links into
                      this repo, the files it wrote and you did not edit (by the deploy

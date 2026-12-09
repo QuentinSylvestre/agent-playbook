@@ -19,7 +19,7 @@ If no path is provided, use the default location per `shared/AGENTS.md § Config
 
 ## Scope restriction
 
-Only read and write files within the config repository, the store repo (`~/.agent-playbook/stores`, Step 2b) and the symlink targets in provider config directories (~/.claude/, ~/.codex/, ~/.gemini/, ~/.kiro/). The Claude settings check also reads `~/.claude/settings.json` and `settings.local.json`; nothing in this skill writes them. Do NOT read or modify any other files.
+Only read and write files within the config repository, the configured store repos (Step 2b) and the symlink targets in provider config directories (~/.claude/, ~/.codex/, ~/.gemini/, ~/.kiro/). The Claude settings check also reads `~/.claude/settings.json` and `settings.local.json`; nothing in this skill writes them. Do NOT read or modify any other files.
 
 ## Process
 
@@ -44,15 +44,16 @@ Based on the local state from Step 1:
 
 ### Step 2b: Sync the store repo
 
-The store repo (`~/.agent-playbook/stores`, `shared/skills/qdream/memory-rules.md § Workspace Store`) holds every workspace store: its memory, plans and artifacts. `<store-repo>` below is that path.
+Enumerate repos with `<python> shared/skills/qdream/scripts/store-resolver.py store-roots` (one name and path per tab-separated line). Repeat this step for each repo. Use its own branch and configured upstream wherever the examples below use `main` and `origin/main`, including the final push. A local-only repo skips network operations. Never create a remote as part of sync. Report each repo's result separately so a retry resumes from observed Git state.
 
 - **Missing**: if `<store-repo>/.git` does not exist, report a skip, not a failure, and print the clone command from `providers/claude/README.md § Store repo on a new machine`. Go on to Step 3.
-- **Index lock**: before any write (`add`, `commit`, `pull`, `rebase`, `push`), if `<store-repo>/.git/index.lock` exists, wait and retry for up to 30 s, then STOP the whole sync (Steps 3-5 do not run) and report it in Step 7. Never delete it: another session may hold it.
+  In a multi-store installation, report incomplete coverage and hold publication until every configured repo's blocklist can be checked. Never clone an organization store from Personal's remote.
+- **Index lock**: before any write (`add`, `commit`, `pull`, `rebase`, `push`), resolve the lock with `git -C <store-repo> rev-parse --path-format=absolute --git-path index.lock`. If that file exists, wait and retry for up to 30 s, then STOP the whole sync (Steps 3-5 do not run) and report it in Step 7. Never delete it: another session may hold it.
 - **User memory**: the store repo's reserved `user/` holds user memory (the config repo's `memory` link points to `user/memory/`; it has no `STORE` line). A `/qdream` sweep leaves a memory file uncommitted when it was dirty at the sweep's start. List `user/` first, labelled "user memory", under the same rules as a store.
 - **Pending changes**: run `git -C <store-repo> status --short -uall` and `git -C <store-repo> log origin/main..HEAD --oneline` (with no `origin/main` yet, count every commit as ahead). List every uncommitted path grouped by store (the top-level directory, with its `STORE` identity line), each with its age from the file's modification time ("deleted", or "renamed from <old>", for a `D` or `R` path), and the commits-ahead count. A path modified minutes ago, or a file under a store's `plans/` outside `plans/done/`, is likely another session's work in progress: say so. Ask which paths to commit. Commit only the confirmed paths, by pathspec: `git -C <store-repo> commit -m "<type>(<store-name>): <summary>" -- <paths>` (new files first need `git -C <store-repo> add -- <paths>`). Never `add -A` or `add .`, and never commit a path the user did not confirm.
 - **Pull**: apply the Step 2 rules to the store repo (fast-forward, or rebase when commits are ahead; the autostash question for dirty files that block the rebase). With no `origin/main` yet, skip the pull and say the remote is still empty.
 - **Conflict**: a store-repo rebase conflict stops the whole sync (Steps 3-5 do not run), as a config-repo conflict does in Step 2; report it in Step 7. Name the conflicting files (`git -C <store-repo> diff --name-only --diff-filter=U`) and resolve them with the user before any `/qdream` sweep or lifecycle commit: `dream-write.py` refuses to commit in a repo with a rebase in progress. After resolving, `git -C <store-repo> add -- <resolved files>`, then continue with `git -C <store-repo> rebase --continue` with `GIT_EDITOR=true` set for that command (PowerShell: `$env:GIT_EDITOR = "true"` first; `memory/topics/git.md`).
-- **Scratch cleanup** (`shared/skills/qdream/memory-rules.md § Store scratch folder`): run `<python> shared/skills/qdream/scripts/store-resolver.py scratch-clean` (`<python>` as in the load-budget check below). It asks nothing. Report every `DELETED` line with its size, every `STALE-OPEN` line as a paused plan's folder, and every `FAILED` line as left in place. An improvised-folder `WARN` from the store-layout check is the user's to move or delete.
+After all repo checks finish, run **scratch cleanup** once (`shared/skills/qdream/memory-rules.md § Store scratch folder`): run `<python> shared/skills/qdream/scripts/store-resolver.py scratch-clean` (`<python>` as in the load-budget check below). It asks nothing. Report every `DELETED` line with its size, every `STALE-OPEN` line as a paused plan's folder, and every `FAILED` line as left in place. An improvised-folder `WARN` from the store-layout check is the user's to move or delete.
 
 ### Step 3: Verify deployment integrity
 
@@ -140,7 +141,7 @@ Output schema and the ledger: the header docstring of `verify-client-load.py` (r
 
 #### Store-layout check
 
-After the link check, run the store-layout guard. It checks the store repo (`~/.agent-playbook/stores`) against `shared/skills/qdream/memory-rules.md § Workspace Store`: every store directory holds a valid `STORE` file in the resolver's normalized form, no two share an identity, and the reserved folder names appear only as that section lists them. It also fails any tracked config-repo file, archived plans included, that holds a term from the store repo's `BLOCKLIST` file, naming the file and the `BLOCKLIST` line, never the term: client names go in that list, never in the config repo. It also warns on an in-workspace `memory/` or `plans/` left in a known workspace; a no-create folder (`shared/skills/qdream/memory-rules.md § Resolution contract`) is exempt, and so is a config repo's `memory/` (the user tier), never its `plans/`.
+After the link check, run the store-layout guard. It checks each registered store repo against `shared/skills/qdream/memory-rules.md § Workspace Store`: every store directory holds a valid `STORE` file in the resolver's normalized form, no two share an identity, and the reserved folder names appear only as that section lists them. It also fails any tracked config-repo file, archived plans included, that holds a term from any registered repo's `BLOCKLIST` file, naming the file and the `BLOCKLIST` line, never the term: client names go in that list, never in the config repo. It also warns on an in-workspace `memory/` or `plans/` left in a known workspace; a no-create folder (`shared/skills/qdream/memory-rules.md § Resolution contract`) is exempt, and so is a config repo's `memory/` (the user tier), never its `plans/`.
 
 **Invocation** (`<python>` as in the load-budget check below): `<python> shared/skills/qconfig-sync/scripts/verify-stores.py <repo>`
 
@@ -195,7 +196,6 @@ After the load-budget check, run the twenty-eight selftests: the memory scripts'
 - `<python> shared/skills/qvalidate/scripts/qvalidate.py --selftest`
 - `<python> shared/skills/qclose/scripts/close-plan.py --selftest`
 - `<python> providers/kiro/skills/qwire-governance/scripts/scan.py --selftest`
-- `<python> shared/skills/qmigrate-workspace/scripts/test_store_rewrite.py`
 - `<python> shared/skills/qvisualize/scripts/render.py --selftest`
 - `<python> providers/claude/memory-load-hook.py --selftest`
 - `<python> providers/gemini/context-filename.py --selftest`
@@ -256,7 +256,7 @@ If the user chose "Keep" for any files, tell them those files remain out of sync
 
 ### Step 6: Push unpushed commits
 
-List every commit ahead of origin with its subject, and mark the ones this session did not create. Open the list with the repository it belongs to: its path and its `origin` URL (`git -C <repo> remote get-url origin`). Group the marked commits by their Conventional Commits scope, and name the plan when a project file with that slug exists (a store's `plans/` or `plans/done/`); keep every subject under its group, never a count alone. If any are marked, ask before pushing: "Push all / Wait / Abort?" (a subset cannot be pushed without rewriting history). Push only on the answer, and push the engine branch only: `git -C <repo> push -u origin <engine branch>` (the `-u` only the first time). A push refused for lack of rights means this clone is not the user's own (a contributor clone of the upstream repo): report it and point to `CONTRIBUTING.md` (fork, push the branch there, open a pull request). Skip if no commits are ahead. Do the same for the store repo, with the same rules and the index-lock rule of Step 2b; when it has no `origin/main` yet, the push is `git -C <store-repo> push -u origin main`.
+List every commit ahead of origin with its subject, and mark the ones this session did not create. Open the list with the repository it belongs to: its path and its `origin` URL (`git -C <repo> remote get-url origin`). Group the marked commits by their Conventional Commits scope, and name the plan when a project file with that slug exists (a store's `plans/` or `plans/done/`); keep every subject under its group, never a count alone. If any are marked, ask before pushing: "Push all / Wait / Abort?" (a subset cannot be pushed without rewriting history). Push only on the answer, and push the engine branch only: `git -C <repo> push -u origin <engine branch>` (the `-u` only the first time). A push refused for lack of rights means this clone is not the user's own (a contributor clone of the upstream repo): report it and point to `CONTRIBUTING.md` (fork, push the branch there, open a pull request). Skip if no commits are ahead. Repeat independently for each store repo using its own selected destination and Step 2b's index-lock rule. Keep local-only repos local.
 
 ### Step 7: Report
 
@@ -271,7 +271,7 @@ Summarize:
 
 ## Rules
 
-- Only read and write files within the config repository, the store repo and symlink targets; the Claude settings check only reads its two settings files
+- Only read and write files within the config repository, the configured store repos and symlink targets; the Claude settings check only reads its two settings files
 - Never force-push. Use rebase only via `git pull --rebase` to replay local-only commits on top of the engine branch's own remote; take `main` by merge (Step 2). Never push `main` and never merge into it: that is the user's manual step.
 - Never modify files outside the config repo scope
 - Proceed autonomously through all steps. Only stop and ask the user when: uncommitted changes are detected (Step 1), store-repo changes await confirmation (Step 2b), an unexpected failure occurs (rebase conflict in either repo, a lingering store `index.lock`, precondition failure, citation drift, word-budget overage, parity mismatch), Step 4 detects local-specific edits requiring a user decision, or an action would destroy local-only changes.

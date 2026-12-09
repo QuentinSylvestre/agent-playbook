@@ -272,8 +272,8 @@ this section is a discovery pointer, not a second source of truth.
 
 ### Path-keyed state (moving a workspace)
 
-Measured 2026-10-02 (Claude Code 2.1.281-2.1.288, Windows) while moving six workspaces with
-`shared/skills/qmigrate-workspace/SKILL.md`. Everything Claude Code keys by the workspace path:
+Measured 2026-10-02 (Claude Code 2.1.281-2.1.288, Windows) while moving six workspaces.
+Everything Claude Code keys by the workspace path:
 
 | Where | What holds the path | On a move |
 |---|---|---|

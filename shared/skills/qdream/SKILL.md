@@ -18,9 +18,7 @@ $ARGUMENTS
 
 ### Mode detection
 
-If argument is `lightweight`: execute the **Lightweight Consolidation** section below. Do not run the 5-phase full process.
-
-Otherwise: run the full 5-phase sweep, loading each sweep file per the **Phase index** below.
+For `lightweight`, run only **Lightweight Consolidation**. Otherwise follow the **Phase index**, loading each sweep file in order.
 
 ### Interpreter
 
@@ -74,7 +72,7 @@ Every `memory-rules.md` citation in the steps below refers to these extracted se
 
 Steps:
 1. Read project memory file (`memory/MEMORY.md` in the workspace's store; `memory-rules.md § Resolution contract`, step 1).
-2. Read user memory file (`memory/MEMORY.md` in config repo — see `shared/AGENTS.md § Config Repo Locations` for path).
+2. Read the workspace home's user memory. Personal and Common use the config repo's memory link. A named home uses its registered repo's `user/memory/`. Propose cross-home lessons at their chosen destination and keep the source attribution.
 3. If neither file exists, create `memory/MEMORY.md` (empty with type section headers) in the store `find-or-create` returns (`shared/skills/qdream/memory-rules.md § Resolution contract`, step 2). In a no-create folder (step 3), create it in the folder and ask the user whether to git-track it; on `failed` (step 4), create nothing.
 4. Scan the just-completed plan (or, for a research run, its research log and `research.md`) for: resolved decisions, feedback corrections, patterns discovered. Also scan it for these signal tags, each a candidate for step 5: `correction`, `frustration`, `approval` (explicit), `verification_pushback` (e.g. "shouldn't we test this?"), `repeated_friction`, `agent_retry` (3+ attempts at one task), `agent_behavior`, `governance_friction` (a step or rule that did not fit), `decision`, `manual_workflow` (a repeated manual pattern) and `durable_fact`. `governance_friction`, `verification_pushback` and `manual_workflow` become proposals only as an existing entry type that passes the gates.
 5. For each signal worth persisting (max 3):
@@ -82,7 +80,7 @@ Steps:
    - Apply write-time quality gates from `shared/skills/qdream/memory-rules.md`.
    - Include the verbatim evidence quote that grounds the signal as prose within the proposal (in the `Why` or `Source`), not as a separate structured field — lightweight has no cross-validation verifier to consume a structured `evidence_quote`, so the quote is user-facing context and the standard proposal template is left unchanged.
    - Present all proposals in one message, numbered, each in the standard proposal format. Ask for one typed reply covering every number (for example `1 Save, 2 Skip, 3 Edit: <change>`). A number the reply leaves out stays undecided: re-ask for it, never default it.
-6. Report: entries proposed, accepted, skipped. End it with the `count` lines: run `<python> <skill-dir>/scripts/dream-manifest.py count --state <config-repo>/memory/.dream-state.json --repo <config-repo>` (read-only) and print its `sweep due:` and `memory budget:` lines verbatim; on a non-zero exit or without an interpreter print `sweep due: unknown (<reason>)` and `memory budget: unknown (<reason>)`.
+6. Report: entries proposed, accepted, skipped. End it with the `count` lines: run `<python> <skill-dir>/scripts/dream-manifest.py count --state <home-memory>/.dream-state.json --repo <config-repo>` (read-only) and print its `sweep due:` and `memory budget:` lines verbatim; on a non-zero exit or without an interpreter print `sweep due: unknown (<reason>)` and `memory budget: unknown (<reason>)`.
 
 ---
 
@@ -116,10 +114,14 @@ A full sweep loads each sweep file (beside this SKILL.md) when its phase starts,
 
 **Improvement signals** (user scope) live in the config repo's `memory/topics/improvement-signals.md`, not `memory/MEMORY.md`: read at `§ ORI-READMEM`, written at `§ SYN-PROMOTE`, removed only at `§ APP-ADJUDICATE`.
 
+## Sweep execution permissions
+
+Under `shared/AGENTS.md § Dream autonomy exception`, only the orchestrator launches phase agents. Each runs one phase and may dispatch only the read-only children authorized in its phase brief. State each agent's permitted actions in its brief. The orchestrator and phase agents may run only scripts named by the skill under `shared/skills/qdream/scripts/`. Those scripts may read session stores, project trees, git history, harness settings and logs. They may write the work folder and, only where the step specifies, the authorized memory targets and same-directory temporary files. Journal memory edits first and verify state with `verify-dream-state` before writing. Outside those scripts the orchestrator and phase agents write only work-folder `handoff/` files. Only guarded `clean` at `APP-CLEAN` deletes the resolved work folder. The closing script commits by repo and pathspec only files the sweep wrote that have stayed unchanged since. It pushes only on the user's answer.
+
 ## Rules
 
 1. Never modify governance files without user approval — governance proposals require explicit Apply confirmation
-2. In full mode, autonomous writes to `memory/MEMORY.md` files — wherever `shared/skills/qdream/memory-rules.md § Resolution contract` places them, the store-resolved location included — and the config repo's `memory/topics/*.md`, plus `memory/HIGHER_ORDER.md`, `memory/.dream-state.json` and `memory/.dream-journal.jsonl` are permitted, written only by the qdream scripts these skill files name, which also write the work folder (only the scripts' `clean` deletes it) — all per `shared/AGENTS.md § Dream autonomy exception`, the single source of truth for what is writable and what stays denied
+2. Apply the full-sweep grant in `shared/AGENTS.md § Dream autonomy exception` using the limits in Sweep execution permissions.
 3. In lightweight mode, use the standard proposal format (Save / Skip / Edit?) — no autonomous writes
 4. Session access is optional; never fail if sessions are unavailable or a provider steering file is missing
 5. Reference `shared/skills/qdream/memory-rules.md` for format spec and quality gates — do not duplicate those rules here

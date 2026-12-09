@@ -300,7 +300,7 @@ When the branch does NOT fire, proceed with the new-file path below.
 
 1. **Path**: governance-driven, then resolved. Read the project's `AGENTS.md` / `CLAUDE.md` for a configured plans path. If governance is silent, resolve the project-file root through `shared/skills/qdream/memory-rules.md § Resolution contract`, artifact class *project files*. The store resolver returns the workspace's store in the store repo; the workspace's own `plans/` is the root only for the config repo and for a folder the resolver creates no store for. Write the file under the resolved root; do not assume a literal `plans/`.
 
-   **No store question.** A new project file goes to the store that `store-resolver.py find-or-create` returns. The first write creates that store at the session folder, **without a prompt**. Pass `--at <folder>` only when the user names another folder. When the answer is none, the file stays in the workspace's own `plans/`; when it fails, write nothing and report the reason.
+   Place a new project file using `shared/skills/qdream/memory-rules.md § Resolution contract`. If `find-or-create` requests a home, get the user's choice before writing. Only a no-create result uses the workspace's `plans/`.
 2. **Filename**: `{YYMMDD}_{UPPER_CASE_SELF_SUFFICIENT_PROJECT_NAME}.md` where `YYMMDD` is today's date. The name must be self-sufficient — someone browsing the directory should understand the project from the filename alone.
 3. **Write the intent section** to the file:
 

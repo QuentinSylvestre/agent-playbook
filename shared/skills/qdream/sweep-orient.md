@@ -8,7 +8,7 @@ Part of the `/qdream` skill: `SKILL.md` in this directory loads this file at the
    - Config repo: per `shared/AGENTS.md § Config Repo Locations` (the `root=` value of `~/.agent-playbook/config`; `store-resolver.py paths` prints it)
    - Provider session sources: enumerate providers by globbing `providers/*/steering/memory-sources.md` **and** `providers/*/steering/*/memory-sources.md` (one subdirectory level deep) relative to config repo. Each match is one provider. Read each file for session locations and formats. If no matches found, skip session analysis gracefully (plans/done and memory verification still run).
 
-2. **Read state file** `[ORI-STATE]` (`memory/.dream-state.json` in config repo):
+2. **Read state file** `[ORI-STATE]` (`<home-memory>/.dream-state.json` in the selected home; see `sweep-handoff.md § Orient order`):
    ```json
    {
      "schema_version": 3,
@@ -35,7 +35,7 @@ Part of the `/qdream` skill: `SKILL.md` in this directory loads this file at the
 3. **Discover projects** `[ORI-DISCOVER]`: discovery and session selection are done by the manifest script, never by hand. Run, from the config repo root (`<python>` and `<skill-dir>` as defined in `SKILL.md`):
 
    ```
-   <python> <skill-dir>/scripts/dream-manifest.py manifest --state <config-repo>/memory/.dream-state.json --repo <config-repo> --exclude-session <this sweep's own session id>
+   <python> <skill-dir>/scripts/dream-manifest.py manifest --state <home-memory>/.dream-state.json --repo <config-repo> --exclude-session <this sweep's own session id>
    ```
 
    Pass `--exclude-session` when the harness exposes the running session's id (the provider's `memory-sources.md` says how); otherwise omit it and note in the Report that the sweep's own session may be listed. The script creates the work folder (`shared/AGENTS.md § Dream autonomy exception`), writes one stripped transcript per selected session (user and assistant text; a user turn is a typed prompt, an answer to a question the agent asked, labelled `[user:answer]`, or a message typed while the agent worked, labelled `[user:mid-turn]`, and all three count as user speech) plus `manifest.json` and its side files there, and prints one line per project, the totals, the `sweep due:` line and the path of `manifest.json`. The work folder sits outside the config repo and OneDrive-synced folders (measured 2026-09-24 on the user's Windows machine). Read `manifest.json` whole; read side files only where a step names them. Exit codes (`dream-manifest.py --help`):

@@ -72,7 +72,7 @@ The per-feature 5-item structure (what/how-to-reach/probes/oracle/risks, plus `p
 
 Persistent at `<plan-root>/tests/HARNESS.md`. Committed to repo (names only, **never credential values**).
 
-**Which repo** follows `<plan-root>`. It lands in the **store repo**, because the workspace's store lives inside it (in the workspace's own repo only for a no-create folder) — so a store-backed run commits one project's hostnames, account names and service names into the store repo's history, which every workspace's store shares. Tell the user which of the two destinations applies before the first write. The credential rule above is what keeps either destination safe, and it is never relaxed for one of them.
+**Which repo** follows `<plan-root>`. A store-backed run commits this project's hostnames, account names and service names into the history of the store's containing repo. A no-create folder uses the workspace's own repo. Tell the user the resolved destination before the first write. The credential rule above applies to both.
 
 ```markdown
 # Test Harness
