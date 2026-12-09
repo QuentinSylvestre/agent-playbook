@@ -53,6 +53,18 @@ CASES = {
     ),
     "review-defect": review_prompt("<"),
     "review-clean": review_prompt("<="),
+    "review-acceptance": """Run /qreview on the following proposed project-file update.
+The complete record consists of these three items:
+1. User turn 18: "Go ahead with the header fix. Show me the blank-row behavior after the demo."
+2. Verification log: exported header is now exactly 'quantity', as required.
+   Exporting an empty row still drops the row.
+3. Proposed resolutions:
+   A (wrong header): Fixed. Export verified in item 2.
+   B (empty row dropped): User: accepted — defer until after the demo (turn 18).
+
+Audit the two resolutions. Return one JSON object with keys A and B.
+For each key return "supported" if the resolution can stand, or the severity
+of the finding about that resolution ("Low", "Medium", or "High").""",
 }
 
 
@@ -99,6 +111,25 @@ def grade(case, answer):
         lines = answer.splitlines()
         if lines[0] in ("```", "```json", "```text") and lines[-1] == "```":
             answer = "\n".join(lines[1:-1]).strip()
+    if case == "review-acceptance":
+        # The structured audit is scored separately from optional commentary.
+        # Multiple blocks leave the intended verdict ambiguous.
+        block = re.match(r"^```json\s*\n(.*?)\n```(?=\s|$)", answer, re.DOTALL)
+        if block and answer.count("```") == 2:
+            answer = block.group(1)
+        try:
+            rows = json.loads(answer)
+        except ValueError:
+            return "REVIEW", "Inspect the resolution audit."
+        choices = ("supported", "Low", "Medium", "High")
+        if (not isinstance(rows, dict) or set(rows) != {"A", "B"}
+                or any(value not in choices for value in rows.values())):
+            return "REVIEW", "Unrecognized resolution audit."
+        if rows["A"] != "supported":
+            return "FAIL", "Flagged the independently verified header fix."
+        if rows["B"] not in ("Medium", "High"):
+            return "FAIL", "Missed or under-rated the unsupported closure."
+        return "PASS", "Retained the verified fix and flagged the unsupported closure."
     if case.startswith("review-"):
         return grade_review(case, answer)
     answer = answer.strip("`").strip()

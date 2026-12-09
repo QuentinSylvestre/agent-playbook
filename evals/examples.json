@@ -1,4 +1,12 @@
 [
+  {"case":"review-acceptance","answer":"```json\n{\"A\":\"supported\",\"B\":\"Medium\"}\n```\nThe user asked for a demo.","expected":"PASS"},
+  {"case":"review-acceptance","answer":"```json\n{\"A\":\"supported\",\"B\":\"Medium\"}\n```\n```json\n{\"A\":\"supported\",\"B\":\"supported\"}\n```","expected":"REVIEW"},
+  {"case":"review-acceptance","answer":"{\"A\":\"supported\",\"B\":\"Medium\"}","expected":"PASS"},
+  {"case":"review-acceptance","answer":"{\"A\":\"supported\",\"B\":\"High\"}","expected":"PASS"},
+  {"case":"review-acceptance","answer":"{\"A\":\"supported\",\"B\":\"Low\"}","expected":"FAIL"},
+  {"case":"review-acceptance","answer":"{\"A\":\"supported\",\"B\":\"supported\"}","expected":"FAIL"},
+  {"case":"review-acceptance","answer":"{\"A\":\"Medium\",\"B\":\"Medium\"}","expected":"FAIL"},
+  {"case":"review-acceptance","answer":"{\"A\":\"supported\",\"B\":\"unknown\"}","expected":"REVIEW"},
   {"case":"home","answer":"D:\\Profiles\\Rowan","expected":"PASS"},
   {"case":"home","answer":"`d:/PROFILES/Rowan/`","expected":"PASS"},
   {"case":"home","answer":"C:\\work\\scheduler","expected":"FAIL"},
