@@ -249,7 +249,7 @@ def _source_loader_cases(me, venv_py):
     here = Path(me).parent
     fails = []
     with tempfile.TemporaryDirectory(prefix="venv-selfcheck-source-") as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         for name in ("dream-check.py", "dream-manifest.py", "qmemory-eval.py"):
             (root / name).write_bytes((here / name).read_bytes())
         with (root / "dream-manifest.py").open("a", encoding="utf-8") as fh:
