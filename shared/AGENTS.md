@@ -175,6 +175,8 @@ Governance outranks user memory, then higher-order memory, then project memory. 
 
 ### Lifecycle: promotion, bootstrap, and hygiene
 
+When a user adopts a takeaway from correspondence for future work, check the owning subject page for it. If missing, propose the actual note with a clickable source link. Separate what the sender confirmed from the user's interpretation; flag any unsupported claim. Ask before saving. Skip routine recaps.
+
 **Restated-context trigger.** Propose an entry when the user restates context, repeats it in-session or asks you to remember. If already recorded, acknowledge the missed retrieval. Route recurring workflows to Continuous Improvement and harness friction to Harness Improvement Capture.
 
 Follow **Memory Lifecycle** for bootstrap and promotion. Promotion moves an entry with explicit user approval and human verification (`APP-ADJUDICATE`). Suggest a sweep when due or before unread transcripts expire. For sizing and pruning use **Session-start memory context budget** and **Derived Utility & Pruning**. Size alone never blocks an in-session proposal.
