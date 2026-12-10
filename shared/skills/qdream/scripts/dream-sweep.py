@@ -488,11 +488,15 @@ in the same directory, fsync and os.replace with a bounded retry on a Windows
 sharing violation. dream-write.py imports replace_in_work and
 OUTPUT_CLASSES from this file.
 
-Guard digest. The files: every *.py, *.ps1 and *.sh under the scripts
-directory this script resolves for itself (realpath of its own file), any
-depth, excluding any path with a `fixtures` or `__pycache__` component,
-tracked by git or not (an untracked or ignored module planted there changes
-the digest, D27). Each line is
+Guard digest. The files, under the scripts directory this script resolves
+for itself (realpath of its own file), excluding any path with a `fixtures`
+or `__pycache__` component, tracked by git or not: the scripts a sweep runs
+or loads (GUARD_SCRIPTS), and every *.py file at any depth whose name
+without `.py`, and each folder in its path, is a Python identifier (so an
+untracked or ignored module planted there changes the digest, D27). A
+hyphenated script the sweep never runs (recall-memory.py, a *-selftest.py)
+is outside the digest, so another session's work on it does not stop a
+sweep. Each line is
 `<path relative to the scripts directory, '/' separators>\t<lowercase hex
 sha256 of the file bytes>`; lines sorted by byte order (LC_ALL=C sort), each
 ending in LF; the digest is the lowercase hex sha256 of that UTF-8 text.
@@ -690,8 +694,17 @@ DIRTY = "sweep/dirty-at-orient.json"
 DISPATCH = "sweep/dispatch.json"
 VERIFIER_INDEX = "sweep/briefs/verifier-index.json"
 
-GUARD_EXTS = (".py", ".ps1", ".sh")
+# The scripts a sweep runs or loads. Other scripts in the folder (recall-memory.py,
+# refresh-case.py, the *-selftest.py files) are not fingerprinted: another session's
+# work on them must not stop a sweep. Unit guard-digest-real fails when a sweep doc
+# or a guarded script names a script missing here.
+GUARD_SCRIPTS = ("dream-check.py", "dream-manifest.py", "dream-sweep.py", "dream-write.py",
+                 "memory-entries.py", "qmemory-eval.py", "store-resolver.py",
+                 "venv-selfcheck.py", "verify-dream-journal.py", "verify-dream-state.py")
 GUARD_SKIP_PARTS = ("fixtures", "__pycache__")
+# A .py file whose path could be imported as a module (every part a Python
+# identifier) is fingerprinted too, so a planted json.py still changes the digest.
+GUARD_IMPORTABLE_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 # Brief templates: kind -> (sweep file, marker). The marker line is the
 # template's first line, `> **<marker>**`.
@@ -1466,13 +1479,15 @@ def guard_files(scripts_dir=None):
     for cur, dirs, files in os.walk(str(d)):
         dirs[:] = [x for x in dirs if x not in GUARD_SKIP_PARTS]
         for name in files:
-            if not name.endswith(GUARD_EXTS):
-                continue
             full = Path(cur) / name
             rel = os.path.relpath(str(full), str(d)).replace("\\", "/")
-            if any(p in GUARD_SKIP_PARTS for p in rel.split("/")):
+            parts = rel.split("/")
+            if any(p in GUARD_SKIP_PARTS for p in parts):
                 continue
-            found[rel] = full
+            importable = name.endswith(".py") and all(
+                GUARD_IMPORTABLE_RE.match(p) for p in parts[:-1] + [name[:-3]])
+            if rel in GUARD_SCRIPTS or importable:
+                found[rel] = full
     return {k: sha256_file(v) for k, v in found.items()}
 
 
@@ -7646,26 +7661,31 @@ def _unit_store_for(root, home, ctx):
 
 
 def _unit_guard_digest_synthetic(root, home, ctx):
-    """A synthetic scripts dir: every .py/.ps1/.sh counts, tracked or not (an
-    untracked .py and a git-ignored .sh included, D27); fixtures/,
-    __pycache__/ and other extensions do not. The expected digest is spelled
-    out here, not computed by guard_digest."""
+    """A synthetic scripts dir: the sweep's own scripts (GUARD_SCRIPTS) and every
+    importable .py count, tracked or not (an untracked json.py and a git-ignored
+    argparse.py included, D27); a hyphenated script the sweep never runs, a
+    *-selftest.py, .sh/.ps1 files, fixtures/, __pycache__/ and other extensions
+    do not. The expected digest is spelled out here, not computed by
+    guard_digest."""
     fails = []
     d = root / "unit-scripts"
-    files = {"a.py": b"print(1)\n", "b.sh": b"echo b\n", "c.ps1": b"'c'\r\n",
+    files = {"dream-write.py": b"print(1)\n", "b.sh": b"echo b\n", "c.ps1": b"'c'\r\n",
              "sub/d.py": b"x = 1\n", "fixtures/e.py": b"fixture\n",
-             "__pycache__/f.py": b"cache\n", "notes.md": b"# no\n"}
+             "__pycache__/f.py": b"cache\n", "notes.md": b"# no\n",
+             "other-tool.py": b"other\n", "dream-write-selftest.py": b"test\n",
+             "my-dir/g.py": b"not importable\n", "1x.py": b"digit first\n",
+             "sub/dream-check.py": b"a sweep name, not at the top\n"}
     for rel, data in files.items():
         (d / rel).parent.mkdir(parents=True, exist_ok=True)
         (d / rel).write_bytes(data)
-    (d / ".gitignore").write_bytes(b"ignored.sh\n")
+    (d / ".gitignore").write_bytes(b"argparse.py\n")
     _git_commit_all(d)
-    files["untracked.py"] = b"later\n"
-    files["ignored.sh"] = b"echo planted\n"
-    (d / "untracked.py").write_bytes(files["untracked.py"])
-    (d / "ignored.sh").write_bytes(files["ignored.sh"])
+    files["json.py"] = b"planted\n"
+    files["argparse.py"] = b"planted\n"
+    (d / "json.py").write_bytes(files["json.py"])
+    (d / "argparse.py").write_bytes(files["argparse.py"])
     (d / "__pycache__" / "g.cpython-312.pyc").write_bytes(b"\x00bytecode")
-    want_rel = ["a.py", "b.sh", "c.ps1", "ignored.sh", "sub/d.py", "untracked.py"]
+    want_rel = ["argparse.py", "dream-write.py", "json.py", "sub/d.py"]
     lines = "".join("%s\t%s\n" % (r, hashlib.sha256(files[r]).hexdigest())
                     for r in sorted(want_rel))
     want = hashlib.sha256(lines.encode("utf-8")).hexdigest()
@@ -7685,14 +7705,48 @@ def _unit_guard_digest_synthetic(root, home, ctx):
 def _unit_guard_digest_real(root, home, ctx):
     """`guard --print` on the real scripts directory equals a digest computed
     here from a directory listing and hashlib, without guard_files/guard_digest
-    (every .py/.ps1/.sh outside fixtures/ and __pycache__/, tracked or not)."""
+    (GUARD_SCRIPTS plus every importable .py outside fixtures/ and __pycache__/,
+    tracked or not). Every script a sweep doc names (`scripts/<name>.py`) and
+    every sibling script a guarded script names in a string literal is in
+    GUARD_SCRIPTS, so a script the sweep runs cannot fall outside the digest."""
     fails = []
     names = []
     for cur, dirs, fnames in os.walk(str(HERE)):
         dirs[:] = [x for x in dirs if x not in ("fixtures", "__pycache__")]
         names += [os.path.relpath(os.path.join(cur, f), str(HERE)).replace("\\", "/")
                   for f in fnames]
-    keep = sorted(n for n in names if os.path.splitext(n)[1] in (".py", ".ps1", ".sh"))
+    ident = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+    keep = sorted(n for n in names if n in GUARD_SCRIPTS or (n.endswith(".py") and all(
+        ident.match(p) for p in n[:-3].split("/"))))
+    if [n for n in GUARD_SCRIPTS if n not in names]:
+        fails.append("GUARD_SCRIPTS names a missing script: %s"
+                     % [n for n in GUARD_SCRIPTS if n not in names])
+    named = set()
+    for md in [HERE.parent / "SKILL.md"] + sorted(HERE.parent.glob("sweep-*.md")):
+        named |= set(re.findall(r"scripts/([A-Za-z0-9_-]+\.py)", md.read_text(encoding="utf-8")))
+    for g in GUARD_SCRIPTS:
+        if (HERE / g).is_file():
+            named |= {n for n in re.findall(r"""["']([A-Za-z0-9_-]+\.py)["']""",
+                                            (HERE / g).read_text(encoding="utf-8"))
+                      if (HERE / n).is_file() and not n.endswith("-selftest.py")}
+    # The scripts that carry the venv stub, and those the phase hook lets a phase agent run.
+    stub = re.search(r"STUB_SCRIPTS = \(([^)]*)\)",
+                     (HERE / "venv-selfcheck.py").read_text(encoding="utf-8"))
+    if not stub:
+        fails.append("STUB_SCRIPTS not found in venv-selfcheck.py")
+    else:
+        named |= set(re.findall(r"""["']([A-Za-z0-9_-]+\.py)["']""", stub.group(1)))
+    hook = HERE.parents[3] / "providers" / "claude" / "qdream-phase-hook.py"
+    if hook.is_file():
+        block = re.search(r"PHASE_SUBCOMMANDS = \{(.*?)\n\}", hook.read_text(encoding="utf-8"), re.S)
+        if not block:
+            fails.append("PHASE_SUBCOMMANDS not found in %s" % hook.name)
+        else:
+            named |= set(re.findall(r"""["']([A-Za-z0-9_-]+\.py)["']\s*:""", block.group(1)))
+    missing = sorted(n for n in named if n not in GUARD_SCRIPTS and (HERE / n).is_file())
+    if missing:
+        fails.append("scripts a sweep doc or guarded script names, outside GUARD_SCRIPTS: %s"
+                     % missing)
     text = ""
     for n in keep:
         with open(str(HERE / n), "rb") as fh:

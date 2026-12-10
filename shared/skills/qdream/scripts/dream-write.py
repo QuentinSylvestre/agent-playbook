@@ -211,8 +211,9 @@ Subcommands:
       unknown name); --list prints the case names.
 
 Guard self-check. Before any write every subcommand compares the guard
-digest of the scripts directory (dream-sweep.py guard_files/guard_digest,
-untracked files included) with the bound snapshot's guard_digest, or with
+digest of the scripts directory (dream-sweep.py guard_files/guard_digest:
+the scripts a sweep runs plus every importable .py, untracked files
+included) with the bound snapshot's guard_digest, or with
 --guard-digest when given; a difference is exit 3 naming the changed
 scripts (from sweep/guard-hashes.json, used for the names only; a phase
 agent then writes a `guard-changed` needs-decision). The digest passed is
