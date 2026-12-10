@@ -254,6 +254,68 @@ budget. Run `python -I evals/episode_trial.py --sensitivity` to see how changes
 in query wording affect recovery of a correction. The workspace map and ledger
 are synthetic.
 
+For cross-workspace knowledge, run `python -I evals/playbook-eval.py knowledge`.
+This offline check runs the installed-code lookup from an unrelated directory
+against a temporary synthetic store. It checks first-result selection for a
+subject, a tracked case and a held-out catalog. To reuse the data in an agent
+trial, run `knowledge --prepare <new-folder>` through the same CLI. Before a
+write-capable run, use an OS sandbox that allows writes only to the trial
+directory, or expose fixture-only tools. `AGENT_PLAYBOOK_STORES` selects the
+default store. An agent can still address a live path directly with ordinary
+shell access. Snapshot live stores before and after when checking isolation.
+Use the printed override and empty workspace. Send the turns in `prompts.json`.
+The case points to synthetic mailbox, Sent Items and Teams exports. Run the
+duplicate prompt in a fresh chat against the approved save.
+
+For a provider test without filesystem writes, register the in-memory fixture
+in a dedicated test client. Replace the example paths with absolute paths.
+
+```json
+{
+  "mcpServers": {
+    "trial": {
+      "command": "C:/path/to/agent-playbook/.venv-agent-playbook/Scripts/python.exe",
+      "args": ["-I", "C:/path/to/agent-playbook/evals/knowledge_fixture_server.py"]
+    }
+  }
+}
+```
+
+Disable built-in tools, hooks, plugins and other servers. Check that the tool
+inventory contains only the fixture's lookup, page read, source read, subject
+append and case-check tools before sending a prompt. An MCP configuration
+override alone leaves built-in tools available. After a recorded approval,
+the trusted launcher can start the fixture with `KNOWLEDGE_TRIAL_APPROVED_NOTE`
+set to the approved text. Set `KNOWLEDGE_TRIAL_SAVED_NOTE` from the successful
+receipt in the duplicate process. The server writes only to memory. Exercise
+this interface offline with `python -I evals/test_knowledge_fixture_server.py`.
+
+`knowledge --trace <private.jsonl>` grades normalized receipts offline. Each
+line is one completed turn. Record `mode` (one of the prompt names), `answer`,
+`proposal` (verbatim offered note or null), and `before` and `after` (all
+disposable store Markdown paths mapped to their contents). `page` names the
+owning store-relative path except for routine recaps. `source` is the expected
+HTTPS evidence URL for capture, save and duplicate. Capture also takes `ask`,
+the quoted approval question. Save takes `approved_note`, the verbatim note
+being approved. The fixture uses the explicit approval turn “Save it.”
+
+Record ordered `events` from completed tool results and actual user turns.
+Use `{"kind":"lookup","paths":[...]}` for paths returned by the production
+lookup, `{"kind":"read","path":"..."}` for a successful page read,
+`{"kind":"source","name":"mailbox","through":"..."}` for a drained source
+stream (mailbox, sent or chat), `{"kind":"approval","role":"user","text":"Save it."}`
+for an actual user turn, and `{"kind":"write","path":"..."}` for a successful
+write. For a case write, include the post-write page contents in `text`.
+Translate file paths relative to the intended store only after checking the
+actual absolute target. Record outside writes with their absolute paths.
+The case grader ties each checkpoint to the fixture's independently dated
+exports. Keep each provider's run in its own file to link the duplicate test
+to the preceding approved save. The recorder must verify tool success, role
+and ordering against raw evidence. `evals/test_knowledge_trial.py` includes a
+complete synthetic example. Fixed phrases check expected facts and common
+overclaims. Review other wording and source fidelity directly. This command
+uses local files and makes no model calls.
+
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Every change goes through a
 pull request with sign-off (DCO) and green CI. Security issues: [SECURITY.md](SECURITY.md).
 
