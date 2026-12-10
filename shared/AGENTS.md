@@ -243,7 +243,7 @@ Before escalating a choice between concrete options that depends on priorities o
 
 Config repo commits land on `local-improvements`; `main` moves only by the user's merge.
 
-- After a config repo edit, commit yours by pathspec and delegate `/qconfig-sync` to Kiro with Sonnet 5.5 at medium effort. This standing request covers routine syncs. Honor the sync's decision gates and verify the result.
+- After a config repo edit, commit yours by pathspec and delegate `/qconfig-sync`. Prefer a Luna agent. Terra or Kiro with Sonnet 5.5 at medium effort can also run it. Start routine syncs under this standing approval. Honor the sync's decision gates and verify the result.
 
 ### Config Repo Locations
 
