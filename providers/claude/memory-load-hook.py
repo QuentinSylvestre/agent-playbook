@@ -103,7 +103,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import datetime  # noqa: E402
-import importlib.util  # noqa: E402
+import types  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
@@ -153,9 +153,13 @@ def load_module(path, name):
     if not os.path.isfile(path):
         raise RuntimeError("%s not found (is the hook deployed as a symlink into the config repo?)"
                            % path)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    _path = str(path)
+    with open(_path, "rb") as _fh:
+        _src = _fh.read()
+    mod = types.ModuleType(name)
+    mod.__file__ = _path
+    # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+    exec(compile(_src, _path, "exec", dont_inherit=True), mod.__dict__)
     return mod
 
 

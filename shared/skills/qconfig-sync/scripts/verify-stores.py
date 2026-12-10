@@ -73,7 +73,7 @@ Output: "ok:", "FAIL:", "WARN:", "INFO:", "SKIP:" lines; the last line is "verif
 repo or store repo unusable, the scan failed).
 """
 import argparse
-import importlib.util
+import types
 import json
 import os
 import re
@@ -134,9 +134,13 @@ RESOLVER_TEST: dict = {}
 def load_resolver():
     path = QDREAM_SCRIPTS / "store-resolver.py"
     try:
-        spec = importlib.util.spec_from_file_location("store_resolver", str(path))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        _path = str(str(path))
+        with open(_path, "rb") as _fh:
+            _src = _fh.read()
+        mod = types.ModuleType("store_resolver")
+        mod.__file__ = _path
+        # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+        exec(compile(_src, _path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         raise CouldNotRun("cannot load %s (%s: %s)" % (path, type(exc).__name__, exc))
     mod._TEST.update(RESOLVER_TEST)

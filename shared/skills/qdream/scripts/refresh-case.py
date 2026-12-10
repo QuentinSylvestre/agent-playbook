@@ -3,7 +3,7 @@
 import argparse
 from datetime import datetime
 import hashlib
-import importlib.util
+import types
 import json
 import os
 from pathlib import Path
@@ -282,9 +282,13 @@ Keep the events marker at the end.''')
     cli.add_argument("--expected", required=True, help="SHA-256 of the case bytes originally read")
     cli.add_argument("--update", type=Path, required=True, help="UTF-8 JSON refresh")
     args = cli.parse_args()
-    spec = importlib.util.spec_from_file_location("resolver", Path(__file__).with_name("store-resolver.py"))
-    resolver = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(resolver)
+    _path = str(Path(__file__).with_name("store-resolver.py"))
+    with open(_path, "rb") as _fh:
+        _src = _fh.read()
+    resolver = types.ModuleType("resolver")
+    resolver.__file__ = _path
+    # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+    exec(compile(_src, _path, "exec", dont_inherit=True), resolver.__dict__)
     try:
         update = json.loads(args.update.read_text(encoding="utf-8-sig"))
         print("Added %d material message(s)." % refresh(resolver, args.case, args.expected, update))

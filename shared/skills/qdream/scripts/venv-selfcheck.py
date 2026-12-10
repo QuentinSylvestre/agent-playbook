@@ -284,6 +284,28 @@ def _source_loader_cases(me, venv_py):
     return fails
 
 
+def _no_import_loader_cases(me):
+    """-> failures. No shipped script under shared/ or providers/ loads a file with the import loader
+    (`.exec_module(`): that loader runs a matching __pycache__/*.pyc in place of the source. Test files
+    (*selftest.py) may. Each shipped loader compiles from source instead."""
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(me)))))
+    fails = []
+    for top in ("shared", "providers"):
+        for cur, dirs, files in os.walk(os.path.join(repo, top)):
+            dirs[:] = [d for d in dirs if d not in ("fixtures", "__pycache__", "node_modules")]
+            for name in files:
+                if not name.endswith(".py") or name.endswith("selftest.py"):
+                    continue
+                path = os.path.join(cur, name)
+                with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+                if ".exec_module(" in text and path != me:
+                    fails.append("%s loads a file with the import loader (exec_module), which runs a "
+                                 "matching .pyc; compile it from source instead"
+                                 % os.path.relpath(path, repo).replace("\\", "/"))
+    return fails
+
+
 def selftest():
     fails = []
     me = os.path.realpath(__file__)
@@ -326,6 +348,7 @@ def selftest():
         fails.append("a prefix equal to its base_prefix was accepted")
     fails.extend(_stub_and_broken_sibling_cases(me, other, venv_py))
     fails.extend(_source_loader_cases(me, venv_py))
+    fails.extend(_no_import_loader_cases(me))
     for f in fails:
         print("FAIL: %s" % f)
     print("venv-selfcheck selftest: %d failure(s)" % len(fails))

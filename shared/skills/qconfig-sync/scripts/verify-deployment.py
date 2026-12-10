@@ -128,7 +128,7 @@ transparently because tabs are not valid in path separators.
 Stdlib only, Python 3.8+. Runs only under the playbook venv (see the venv guard stub).
 """
 import hashlib
-import importlib.util
+import types
 import json
 import os
 import re
@@ -167,9 +167,13 @@ NAME = "verify-deployment.py"
 def _load_deploy_model():
     """deploy_model.py beside this script, loaded by path (-I keeps this folder off sys.path)."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deploy_model.py")
-    spec = importlib.util.spec_from_file_location("deploy_model", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    _path = str(path)
+    with open(_path, "rb") as _fh:
+        _src = _fh.read()
+    mod = types.ModuleType("deploy_model")
+    mod.__file__ = _path
+    # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+    exec(compile(_src, _path, "exec", dont_inherit=True), mod.__dict__)
     return mod
 
 

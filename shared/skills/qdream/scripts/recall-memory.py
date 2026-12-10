@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Search memory entries, subjects and cases across configured stores without writing."""
 import argparse
-import importlib.util
+import types
 from pathlib import Path
 import re
 import sys
@@ -20,9 +20,13 @@ class Record(NamedTuple):
 
 
 def load(name):
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    _path = str(Path(__file__).with_name(name + ".py"))
+    with open(_path, "rb") as _fh:
+        _src = _fh.read()
+    module = types.ModuleType(name)
+    module.__file__ = _path
+    # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+    exec(compile(_src, _path, "exec", dont_inherit=True), module.__dict__)
     return module
 
 
