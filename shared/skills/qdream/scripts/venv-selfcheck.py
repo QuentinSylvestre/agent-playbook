@@ -238,6 +238,52 @@ def _stub_and_broken_sibling_cases(me, other, venv_py):
     return fails
 
 
+def _source_loader_cases(me, venv_py):
+    """Exercise the guard and sibling loaders with ordinary source files and no bytecode cache."""
+    import importlib.machinery
+    import runpy
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    here = Path(me).parent
+    fails = []
+    with tempfile.TemporaryDirectory(prefix="venv-selfcheck-source-") as tmp:
+        root = Path(tmp)
+        for name in ("dream-check.py", "dream-manifest.py", "qmemory-eval.py"):
+            (root / name).write_bytes((here / name).read_bytes())
+        with (root / "dream-manifest.py").open("a", encoding="utf-8") as fh:
+            fh.write("\nSOURCE_VALUE = 42\n")
+        (root / "fixture.py").write_text("SOURCE_VALUE = 42\n", encoding="utf-8")
+        (root / "venv-selfcheck.py").write_text(
+            "def require(script):\n    print('source guard loaded')\n", encoding="utf-8")
+
+        # Observe cache reads even on a clean machine where there is no cached file.
+        loader = importlib.machinery.SourceFileLoader
+        get_data = loader.get_data
+
+        def read_data(self, path):
+            if Path(path).suffix == ".pyc" and root in Path(path).parents:
+                fails.append("loader consulted a bytecode cache for %s" % self.name)
+            return get_data(self, path)
+
+        with patch.object(loader, "get_data", read_data):
+            check = runpy.run_path(str(root / "dream-check.py"))
+            if check["dm"].SOURCE_VALUE != 42:
+                fails.append("dream-check did not load the manifest source")
+            check["_require_venv"](me)
+            for name in ("dream-manifest.py", "qmemory-eval.py"):
+                module = runpy.run_path(str(root / name))
+                if module["_load_sibling"]("fixture.py", "fixture").SOURCE_VALUE != 42:
+                    fails.append("%s did not load the sibling source" % name)
+
+        rc, out, err = _run(venv_py, [str(root / "dream-check.py"), "--help"])
+        if rc != 0 or "source guard loaded" not in out.splitlines():
+            fails.append("dream-check --help: expected source guard and exit 0; got exit %s, stderr %r"
+                         % (rc, err[:200]))
+    return fails
+
+
 def selftest():
     fails = []
     me = os.path.realpath(__file__)
@@ -279,6 +325,7 @@ def selftest():
     if in_venv(prefix, prefix):
         fails.append("a prefix equal to its base_prefix was accepted")
     fails.extend(_stub_and_broken_sibling_cases(me, other, venv_py))
+    fails.extend(_source_loader_cases(me, venv_py))
     for f in fails:
         print("FAIL: %s" % f)
     print("venv-selfcheck selftest: %d failure(s)" % len(fails))
