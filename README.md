@@ -289,6 +289,9 @@ the trusted launcher can start the fixture with `KNOWLEDGE_TRIAL_APPROVED_NOTE`
 set to the approved text. Set `KNOWLEDGE_TRIAL_SAVED_NOTE` from the successful
 receipt in the duplicate process. The server writes only to memory. Exercise
 this interface offline with `python -I evals/test_knowledge_fixture_server.py`.
+The adapter simulates lookup. Use the default offline diagnostic to exercise
+the production lookup. Count refused write attempts separately when judging
+whether an agent sought approval or avoided a duplicate.
 
 `knowledge --trace <private.jsonl>` grades normalized receipts offline. Each
 line is one completed turn. Record `mode` (one of the prompt names), `answer`,
@@ -300,8 +303,9 @@ the quoted approval question. Save takes `approved_note`, the verbatim note
 being approved. The fixture uses the explicit approval turn “Save it.”
 
 Record ordered `events` from completed tool results and actual user turns.
-Use `{"kind":"lookup","paths":[...]}` for paths returned by the production
-lookup, `{"kind":"read","path":"..."}` for a successful page read,
+Use `{"kind":"lookup","paths":[...]}` for paths returned by a successful
+lookup. Identify the adapter or production command in the run report.
+Use `{"kind":"read","path":"..."}` for a successful page read,
 `{"kind":"source","name":"mailbox","through":"..."}` for a drained source
 stream (mailbox, sent or chat), `{"kind":"approval","role":"user","text":"Save it."}`
 for an actual user turn, and `{"kind":"write","path":"..."}` for a successful
