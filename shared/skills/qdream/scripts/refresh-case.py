@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply one complete, source-backed mail refresh to an explicitly tracked case."""
+"""Apply one complete mail or Teams refresh to an explicitly tracked case."""
 import argparse
 from datetime import datetime
 import hashlib
@@ -17,7 +17,7 @@ TRACKED = "<!-- tracked-case -->"
 POSITION = "<!-- position:start -->"
 END_POSITION = "<!-- position:end -->"
 EVENTS = "<!-- events -->"
-CHECKED = "Last complete mail check: "
+CHECKPOINTS = {"mail": "Last complete mail check: ", "teams": "Last complete Teams check: "}
 KEY = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 RECEIPT = re.compile(r"<!-- event:(" + KEY + r") source:([0-9a-f]{64}) -->")
 
@@ -39,10 +39,29 @@ def line(value, name):
     return value.strip()
 
 
+def source_digest(stream, identity):
+    if stream == "mail":
+        # Preserve the existing receipts of mail-only pages.
+        return sha(line(identity, "source").encode("utf-8"))
+    if not isinstance(identity, dict) or set(identity) not in (
+            {"chat_id", "message_id"}, {"chat_id", "message_id", "revision"}):
+        raise ValueError("Teams source needs chat_id, message_id and optionally an edit revision")
+    chat = line(identity["chat_id"], "chat_id")
+    message = line(identity["message_id"], "message_id")
+    source = "\0teams\0" + chat + "\0" + message
+    if "revision" in identity:
+        source += "\0" + line(identity["revision"], "revision")
+    return sha(source.encode("utf-8"))
+
+
 def render(page, update, stale):
     """Return the new page and the number of newly captured messages."""
-    if not isinstance(update, dict) or set(update) - {"complete", "checked_through", "position", "events"}:
+    if not isinstance(update, dict) or set(update) - {"stream", "complete", "checked_through", "position", "events"}:
         raise ValueError("invalid refresh fields")
+    stream = update.get("stream", "mail")
+    if not isinstance(stream, str) or stream not in CHECKPOINTS:
+        raise ValueError("stream must be mail or teams")
+    checkpoint = CHECKPOINTS[stream]
     if update.get("complete") is not True:
         raise ValueError("incomplete scan: case and watermark retained")
     through = update.get("checked_through")
@@ -58,10 +77,10 @@ def render(page, update, stale):
     start, stop, end = [lines.index(s) for s in (POSITION, END_POSITION, EVENTS)]
     if not start < stop < end or any(s.strip() for s in lines[end + 1:]):
         raise ValueError("invalid case marker order")
-    checks = [i for i, s in enumerate(lines[:start]) if s.startswith(CHECKED)]
+    checks = [i for i, s in enumerate(lines[:start]) if s.startswith(checkpoint)]
     if len(checks) != 1:
-        raise ValueError("missing or ambiguous last complete mail check before position")
-    last = lines[checks[0]][len(CHECKED):]
+        raise ValueError("missing or ambiguous %s checkpoint before position" % stream)
+    last = lines[checks[0]][len(checkpoint):]
     previous = None if last == "never" else instant(last)
     keys, sources = set(), set()
     for s in lines:
@@ -78,7 +97,7 @@ def render(page, update, stale):
         key = line(event["key"], "key")
         if not re.fullmatch(KEY, key):
             raise ValueError("event key must be lowercase words joined with hyphens")
-        source = sha(line(event["source"], "source").encode("utf-8"))
+        source = source_digest(stream, event["source"])
         text = line(event["text"], "text")
         if source in sources:
             continue
@@ -93,7 +112,7 @@ def render(page, update, stale):
         raise ValueError("case changed since read: reopen it and reconcile the update")
     if previous and when < previous:
         raise ValueError("refresh cannot move the last complete check backward")
-    lines[checks[0]] = CHECKED + through
+    lines[checks[0]] = checkpoint + through
     lines[end:end] = additions
     if additions and position:
         lines[start + 1:stop] = [position]
@@ -236,6 +255,14 @@ If a different source reuses a key, reconcile before retrying. Quote only the re
 words. Position is optional and updates
 only with new evidence. Send an empty events list for a complete scan with no changes.
 Use the search start time as checked_through and include a short overlap on the next scan.
+For Teams, set "stream":"teams" and use {"chat_id":"...","message_id":"..."} as each
+original event's source. For a later material edit to the same message, add "revision"
+to its source, give the correction its own event key and describe what changed. Use the
+provider's stable edit version or a case-documented digest of the complete source text.
+Reuse the same revision on retries. Skip cosmetic edits and reactions. A scan timestamp
+or a paraphrase cannot identify an edit. An omitted stream means mail. Each update advances only the selected
+stream. Apply completed streams separately using a freshly read case digest each time.
+Keep all other sources' current findings in any replacement position.
 
 Case page template (each marker on its own line):
   # Case title
@@ -248,7 +275,9 @@ Case page template (each marker on its own line):
   Search scope, case aliases, stable source identity and overlap for this case.
   ## Chronology
   <!-- events -->
-Omit the example indentation. Keep the events marker at the end.''')
+Omit the example indentation. To enable Teams, add "Last complete Teams check: never"
+above the position marker and describe the approved chat scope under Refresh.
+Keep the events marker at the end.''')
     cli.add_argument("--case", type=Path, required=True)
     cli.add_argument("--expected", required=True, help="SHA-256 of the case bytes originally read")
     cli.add_argument("--update", type=Path, required=True, help="UTF-8 JSON refresh")

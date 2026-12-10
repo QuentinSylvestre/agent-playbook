@@ -590,6 +590,12 @@ def scenario_deploy(c):
     try:
         r1 = box.run()
         c.check("deploy-exit0", r1.rc == 0, r1.tail)
+        agent = rt(os.path.join(box.home, ".kiro", "agents", "kiro_default.md")) or ""
+        helper = os.path.join(REPO, "shared", "skills", "qdream", "scripts", "recall-memory.py")
+        paths = re.findall(r"`([^`\n]*[/\\]recall-memory\.py)`", agent)
+        c.check("kiro-recall-from-unrelated-workspace",
+                any(os.path.isabs(p) and os.path.isfile(p) and os.path.samefile(p, helper) for p in paths),
+                "the installed Kiro agent needs the recall helper's absolute path")
         v = box.verify()
         bad = BAD_VERIFY.findall(v.out)
         c.check("verify-clean", v.rc == 0 and not bad and "SUMMARY\t" in v.out,

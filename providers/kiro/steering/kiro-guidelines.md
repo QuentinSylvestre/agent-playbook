@@ -129,7 +129,7 @@ Skills and steering files in `~/.kiro/` are **symlinks** into the `agent-playboo
 
 When the user asks to modify a skill or steering file:
 1. Make the edit in the agent-playbook repo (shared skills in `shared/skills/`, Kiro-specific skills in `providers/kiro/skills/`, steering in `providers/kiro/steering/` or `shared/AGENTS.md`).
-2. Commit the edit by pathspec. Never run `/qconfig-sync` yourself; at the end of the task, ask the user to run it to verify and push the edit.
+2. Follow `shared/AGENTS.md § Config Sync` after committing the edit. When delegated the sync itself, run it directly.
 
 Where a shared skill's step runs through a different tool or file on kiro-cli, the difference is in steering, not in the skill: `kiro-skill-mechanics.md` and, for the `/qdream` full sweep, `qdream-kiro-sweep.md`.
 

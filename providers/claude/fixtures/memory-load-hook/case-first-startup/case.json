@@ -1,0 +1,10 @@
+{
+  "description": "A startup in an unrelated workspace delivers the on-demand case lookup before a wider search.",
+  "stdin": "{\"cwd\":\".\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}",
+  "config_repo": "{{ROOT}}/cfg",
+  "contains": [
+    "run {{ROOT}}/cfg/shared/skills/qdream/scripts/recall-memory.py with distinctive names",
+    "Wait for lookup and case read before any mail/chat search",
+    "save each complete source check before answering"
+  ]
+}

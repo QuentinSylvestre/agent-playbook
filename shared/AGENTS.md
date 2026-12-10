@@ -8,6 +8,7 @@ Provider-specific config (settings.json, config.toml) lives outside this repo, i
 
 ## Core Principles
 
+- For a status check about a named customer, case or prior correspondence, first run `shared/skills/qdream/scripts/recall-memory.py` from the engine (`AGENT_PLAYBOOK_ROOT` overrides `root=` in `~/.agent-playbook/config`) with a distinctive name. Wait for the result and read the matching case before searching mail or chats. Follow its refresh instructions and record each completed source check before answering.
 - Preserve existing behavior and UX unless explicitly asked to change it
 - Always propose and get approval before modifying core/business logic or user-authored prose (commit messages, documentation, memory entries, governance text).
 - Never load real secrets, credentials, or tokens into context
@@ -166,7 +167,7 @@ Silently load all three tiers at session start unless already delivered in full.
 
 Match entries to the active request and current governance. Recency alone does not establish relevance. Verify patterns against code and decisions against recent plans. Recheck flagged or expired entries. Surface failed verification and propose a correction under **Plan-less governance capture**. Refer human-attested contradictions to the user. For other base entries a contradicting source can reduce confidence for this session. Only the sweep demotes entries. For higher-order nodes apply **Support-set referential integrity** within the tier. Removal requires the sweep's user decision. See **Cross-type optional metadata** for outcome capture.
 
-For recurring problems or questions about our tools, customers or prior correspondence, search across configured stores with the config repo's `shared/skills/qdream/scripts/recall-memory.py`. Use distinctive names or terms. Verify the source before applying it and credit its workspace or home. For a user-tracked case, follow its refresh instructions before answering: check incoming and sent mail, save each material change once in the owning case, and disclose incomplete coverage. When blocked or working in an unfamiliar area, delegate transcript lookup using `providers/*/steering/memory-sources.md`. Return only the answer.
+Use the same cross-store recall for recurring problems and questions about our tools or customers. Verify the source and credit its workspace or home. For tracked cases save material changes once and disclose incomplete coverage. When blocked or working in an unfamiliar area, delegate transcript lookup using `providers/*/steering/memory-sources.md`. Return only the answer.
 
 ### Authority hierarchy
 
@@ -236,7 +237,7 @@ Before escalating a choice between concrete options that depends on priorities o
 
 Config repo commits land on `local-improvements`; `main` moves only by the user's merge.
 
-- Only the user runs `/qconfig-sync`: it syncs every session sharing the repo. After a config repo edit, commit yours by pathspec and ask the user to run it.
+- After a config repo edit, commit yours by pathspec and delegate `/qconfig-sync` to Kiro with Sonnet 5.5 at medium effort. This standing request covers routine syncs. Honor the sync's decision gates and verify the result.
 
 ### Config Repo Locations
 

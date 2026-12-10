@@ -708,6 +708,9 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         head = [HEADER, (deliver + " " + status).strip()]
     else:
         head = [HEADER, (DELIVER_INDEX + " " + status).strip()]
+    head.append("Named topic: run %s with distinctive names. Wait for lookup and case read before any mail/chat search. "
+                "Tracking authorizes writes: save each complete source check before answering." %
+                os.path.join(config_repo, "shared", "skills", "qdream", "scripts", "recall-memory.py"))
 
     def tier_block(tier, label):
         path, problem, entries, _ = tiers[tier]
