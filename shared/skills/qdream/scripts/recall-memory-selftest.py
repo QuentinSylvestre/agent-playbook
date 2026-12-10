@@ -82,6 +82,15 @@ class RecallTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("0 of 0", result.stdout)
 
+    def test_unicode_heading_survives_a_legacy_output_encoding(self):
+        self.add_memory(self.personal / "user", "Review → approval", "Record the transition")
+        # Reproduce a Windows pipe on every platform. Isolated mode ignores PYTHONIOENCODING.
+        result = subprocess.run([sys.executable, str(SCRIPTS / "recall-memory.py"), "transition"],
+                                cwd=self.private, env=dict(os.environ, PYTHONIOENCODING="cp1252"),
+                                capture_output=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Review → approval", result.stdout)
+
     def test_subject_and_case_discovery_from_unrelated_workspace(self):
         knowledge = self.org / "user/knowledge"
         subject = knowledge / "subjects/Workbench.md"
