@@ -20,6 +20,10 @@ it again. Once a source is gone, setup removes the copy it wrote, or backs it
 up when you edited it. A folder of yours at a skill's name is kept, and the
 skill is not deployed there.
 
+The rendered default agent includes the installed recall helper's absolute path.
+This lets a customer-status question in any workspace open its tracked case
+before searching correspondence.
+
 On-demand reference material (never deployed) lives in `providers/kiro/reference/`
 and is indexed from `memory/topics/kiro-cli.md`.
 
