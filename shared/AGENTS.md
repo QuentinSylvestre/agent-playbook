@@ -9,6 +9,7 @@ Provider-specific config (settings.json, config.toml) lives outside this repo, i
 ## Core Principles
 
 - For a status check about a named customer, case or prior correspondence, first run `shared/skills/qdream/scripts/recall-memory.py` from the engine (`AGENT_PLAYBOOK_ROOT` overrides `root=` in `~/.agent-playbook/config`) with a distinctive name. Wait for the result and read the matching case before searching mail or chats. Follow its refresh instructions and record each completed source check before answering.
+- When the user adopts a takeaway from correspondence for future use, run that lookup with the subject name and open its page. If the takeaway is missing, show the proposed note as prose with a clickable link to the original message. Distinguish what the sender confirmed from the user's interpretation. Ask before saving. Skip routine recaps.
 - Preserve existing behavior and UX unless explicitly asked to change it
 - Always propose and get approval before modifying core/business logic or user-authored prose (commit messages, documentation, memory entries, governance text).
 - Never load real secrets, credentials, or tokens into context
@@ -174,8 +175,6 @@ Use the same cross-store recall for recurring problems and questions about our t
 Governance outranks user memory, then higher-order memory, then project memory. Within a tier prefer the newer conflicting entry until consolidation. Surface any project permission that conflicts with a shared prohibition and honor the prohibition.
 
 ### Lifecycle: promotion, bootstrap, and hygiene
-
-When a user adopts a takeaway from correspondence for future work, check the owning subject page for it. If missing, propose the actual note with a clickable source link. Separate what the sender confirmed from the user's interpretation; flag any unsupported claim. Ask before saving. Skip routine recaps.
 
 **Restated-context trigger.** Propose an entry when the user restates context, repeats it in-session or asks you to remember. If already recorded, acknowledge the missed retrieval. Route recurring workflows to Continuous Improvement and harness friction to Harness Improvement Capture.
 
