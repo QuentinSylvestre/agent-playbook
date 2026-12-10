@@ -181,6 +181,8 @@ Governance outranks user memory, then higher-order memory, then project memory. 
 
 **Restated-context trigger.** Propose an entry when the user restates context, repeats it in-session or asks you to remember. If already recorded, acknowledge the missed retrieval. Route recurring workflows to Continuous Improvement and harness friction to Harness Improvement Capture.
 
+In any session, when a verified finding changes what someone would do next time and would be costly to rediscover, propose saving it while the evidence is available. Revisit the proposal if later evidence changes the takeaway. Choose a searchable home in the user's playbook stores first. After an approved save, test recall with the question the user would actually ask (see **Proposal Template**).
+
 Follow **Memory Lifecycle** for bootstrap and promotion. Promotion moves an entry with explicit user approval and human verification (`APP-ADJUDICATE`). Suggest a sweep when due or before unread transcripts expire. For sizing and pruning use **Session-start memory context budget** and **Derived Utility & Pruning**. Size alone never blocks an in-session proposal.
 
 ### Dream autonomy exception

@@ -625,7 +625,7 @@ Hard ban -- never persist these as memory entries. Each ban names where the info
 | Debugging history: the attempts behind a fix, a diagnosis that expires with it | The fix's commit or plan. A durable cause class may still be memory |
 | Personal or sensitive data not needed for future work (health, political, religious, sexual), and anything the user asked not to save | Nowhere, and exempt from the ask-what-was-non-obvious rule below |
 | An approach change made mid-plan — the pivot feels like a durable `decision`, but it belongs to the plan | The project file — **update the plan**, do not also write a memory entry (the plan gets archived; a memory copy would keep loading at session start and silently desynchronize) |
-| Information already in governance files (AGENTS.md, SKILL.md, project docs) | Nowhere — it is already durable |
+| Information already in governance files (AGENTS.md, SKILL.md, project docs) | Keep the authoritative detail there. If playbook recall misses a costly finding, propose a short searchable takeaway and pointer under **Proposal Template**. |
 | Per-tool-event automation ("always run X after every edit to Y") | Harness config (hooks / provider settings). Memory is advisory context that is **never executed** (`shared/AGENTS.md § Read-time behavior`), so an automation request saved as memory is correctly refused at read time and the user's automation silently never runs |
 | Speculative conclusions from a single **inference** — wait for confirmation. (An explicit user correction is *direct testimony*, not a speculative conclusion: save it on the **first** occurrence — do not make the user repeat themselves) | Nowhere yet — wait |
 | Session-specific tool output (error messages, stack traces, command output) | Nowhere |
@@ -648,7 +648,9 @@ Hard ban -- never persist these as memory entries. Each ban names where the info
 
 ## Proposal Template
 
-Before proposing, run the dedup check (below). Write `human:<id>` only after the user's own Save or approved Edit; otherwise `sweep`, `session` or none. Then present:
+For an in-session finding, start with the question the user is likely to ask next time, in their terms. Run cross-store recall with that question and inspect the results during dedup. If a result already answers it, use that entry. Otherwise choose one playbook home under **Cross-store recall and placement**. Keep broadly reusable lessons in common memory and organization or workspace specifics in their owning store. Prefer updating an existing entry or subject page. Give the user's agents the verified takeaway, its scope and the first useful action. Link the evidence or detailed procedure. Propose a company doc or skill improvement as a separate, optional change when others would benefit.
+
+Run the dedup check below. For a finding, show the future question and the chosen home with the proposed wording. Distinguish observations from unresolved causes. Write `human:<id>` only after the user's own Save or approved Edit; otherwise `sweep`, `session` or none. Then present:
 
 ```
 **Memory proposal** (`<type>` -> `<target: project | user>`)
@@ -662,6 +664,8 @@ Related entry checked: <yes -- no conflict | yes -- updates existing entry "X" |
 
 Save / Skip / Edit?
 ```
+
+After saving the finding, rerun ordinary cross-store recall with the same question and default result limit. Use only clues the user would have before finding the answer. Open the returned entry and follow any pointer needed to act. Report which entry answered the question. If it misses, repair wording or a pointer within the approved scope and retry. Report any remaining miss, inaccessible source or incomplete search.
 
 **On `Skip` — the consequence, scoped to a memory proposal.** A Skip of this (memory) proposal is **recorded as a declination**: append a `## Declined` row (`§ Memory File Format`) to the memory file `§ Resolution contract` returns — appending creates that file when it does not exist, so resolve before you append — and do **not** re-propose the same subject for the 60-day declination window. A **governance-rule / `[improvement_signal]`** proposal Skip is a *different* store — the sweep writes a `rejected_lessons` record (`§ State File Format`), not a `## Declined` row — so no Skip ever writes both (the suppression split). **An examination gap is not a rejection**: record a declination **only** for a proposal the user was actually **shown and explicitly Skipped** — never an exclusion-check or self-test self-rejection (the proposal was never surfaced), and never under bulk triage of unverified items.
 
