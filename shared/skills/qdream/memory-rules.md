@@ -166,7 +166,7 @@ Demote **only** on the reachable-and-contradicting case; never on unreachability
 
 ## Memory File Format
 
-**Cross-store recall and placement.** Run `<python> -I shared/skills/qdream/scripts/recall-memory.py <terms>` from the engine. All terms must occur in one memory entry or knowledge page. Results identify the home, source and line. Exit 2 reports incomplete coverage. Common user memory lives in Personal's `user/memory/`; organization-wide memory and topics use the same path in their organization's repo. Workspace records stay in the resolved workspace store. Applying a lesson elsewhere leaves its source in place. Follow the normal write gates for new memory.
+**Cross-store recall and placement.** Run `<python> -I shared/skills/qdream/scripts/recall-memory.py <terms>` from the engine. Exact matches come first. On a miss, read ranked passages and verify the whole claim at the cited source. Exit 2 means incomplete coverage. Personal's `user/memory/` holds common memory. Organization memory and topics use their own repo's equivalent path. Workspace records stay in their resolved store. Applying a lesson elsewhere leaves its source in place. Follow normal write gates.
 
 The owning home's `user/knowledge/subjects/*.md` points to authoritative sources. Its `user/knowledge/cases/*/Case.md` holds case history. Only explicit user tracking authorizes refresh writes. Mail is evidence. Keep selective excerpts; retaining an original requires separate permission. Only advance the last successful check after complete coverage.
 

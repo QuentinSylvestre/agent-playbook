@@ -209,6 +209,11 @@ def main():
     offline.add_argument("input", type=Path, nargs="?")
     summary = commands.add_parser("report", help="display paired outcomes and recorded usage")
     summary.add_argument("input", type=Path)
+    from knowledge_trial import run as knowledge
+    trial = commands.add_parser("knowledge", help="check local store lookup or regrade tool observations")
+    mode = trial.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", type=Path, help="create a new, disposable fixture directory")
+    mode.add_argument("--trace", type=Path, help="grade normalized observation rows from an actual run")
     live = commands.add_parser("compare", help="run paired fresh model sessions")
     live.add_argument("--base")
     live.add_argument("--candidate")
@@ -220,7 +225,7 @@ def main():
     live.add_argument("--output", required=True, type=Path, help="new JSONL evidence file")
     args = parser.parse_args()
     try:
-        return {"replay": replay, "report": report, "compare": compare}[args.command](args)
+        return {"replay": replay, "report": report, "compare": compare, "knowledge": knowledge}[args.command](args)
     except (KeyError, OSError, ValueError, subprocess.SubprocessError) as exc:
         parser.exit(2, f"playbook-eval: {exc}\n")
 
