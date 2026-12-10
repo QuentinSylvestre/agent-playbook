@@ -8,6 +8,7 @@ Provider-specific config (settings.json, config.toml) lives outside this repo, i
 
 ## Core Principles
 
+- For a status check about a named customer, case or prior correspondence, first run `shared/skills/qdream/scripts/recall-memory.py` from the engine (`AGENT_PLAYBOOK_ROOT` overrides `root=` in `~/.agent-playbook/config`) with a distinctive name. Wait for the result and read the matching case before searching mail or chats. Follow its refresh instructions and record each completed source check before answering.
 - Preserve existing behavior and UX unless explicitly asked to change it
 - Always propose and get approval before modifying core/business logic or user-authored prose (commit messages, documentation, memory entries, governance text).
 - Never load real secrets, credentials, or tokens into context
@@ -166,7 +167,7 @@ Silently load all three tiers at session start unless already delivered in full.
 
 Match entries to the active request and current governance. Recency alone does not establish relevance. Verify patterns against code and decisions against recent plans. Recheck flagged or expired entries. Surface failed verification and propose a correction under **Plan-less governance capture**. Refer human-attested contradictions to the user. For other base entries a contradicting source can reduce confidence for this session. Only the sweep demotes entries. For higher-order nodes apply **Support-set referential integrity** within the tier. Removal requires the sweep's user decision. See **Cross-type optional metadata** for outcome capture.
 
-For recurring problems or questions about our tools, customers or prior correspondence, search configured stores with the config repo's `shared/skills/qdream/scripts/recall-memory.py`. Use distinctive terms. Verify the source and credit its workspace or home. For a user-tracked case, open its page before searching correspondence. Refresh each source it names, save material changes once, and disclose incomplete coverage before answering. When blocked or working in an unfamiliar area, delegate transcript lookup using `providers/*/steering/memory-sources.md`. Return only the answer.
+Use the same cross-store recall for recurring problems and questions about our tools or customers. Verify the source and credit its workspace or home. For tracked cases save material changes once and disclose incomplete coverage. When blocked or working in an unfamiliar area, delegate transcript lookup using `providers/*/steering/memory-sources.md`. Return only the answer.
 
 ### Authority hierarchy
 
