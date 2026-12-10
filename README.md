@@ -189,7 +189,10 @@ agent-playbook/ (this repo, public)         ~/.agent-playbook/
   it restricts workspace resolution to the single path it names.
 - **Knowledge pages.** A store can keep subject pages in `user/knowledge/subjects/`
   and a tracked issue in `user/knowledge/cases/<issue>/Case.md`. Agents can find
-  these from any workspace. A subject points to its sources. An explicitly
+  these from any workspace. Recall searches for all terms in one entry or page
+  first. If it finds none, it ranks short passages in memory using SQLite FTS5.
+  Open a candidate at its file and line and check the cited evidence before
+  drawing a conclusion. A subject points to its sources. An explicitly
   tracked case records evidence as correspondence changes. See the
   [cross-store recall rules](shared/skills/qdream/memory-rules.md#memory-file-format).
 - **Engine branch.** Your clone's own improvements (from `/qconfig-sync` and `/qdream`) land on a
