@@ -254,6 +254,9 @@ Subcommands:
       Applied governance and retirement items in decisions.json order and
       measures the pins with all of them; writes sweep/gate-decisions.json.
       Exit 1 when an edit does not replay or a pin is over.
+  gate --review --snapshot-sha <sha256> --gate-sha <sha256> [--item <id>]
+      Read-only review of the bound full gate after the prune preview. Show
+      removals, governance and conflicts first. --item prints its full block.
   gate --index --snapshot-sha <sha256> [--start <N>]
       Read-only: one line per gate item in presentation order (id, kind,
       target file, heading cut to 100 characters, the option marked
@@ -312,6 +315,12 @@ Subcommands:
       answer needed; an answer to it is exit 3). A text item without kind, a
       missing answer, an answer to no gate item and any item_problems
       finding are exit 3, nothing written. Prints the file's sha256.
+  redates --snapshot-sha <sha256>
+      Prepare the forced-check date updates in handoff/ops/syn-reconcile-redates.json
+      for the existing queue. Compare checked returns, snapshot and queued memory.
+  synthesize --snapshot-sha <sha256>
+      Assemble the completed step outputs and verified date receipts, render the gate
+      and validate both handoffs. A missing result names the judgment to resume.
   gather
       Writes handoff/gather.json (the Gather phase agent, last step): per
       project its labels, return paths (latest attempt), memory files with
@@ -679,15 +688,16 @@ OUTPUT_CLASSES = {
                    "sweep/guard-hashes.json", "sweep/gate-check.json",
                    "sweep/gate-decisions.json", "sweep/write-queue.json", "sweep/planned-map.json",
                    "sweep/shadow/", "sweep/singletons.json", "sweep/similar.json",
-                   "sweep/prune-preview.json", "sweep/standing.json",
+                   "sweep/prune-preview.json", "sweep/legacy-queue-review.json", "sweep/standing.json",
                    "handoff/gate.md", "handoff/orient.json",
-                   "handoff/decisions.json", "handoff/gather.json", "handoff/ops/"),
+                   "handoff/decisions.json", "handoff/gather.json", "handoff/synthesize.json",
+                   "handoff/ops/"),
 }
 # The handoff files a script writes (plan 261027 SC-5): gate.md, and the
 # files `orient`, `decisions`, `gather` and dream-write.py `ops` build so no
 # agent assembles them by hand. Every other handoff file is an agent's.
 SCRIPT_HANDOFF = ("handoff/gate.md", "handoff/orient.json", "handoff/decisions.json",
-                  "handoff/gather.json")
+                  "handoff/gather.json", "handoff/synthesize.json")
 SCRIPT_HANDOFF_DIRS = ("handoff/ops/",)
 GUARD_HASHES = "sweep/guard-hashes.json"
 DIRTY = "sweep/dirty-at-orient.json"
@@ -3201,9 +3211,9 @@ def handoff_schema(name):
                   "each verbatim in text; required in place of shown_text when two options of the "
                   "kind write memory text (a conflict's Keep entry, Update governance and Defer)",
                   "    evidence: {file: an absolute .md governance file, quote: at least %d "
-                  "characters and 3 words of it, verbatim in text}: for an item whose answer is not "
-                  "in doubt; gate checks the quote against the file, and gate --index groups the "
-                  "item bulk only when it is found and the entry on disk names no human: actor"
+                  "characters and 3 words of it, verbatim in text}. For a pending conflict, add "
+                  "section: the target governance heading, and quote the complete previously approved "
+                  "wording. gate --review verifies its private receipt and the introducing commit"
                   % EVIDENCE_MIN_CHARS]
     if pat == r"drafts\.json":
         lines.append("  also: each item is checked beyond being an object: " + "; ".join(
@@ -4610,6 +4620,15 @@ def cmd_extract(args, ctx):
         norm, probs = validate_draft(obj, policy_for_work(work), load_json(dp))
     else:
         norm, probs = VALIDATORS[args.kind](obj)
+    if args.kind == "verifier" and not probs:
+        _lab, _drel, data, checked_sha = load_verifier_data(
+            work, drel, attempt, {"label": args.label})
+        if checked_sha != rec["data_sha256"]:
+            raise Precond("refused: verifier data changed during extraction")
+        expected = [it["item_id"] for it in data["items"]]
+        returned = [it["item_id"] for it in norm["verdicts"]] + norm["unverified_item_ids"]
+        if len(returned) != len(set(returned)) or not set(returned).issubset(expected):
+            probs.append("each judged or unverified id must name a distinct assigned item")
     if probs:
         raise Precond("%s: the %s return breaks its schema: %s" % (
             args.label, args.kind, "; ".join(probs[:5])))
@@ -4924,7 +4943,9 @@ def cmd_aggregate(args, ctx):
                           or data.get("projects"), "class": it["class"],
                           "heading": item_heading(it), "verdict": verdict, "citation": cite})
     inbox = sorted(inbox)
+    outstanding = sorted({i["label"] for i in items if i["verdict"] == "missing"})
     res = {"index": idx_rel, "items": items, "counts": counts, "unbound": unbound_notes,
+           "outstanding_labels": outstanding,
            "inbox_returns": inbox}
     put(work, "sweep/synth.json", dumps(res))
     put(work, "sweep/synth.txt", "".join("%s\t%s\t%s\t%s\n" % (
@@ -4939,6 +4960,8 @@ def cmd_aggregate(args, ctx):
     if len(unbound_notes) > 5:
         s.add("... %d more label(s) with unbound verdicts (synth.json unbound)"
               % (len(unbound_notes) - 5))
+    if outstanding:
+        s.add("missing verifier results: %s" % ", ".join(outstanding))
     s.add(inbox_line(inbox))
     s.add("wrote sweep/synth.json and sweep/synth.txt (index %s)" % idx_rel)
     s.emit()
@@ -5924,6 +5947,98 @@ def evidence_found(e):
     return q.replace("\r\n", "\n") in text
 
 
+def pending_record(text):
+    """One unambiguous pending record and its adjacent quoted rule."""
+    lines = (text or "").splitlines()
+    records = [i for i, line in enumerate(lines) if line.startswith("**Governance-conflict**:")]
+    if len(records) != 1:
+        return None
+    i = records[0]
+    m = re.fullmatch(r"\*\*Governance-conflict\*\*: (.+) — adjudicated (\d{4}-\d{2}-\d{2}): rule-update-pending\b.*", lines[i])
+    if not m or i + 1 >= len(lines) or not lines[i + 1].startswith("**Governance-conflict-quote**:"):
+        return None
+    return {"section": m[1], "date": m[2], "text": "\n".join(lines[i:i + 2])}
+
+
+def conflict_edit_receipt(policy, memory_file, heading, pending, rule_file, section, quote):
+    """Bind the pending memory record to the exact rule text the user approved."""
+    def path_key(path):
+        root = (policy.dirty or {}).get("store_root")
+        path = os.path.realpath(policy.absolute(path))
+        if root and dm.is_inside(path, root):
+            return ["store", rel_in(root, path)]
+        if dm.is_inside(path, policy.repo):
+            return ["engine", rel_in(policy.repo, path)]
+        return ["local", nk(path)]
+
+    def fingerprint(values):
+        return sha256_bytes(json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+    key = fingerprint([path_key(memory_file), heading])
+    value = fingerprint([pending["text"], path_key(rule_file), section.lstrip("#").strip(),
+                         quote.replace("\r\n", "\n").strip()])
+    return key, value
+
+
+def landed_commit(e, policy):
+    """First-parent addition of the requested quote, still present under its heading.
+
+    A matching old rule, an unrelated addition, a later removal, or an
+    ambiguous heading proves nothing. Failure leaves the decision open.
+    """
+    ev = e.get("evidence") or {}
+    section = ev.get("section")
+    if not section or e.get("kind") != "conflict" or nk(e.get("file") or "") not in policy.memfiles:
+        return None
+    if policy.path_problem(ev["file"]) or evidence_found(e) is not True:
+        return None
+    source = entry_block(e["file"], e["heading"])
+    pending = pending_record(source)
+    if not pending:
+        return None
+    path, quote = ev["file"], ev["quote"].replace("\r\n", "\n")
+    top = toplevel(path)
+    if not top:
+        return None
+    rel = rel_in(top, path)
+    commit = git_lines(top, "log", "-1", "--first-parent", "--format=%H", "-S" + quote,
+                       "--", rel)
+    if not commit or not COMMIT_RE.fullmatch(commit):
+        return None
+    date = git_lines(top, "show", "-s", "--format=%cs", commit)
+    if not date or date < pending["date"]:
+        return None
+    check = _load_check_module()
+
+    def contains(text):
+        lines = check.split_lines(text)
+        name = section.lstrip("#").strip()
+        if sum(title == name for _i, _lv, title in check.headings(lines)) != 1:
+            return False
+        part = check.section_text(text, section)
+        return part is not None and quote in part
+
+    parent = git_lines(top, "rev-parse", "--verify", commit + "^")
+    if not parent:  # initial import alone does not corroborate a prior request
+        return None
+    try:
+        current = dm.read_text(path)
+    except (OSError, ValueError):
+        return None
+    if not contains(current) or not contains(git_out(top, "show", "HEAD:" + rel) or "") \
+            or not contains(git_out(top, "show", commit + ":" + rel) or ""):
+        return None
+    before = git_out(top, "show", parent + ":" + rel)
+    if before is None or contains(before):
+        return None
+    state = dm.sweep_memory(policy.repo, (policy.dirty or {}).get("store_home")) / ".dream-state.json"
+    receipts = (load_json(state) or {}).get("conflict_edit_receipts", {})
+    key, expected = conflict_edit_receipt(policy, e["file"], e["heading"], pending, path, section, quote)
+    chosen = (e.get("shown_text_by_option") or {}).get("Keep entry", "")
+    same_conflict = ("**Governance-conflict**: " + pending["section"] + " — adjudicated ") in chosen
+    return commit, (same_conflict and isinstance(receipts, dict) and receipts.get(key) == expected)
+
+
 def evidence_line(e):
     """The line `gate` adds under a text item that carries `evidence`: whether the quoted
     governance text is in the file now, checked by gate, never taken from the item."""
@@ -5932,17 +6047,14 @@ def evidence_line(e):
         "is" if evidence_found(e) else "is NOT", _jq(ev.get("file") if _is_str(ev.get("file")) else "?"))
 
 
-# Kinds that touch an entry the user verified, a governance disagreement or a plausible
-# subsumption (2026-11-04 decision: gated). On the veto screen they are pre-answered only with
-# a quote gate verified; otherwise they are asked one at a time.
+# Evidence-sensitive kinds on the detailed index. Grouping never supplies an answer.
 EVIDENCE_KINDS = ("conflict", "human-expiry", "stale", "stale-salvage", "subsumed", "promotion", "node")
 
 
 def screen_group(e, kind, rec):
-    """`bulk` (pre-answered with its recommendation on the veto screen) or `ask` (asked one at a
-    time): an item is bulk only with one recommendation, no human-verified entry in its text and,
+    """An index item is bulk only with one recommendation, no human-verified entry in its text and,
     for an EVIDENCE_KINDS item, an evidence quote gate found in its governance file."""
-    if not rec:
+    if not rec or kind in ("governance", "retirement", "conflict"):
         return "ask"
     if _is_str(e.get("text")) and "(human:" in e["text"]:
         return "ask"
@@ -6161,6 +6273,8 @@ def gate_render(work, policy, wm):
     blocks = [mark_all(gobj["preamble"])] if _is_str(gobj.get("preamble")) \
         and gobj["preamble"].strip() else []
     by_id = {}
+    lines = {}
+    next_line = 1 + sum(b.count("\n") + 2 for b in blocks)
     for e in gi:
         if _is_str(e.get("text")):
             by_id[e["id"]] = mark_all(e["text"].rstrip("\r\n")) + "\n" + acts_on_line(e) + (
@@ -6168,11 +6282,23 @@ def gate_render(work, policy, wm):
         else:
             _label, ret, data = drafts[e["id"]]
             by_id[e["id"]] = render_gate_item(policy, e["id"], e, ret, data, check)
-        blocks.append(by_id[e["id"]])
+        if (e.get("evidence") or {}).get("section"):
+            proof = landed_commit(e, policy)
+            if proof:
+                label = "Approved wording added in" if proof[1] else "Possible wording match in"
+                by_id[e["id"]] += "\n%s %s, still in %s; %s." % (
+                    label, proof[0], _jq(e["evidence"]["section"]),
+                    "confirm closure" if proof[1] else "review the original request individually")
+            else:
+                by_id[e["id"]] += "\nRequested wording: a matching committed addition could not be verified."
+        block = by_id[e["id"]]
+        lines[e["id"]] = next_line
+        next_line += block.count("\n") + 2
+        blocks.append(block)
     n = len(gi)
     blocks.append("End of gate: %d %s" % (n, "item" if n == 1 else "items"))
     return {"text": "\n\n".join(blocks) + "\n", "check": check, "gi": gi, "items": items,
-            "drafts": drafts, "entries": entries, "blocks": by_id}
+            "drafts": drafts, "entries": entries, "blocks": by_id, "lines": lines}
 
 
 def recommended(options):
@@ -6225,12 +6351,130 @@ def cmd_gate_index(args, ctx, work, man, policy):
 GATE_INDEX_PAGE = 18
 
 
+def gate_review(work, policy, wm, gate_sha, item_id, prune_run=None):
+    shown = load_bound_text(work, GATE_MD, gate_sha, "--gate-sha")
+    r = gate_render(work, policy, wm)
+    if r["text"].encode("utf-8") != shown:
+        raise Precond("refused: the full gate changed; render and review it again")
+    if item_id in r["blocks"]:
+        print(r["blocks"][item_id])
+        return EXIT_OK
+    preview = load_json(Path(work) / "sweep" / "prune-preview.json")
+    if not isinstance(preview, dict) or not isinstance(preview.get("rows"), list):
+        raise Precond("refused: run prune --preview before showing the review")
+    if item_id is not None:
+        rows = [p for p in preview["rows"] if p.get("id") == item_id]
+        if len(rows) != 1 or prune_run is None:
+            raise Precond("refused: no such gate item")
+        row = rows[0]
+        try:
+            _, path = wm.check_target(prune_run, row["file"], "memory")
+            bodies = entry_lines_by_heading(wm, Path(path).read_bytes()).get(row["heading"], [])
+        except (wm.Precond, OSError, ValueError) as exc:
+            raise Precond("refused: prune source unavailable: %s" % exc) from exc
+        body = "\n".join(bodies[0]) if len(bodies) == 1 else None
+        if body is None or sha256_bytes(body.encode("utf-8")) != row.get("source_sha256"):
+            raise Precond("refused: prune entry changed or lacks a verified preview")
+        print("%s | proposed removal | %s\n%s" % (item_id, path, mark_all(body)))
+        return EXIT_OK
+    # Keep the full text and stable line references available for every row.
+    audit = Path(work) / GATE_MD
+    sections = {"Proposed removals": [], "Always-loaded governance": [], "Governance changes": [], "Conflicts": [],
+                "Confirm landed changes together": [], "Other decisions": [],
+                "Code follow-ups": [], "Conditional changes": []}
+
+    def location(path):
+        if os.path.isabs(path):
+            store = (policy.dirty or {}).get("store_root")
+            for root in ([store] if store else []) + policy.roots:
+                if dm.is_inside(path, root):
+                    return Path(root).name + "/" + os.path.relpath(path, root).replace("\\", "/")
+        return path
+
+    for p in preview["rows"]:
+        why = re.sub(r"\bUsage 0\b", "no recorded use", one_line(p["why"]), flags=re.I)
+        sections["Proposed removals"].append("%s | remove %s | %s | %s" % (
+            one_line(p["id"]), one_line(p["heading"]), why, one_line(location(p["file"]))))
+    items = {it["id"]: it for it in r["items"]}
+    for e in r["gi"]:
+        iid = e["id"]
+        block = r["blocks"][iid]
+        line = r["lines"][iid]
+        it = items.get(iid, {})
+        kind = it.get("kind") or e["kind"]
+        group = "Other decisions"
+        options = e.get("options") or text_options(e.get("text")) or ""
+        rec = recommended(options)
+        title = e.get("title") or (r["drafts"][iid][1].get("behaviour") if it else e.get("heading")) or kind
+        reason = e.get("why")
+        if kind in ("governance", "retirement"):
+            if nk(policy.absolute(it["target_file"])) == nk(policy.absolute("shared/AGENTS.md")):
+                group = "Always-loaded governance"
+            else:
+                group = "Governance changes"
+            if it.get("for_conflict"):
+                group = "Conditional changes"
+                reason = "only if %s chooses Update governance" % it["for_conflict"]
+            elif it.get("code") is True:
+                group = "Code follow-ups"
+        elif kind == "conflict":
+            group = "Conflicts"
+            if rec and wm.norm_opt(rec) == "keep entry" and "\nApproved wording added in " in block:
+                group = "Confirm landed changes together"
+                sha = block.split("\nApproved wording added in ", 1)[1].split(",", 1)[0]
+                reason = "%s added %s" % (sha[:12], e["evidence"]["quote"])
+            elif "\nPossible wording match in " in block:
+                reason = "possible match; check original approval: " + block.split("\nPossible wording match in ", 1)[1].split(",", 1)[0]
+        if (it and e.get("variant") == "promotes") or (rec and wm.norm_opt(rec) in {
+                "delete", "delete entry", "remove", "remove node", "remove copy", "delete copy", "drop"}):
+            group = "Proposed removals"
+        if not reason and e.get("evidence"):
+            reason = e["evidence"]["quote"]
+        if not reason:
+            reason = next((line.partition(":")[2].strip() for line in e.get("text", "").splitlines()
+                           if line.startswith(("Why:", "Reason:", "Evidence:", "Source:"))), "see full item")
+        where = it.get("target_file") or e.get("file")
+        fields = [iid, review_excerpt(title, 110), rec or review_excerpt(options, 120) or "choose an option",
+                  review_excerpt(reason, 140)]
+        if where:
+            fields.append(location(where))
+        if it and e.get("variant") == "promotes":
+            fields.append("applying also removes %s in %s" % (one_line(e["heading"]), location(e["file"])))
+        if any(p["item"] == iid or iid in p["with"] for p in r["check"]["problems"]):
+            fields.append("edit replay reported a problem")
+        if any(row["words"] > row["pin_words"] for row in r["check"]["per_item"].get(iid, [])):
+            fields.append("exceeds a word limit")
+        sections[group].append(" | ".join(one_line(x) for x in fields) + " | line %d" % line)
+    print("Full proposals and exact edits: %s" % native(audit))
+    for heading, rows in sections.items():
+        if rows:
+            print(heading)
+            for row in rows:
+                print(row)
+            if heading == "Proposed removals" and any("no recorded use" in row for row in rows):
+                print("Usage counts recorded citations. Keep any preference you still want.")
+    print("Choose by ID. Omitted choices stay pending. Governance requires an explicit Apply.")
+    return EXIT_OK
+
+
+def review_excerpt(value, limit):
+    text = one_line(value)
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
 def cmd_gate(args, ctx):
     work, man = open_work(ctx)
     dirty = load_dirty(work, args.snapshot_sha)
     policy = GovPolicy.build(work, man, Path(dirty["repo"]), dirty=dirty)
     wm = _load_write_module()
     s = Summary()
+    if args.review:
+        if args.index or args.decisions_sha or args.start is not None or not args.gate_sha:
+            raise Usage("--review takes --gate-sha and optional --item")
+        run = wm.Run(ctx, args) if args.item and re.fullmatch(r"P\d+", args.item) else None
+        return gate_review(work, policy, wm, args.gate_sha, args.item, run)
+    if args.item is not None or args.gate_sha is not None:
+        raise Usage("--item and --gate-sha require --review")
     if args.index:
         if args.decisions_sha is not None:
             raise Usage("--index takes no --decisions-sha")
@@ -6473,6 +6717,9 @@ def text_item_problems(e, kinds):
         elif len(ev["quote"].strip()) < EVIDENCE_MIN_CHARS or len(ev["quote"].split()) < 3:
             out.append("%s: the evidence quote is shorter than %d characters or 3 words"
                        % (iid, EVIDENCE_MIN_CHARS))
+        if isinstance(ev, dict) and "section" in ev and (
+                e.get("kind") != "conflict" or not _is_str(ev["section"]) or not ev["section"].strip()):
+            out.append("%s: evidence section needs a conflict and its governance heading" % iid)
     return out
 
 
@@ -6526,6 +6773,33 @@ def answers_by_id(work):
         raise Precond("refused: handoff/answers.json: %s" % "; ".join(probs[:5]))
     obj = load_json(Path(work) / "handoff" / "answers.json")
     return obj, {a["id"]: a for a in obj["items"]}
+
+
+def explicit_apply(iid, answer, repeated, known_ids):
+    """A direct Apply to one question, or an Apply clause naming this item.
+
+    A partial list never authorizes its omitted IDs. A free-form reply that
+    cannot be matched can be clarified before a write.
+    """
+    reply = answer.strip().casefold().rstrip(".!")
+    if reply in {"apply", "apply it"}:
+        return not repeated
+    item = iid.casefold()
+    ids = {key.casefold() for key in known_ids}
+    if sum(key.casefold() == item for key in known_ids) != 1:
+        return False
+    approved = False
+    for clause in re.split(r"[;\n]", reply):
+        words = re.split(r"(?:\s+|,)+", clause.strip(" .,"))
+        if item not in words:
+            continue
+        if words == [item, "apply"]:
+            approved = True
+        elif words[0] == "apply" and set(words[1:]) <= ids | {"and"}:
+            approved = True
+        else:
+            return False
+    return approved
 
 
 def applied_shown(block, d):
@@ -6622,6 +6896,14 @@ def cmd_decisions(args, ctx):
                 d.update({k: e[k] for k in ("file", "heading") if _is_str(e.get(k))})
                 d["gate_text"] = block
             if wm.option_of(d) == "apply":
+                repeated = sum(1 for peer in answers.values()
+                               if peer["turn"] == a["turn"] and peer["answer"] == a["answer"]
+                               and peer["id"] in by_id and wm.norm_opt(peer["option"]) == "apply") > 1
+                said = wm.norm_opt(a["answer"])
+                other_option = said in wm.D28_TABLE[it["kind"]] and said != "apply"
+                if not other_option and not explicit_apply(iid, a["answer"], repeated, by_id):
+                    probs.append("%s: Apply contradicts the answer or lacks an explicit Apply "
+                                 "for this item; ask for Apply and its ID" % iid)
                 ret = r["drafts"][iid][1]
                 d["current_text"] = ret.get("current_text")
                 if ret.get("current_text") is None:
@@ -6641,6 +6923,8 @@ def cmd_decisions(args, ctx):
     dec = {"items": out}
     if "track" in ans_obj:
         dec["track"] = list(ans_obj["track"])
+    if "governance_replays" in ans_obj:
+        dec["governance_replays"] = ans_obj["governance_replays"]
     how = write_handoff(work, "decisions.json", dec, s)
     applied = sum(1 for d in out if d["kind"] in ("governance", "retirement")
                   and wm.option_of(d) == "apply")
@@ -6700,6 +6984,205 @@ def human_expiry_candidates(work, man, disp, recs, human_re):
                         "fired_text": fired.group(0).strip() if fired else None,
                         "method": v.get("method") if isinstance(v, dict) else None})
     return out
+
+
+REDATES = "ops/syn-reconcile-redates.json"
+
+
+def dated_text(lines, entry, verified, date, wm):
+    """Rewrite metadata outside fenced examples. Return None on uncertain input."""
+    expiry = verified.get("expiry")
+    method = verified.get("method")
+    if method not in (None, "anchor-reopen", "grep", "plan-scan", "artifact-check"):
+        return None
+    if expiry not in (None, "Stale-after", "Stale-when"):
+        return None
+    fired = {name for name, flag in (("Stale-after", "stale_after_passed"),
+                                     ("Stale-when", "stale_when_fired")) if entry.get(flag)}
+    if expiry:
+        fired.add(expiry)
+    if not fired and not dm.is_suspect(entry):
+        return None
+    original = "\n".join(lines)
+    if wm.HUMAN_RE.search(original):
+        return None
+    changed, found, cleared, fence = [], 0, set(), None
+    for line in lines:
+        fm = dm.memory_entries().FENCE_RE.match(line)
+        if fence or fm:
+            if fm and (not fence or fm.group(1) == fence):
+                fence = None if fence else fm.group(1)
+        elif line.startswith("**Source**:") and wm.VERIFIED_LINE_RE.fullmatch(line):
+            found += 1
+            prefix = wm.VERIFIED_LINE_RE.fullmatch(line).group(1)
+            line = "%s %s (sweep%s)" % (prefix, date, ", " + method if method else "")
+        else:
+            field = FIELD_LINE_RE.fullmatch(line)
+            if field and field.group(1) in fired:
+                if field.group(1) in cleared or line.count("**:") != 1:
+                    return None
+                cleared.add(field.group(1))
+                continue
+        changed.append(line)
+    new = "\n".join(changed)
+    if found == 1 and fired == cleared and new != original and wm.redate_only(original, new):
+        return new
+    return None
+
+
+def entry_lines_by_heading(wm, data):
+    doc = wm.Doc(data)
+    lines = doc.contents()
+    entries, _sections = wm.walk(lines)
+    by_heading = {}
+    for e in entries:
+        by_heading.setdefault(e["heading"], []).append(lines[e["start"]:e["end"]])
+    return by_heading
+
+
+def cmd_redates(args, ctx):
+    wm = _load_write_module()
+    try:
+        run = wm.Run(ctx, args)
+        return prepare_redates(run, wm)
+    except wm.Precond as ex:
+        raise Precond(str(ex)) from ex
+
+
+def prepare_redates(run, wm):
+    work, man = run.work, run.man
+    q = wm.load_rec(run, wm.QUEUE, {"entries": []})
+    if any(wm.ops_label(run, "handoff/" + REDATES) == en["label"] for en in q["entries"]):
+        print("redates: already queued; use the existing batch")
+        return EXIT_OK
+    disp = load_sweep(work, DISPATCH, "run dispatch first")
+    cv = compute_countverify(work, man, disp)
+    recs = returns_by_label(work, [a["label"] for a in disp["agents"]])
+    snap = {nk(p): rec["sha256"] for p, rec in run.dirty["candidates"].items()}
+    date = str(man.get("snapshot_at", ""))[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise Precond("manifest snapshot_at gives no date")
+    ops = []
+    skipped = []
+    for f in cv["files"]:
+        if f["task4_status"] != "checked" or any(
+                recs[lab].get("error") or recs[lab].get("project_accessible") is False
+                for lab in f["labels"]):
+            continue
+        path = f["memory_file"]
+        if wm.check_target(run, path)[0] != "memory":
+            raise Precond("refused: re-date target outside this sweep's memory")
+        if nk(path) not in snap:
+            raise Precond("refused: re-date target absent from the Orient snapshot")
+        try:
+            current = Path(path).read_bytes()
+        except FileNotFoundError:
+            skipped.append(path)
+            continue
+        if sha256_bytes(current) != snap.get(nk(path)):
+            skipped.append(path)
+            continue
+        source = entry_lines_by_heading(wm, current)
+        queued = entry_lines_by_heading(wm, wm.read_planned(run, path))
+        if f["project"] == USER_MEMORY:
+            entries = [e for e in user_memory_detail(work, man)["entries"]
+                       if nk(e["file"]) == nk(path)]
+        else:
+            entries = side(work, man["projects"][f["project"]]).get("entries") or []
+        verified, stale = {}, set()
+        for lab in f["labels"]:
+            ret = recs[lab]
+            stale.update(e["heading"] for e in ret.get("stale_entries", []))
+            for item in ret.get("verified", []):
+                v = {"heading": item} if isinstance(item, str) else item
+                verified.setdefault(v["heading"], []).append(v)
+        for entry in entries:
+            head = entry["heading"]
+            vs, bodies = verified.get(head, []), source.get(head, [])
+            if head in stale or len(vs) != 1 or len(bodies) != 1 or queued.get(head) != bodies:
+                continue
+            new = dated_text(bodies[0], entry, vs[0], date, wm)
+            if new is not None:
+                ops.append({"op": "replace", "id": "syn-redate-%04d" % (1 + len(ops)),
+                            "file": path, "heading": head, "text": new})
+    s = Summary()
+    write_handoff(work, REDATES, {"ops": ops}, s)
+    for path in skipped:
+        s.add("redates: skipped changed or missing file since Orient: %s" % path)
+    s.add("redates: %d verified update(s); queue handoff/%s" % (len(ops), REDATES))
+    s.emit()
+    return EXIT_OK
+
+
+SYNTHESIS_STEPS = (
+    ("SYN-GATE", ("rejected_lessons",)), ("SYN-OUTCOME", ("outcome_tags",)),
+    ("SYN-WRITE", ("tallies", "autonomous_writes")), ("SYN-STALE", ("autonomous_writes",)),
+    ("SYN-RECONCILE", ("autonomous_writes",)), ("SYN-PATTERN", ()), ("SYN-ARCHPROMO", ()),
+    ("SYN-PROMOTE", ("autonomous_writes",)), ("SYN-REPEATS", ()), ("SYN-SKILLS", ()),
+    ("SYN-INSIGHTS", ("insights_report",)),
+    ("SYN-HIGHERORDER", ("ledger_indices", "working_map", "autonomous_writes")),
+    ("DEC-PROPOSALS", ()), ("DEC-RETIRE", ()),
+)
+
+
+def synthesis_outputs(work):
+    """Collect each judgment where it was recorded. Never fill a missing result by guessing."""
+    obj = {"autonomous_writes": []}
+    schema = schema_of("synthesize.json")[1]
+    for step, fields in SYNTHESIS_STEPS:
+        name = "steps/%s.json" % step
+        _pat, problems = check_handoff(work, name)
+        if problems:
+            raise Precond("resume from %s: %s" % (step, "; ".join(problems[:3])))
+        rec = load_json(work / "handoff" / name)
+        if rec["step"] != step:
+            raise Precond("resume from %s: the step record names %s" % (step, rec["step"]))
+        for key in fields:
+            value = rec["outputs"].get(key)
+            if not _type_ok(schema[key], value):
+                raise Precond("resume from %s: its outputs must include %s (%s)"
+                              % (step, key, schema[key]))
+            if key == "autonomous_writes":
+                obj[key].extend(value)
+            else:
+                obj[key] = value
+    return obj
+
+
+def cmd_synthesize(args, ctx):
+    work, _man = open_work(ctx)
+    load_dirty(work, args.snapshot_sha, required=True)
+    obj = synthesis_outputs(work)
+    q = load_json(work / "sweep/write-queue.json") or {"entries": []}
+    batch = "handoff/" + REDATES
+    if not any(en["label"] == batch for en in q["entries"]):
+        raise Precond("resume from SYN-RECONCILE: prepare and queue the verified dates")
+    _pat, problems = check_handoff(work, REDATES)
+    if problems:
+        raise Precond("refused: %s" % "; ".join(problems))
+    data = load_json(work / batch)
+    wm = _load_write_module()
+    expected = {oid: digest for oid, digest in q["ids"].items() if oid.startswith("syn-redate-")}
+    if {op["id"]: wm.op_digest(op) for op in data["ops"]} != expected:
+        raise Precond("refused: verified update changed after queue")
+    obj["autonomous_writes"].extend(
+        {"file": op["file"], "heading": op["heading"], "reason": "passed a forced check"}
+        for op in data["ops"])
+    # Reuse the normal gate renderer and its bound draft checks.
+    rc = cmd_gate(parse_args(["gate", "--snapshot-sha", args.snapshot_sha]), ctx)
+    if rc != EXIT_OK:
+        return rc
+    items = load_json(work / "handoff" / "gate-items.json")["items"]
+    obj["gate_items"] = [it["id"] for it in items]
+    s = Summary()
+    write_handoff(work, "synthesize.json", obj, s)
+    for name in ("synthesize.json", "gate.md"):
+        _pat, probs = check_handoff(work, name)
+        if probs:
+            raise Precond("handoff/%s: %s" % (name, "; ".join(probs[:5])))
+    s.add("synthesize: complete, %d gate item(s)" % len(items))
+    s.emit()
+    return EXIT_OK
 
 
 def cmd_gather(args, ctx):
@@ -6968,6 +7451,9 @@ def parse_args(argv):
     p.add_argument("--snapshot-sha", required=True)
     p.add_argument("--decisions-sha")
     p.add_argument("--index", action="store_true")
+    p.add_argument("--review", action="store_true")
+    p.add_argument("--gate-sha")
+    p.add_argument("--item")
     p.add_argument("--start", type=int)
     p = sp.add_parser("orient")
     p.add_argument("--snapshot-sha")
@@ -6980,6 +7466,8 @@ def parse_args(argv):
     p.add_argument("--snapshot-sha", required=True)
     p.add_argument("--gate-sha", required=True)
     sp.add_parser("gather")
+    for name in ("redates", "synthesize"):
+        sp.add_parser(name).add_argument("--snapshot-sha", required=True)
     p = sp.add_parser("handoff")
     p.add_argument("action", choices=["check", "schema"])
     p.add_argument("name")
@@ -7029,7 +7517,8 @@ COMMANDS = {"singletons": cmd_singletons, "similar": cmd_similar, "dirty": cmd_d
             "aggregate": cmd_aggregate, "feeder": cmd_feeder, "blast": cmd_blast,
             "drift": cmd_drift, "guard": cmd_guard, "handoff": cmd_handoff, "wait": cmd_wait,
             "gate": cmd_gate, "orient": cmd_orient, "decisions": cmd_decisions,
-            "gather": cmd_gather, "gain": cmd_gain, "preflight": cmd_preflight, "show": cmd_show,
+            "gather": cmd_gather, "redates": cmd_redates, "synthesize": cmd_synthesize,
+            "gain": cmd_gain, "preflight": cmd_preflight, "show": cmd_show,
             "standing": cmd_standing}
 
 
@@ -8501,6 +8990,179 @@ def _unit_git_version(root, home, ctx):
     return fails
 
 
+def _unit_synthesis_replay(root, home, ctx):
+    repo = root / "repo"
+    memory = repo / "memory/MEMORY.md"
+    work = dm.work_path(home)
+    wm = _load_write_module()
+    headings = ["Fixture %02d" % n for n in range(49)]
+    entries = []
+    for n, head in enumerate(headings):
+        stamp = "human:owner" if n == 45 else "sweep"
+        entries.append("### %s\n\n**Why**: needed\n**How to apply**: replay\n"
+                       "**Source**: sample | **Verified**: 2026-09-01 (%s)\n" % (head, stamp)
+                       + ("**Stale-after**: 2026-10-01\n" if n != 48 else ""))
+    memory.write_bytes(("## Feedback\n\n" + "\n".join(entries)).encode("utf-8"))
+    changed = repo / "memory/topics/elsewhere.md"
+    changed.parent.mkdir(parents=True, exist_ok=True)
+    changed.write_text("## Feedback\n\n" + entries[0], encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = dm.main(["manifest", "--repo", str(repo), "--state",
+                      str(repo / "memory/.dream-state.json")], ctx)
+    if rc:
+        return ["could not build replay manifest: %d" % rc]
+    rc, out, err = _run_argv(["dirty", "--repo", str(repo)], ctx, {})
+    if rc:
+        return ["snapshot failed: " + out + err]
+    sha = sha256_file(work / DIRTY)
+
+    def write(rel, value):
+        path = work / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(dumps(value).encode("utf-8"))
+
+    bound = ["--snapshot-sha", sha]
+    write(DISPATCH, {"agents": [{"label": "A01", "memory_file": str(memory), "project": USER_MEMORY,
+                                 "scope": "all tasks"}]})
+    ret = {"task4_status": "checked", "error": None, "verified": [
+        {"heading": head, "method": "grep"} for n, head in enumerate(headings) if n != 47],
+        "stale_entries": [{"heading": headings[46]}], "not_a_conflict": [
+            {"heading": head} for head in headings]}
+    result = "sweep/returns/A01.json"
+    write(result, {"return": dict(ret, task4_status="skipped-context-budget")})
+    rc, out, err = _run_argv(["redates"] + bound, ctx, {})
+    if rc or load_json(work / "handoff" / REDATES)["ops"]:
+        return ["unchecked file produced dates or failed: " + out + err]
+    write(result, {"return": ret})
+    dispatch = load_sweep(work, DISPATCH, "missing dispatch")
+    dispatch["agents"].append({"label": "A02", "memory_file": str(changed),
+                               "project": USER_MEMORY, "scope": "all tasks"})
+    write(DISPATCH, dispatch)
+    write("sweep/returns/A02.json", {"return": dict(
+        ret, verified=[{"heading": headings[0], "method": "grep"}],
+        stale_entries=[], not_a_conflict=[{"heading": headings[0]}])})
+    changed.write_text("## Feedback\n\n" + entries[0] + "\nExternal edit\n", encoding="utf-8")
+    rc, out, err = _run_argv(["redates"] + bound, ctx, {})
+    if rc or "skipped changed or missing file" not in out:
+        return ["bulk date preparation failed: " + out + err]
+    ops = load_json(work / "handoff" / REDATES)["ops"]
+    if [op["heading"] for op in ops] != headings[:45] or any(
+            "2026-10-12 (sweep, grep)" not in op["text"] or "**Stale-after**" in op["text"]
+            for op in ops):
+        return ["expected the 45 eligible entries only, got %d" % len(ops)]
+    before = memory.read_bytes()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        rc = wm.main(["queue", "--ops", "handoff/" + REDATES] + bound, ctx)
+    if rc or memory.read_bytes() != before:
+        return ["queue failed (%d) or changed live memory" % rc]
+    rc, out, err = _run_argv(["redates"] + bound, ctx, {})
+    if rc or "already queued" not in out:
+        return ["resume failed to reuse the queued batch: " + out + err]
+    # An invalid verifier output leaves its sibling's accepted judgment in place.
+    agents = ["V01", "V02"]
+    write(VERIFIER_INDEX, {"verifiers": [{"label": lab} for lab in agents]})
+    for lab in agents:
+        write(brief_rels(lab, 1)[1], {"label": lab, "project": USER_MEMORY, "items": [
+            {"item_id": lab + "-001", "class": "memory_proposals", "heading": lab}]})
+        write("handoff/inbox/%s.txt" % lab, {"verdicts": [
+            {"item_id": lab + "-001", "verdict": "confirmed"}]})
+    def collect(lab):
+        return _run_argv(["extract", "--kind", "verifier", "--label", lab,
+                          "--from-file", "inbox/%s.txt" % lab], ctx, {})
+    rc, out, err = collect("V01")
+    if rc:
+        return ["valid sibling failed: " + out + err]
+    first = (work / "sweep/verdicts/V01.json").read_bytes()
+    path = work / "handoff/inbox/V02.txt"
+    good = path.read_bytes()
+    path.write_bytes(good + b"}")
+    if collect("V02")[0] != EXIT_PRECOND:
+        return ["malformed verifier JSON accepted"]
+    write("handoff/inbox/V02.txt", {"verdicts": [{"item_id": "V01-001", "verdict": "confirmed"}]})
+    if collect("V02")[0] != EXIT_PRECOND:
+        return ["foreign verdict id accepted"]
+    for expected in (["V02"], []):
+        rc, out, err = _run_argv(["aggregate"], ctx, {})
+        if rc or load_json(work / "sweep/synth.json")["outstanding_labels"] != expected:
+            return ["wrong verifier labels left to collect: " + out + err]
+        if expected:
+            path.write_bytes(good)
+            rc, out, err = collect("V02")
+            if rc:
+                return ["repaired verdict failed: " + out + err]
+    if (work / "sweep/verdicts/V01.json").read_bytes() != first:
+        return ["accepted sibling changed on retry"]
+    write("handoff/gate-items.json", {"items": []})
+    verdict = {"tallies": {"kept": 5}, "rejected_lessons": [], "outcome_tags": [],
+               "ledger_indices": [4], "working_map": "complete", "insights_report": "example",
+               "autonomous_writes": []}
+    for step, fields in SYNTHESIS_STEPS[:-1]:
+        write("handoff/steps/%s.json" % step, {"step": step, "outputs": {
+            key: verdict[key] for key in fields}})
+    rc, out, err = _run_argv(["synthesize"] + bound, ctx, {})
+    if rc != EXIT_PRECOND or "resume from DEC-RETIRE" not in out + err or (
+            work / "handoff/synthesize.json").exists():
+        return ["interruption lost its resume point: " + out + err]
+    write("handoff/steps/DEC-RETIRE.json", {"step": "DEC-RETIRE", "outputs": {}})
+    for _repeat in range(2):
+        rc, out, err = _run_argv(["synthesize"] + bound, ctx, {})
+        if rc:
+            return ["final handoff failed: " + out + err]
+        syn = load_json(work / "handoff/synthesize.json")
+        if syn["ledger_indices"] != [4] or len(syn["autonomous_writes"]) != 45:
+            return ["handoff lost or duplicated results across replay"]
+    return []
+
+
+def _unit_confirmed_conflict_edit(root, home, ctx):
+    """A real additive commit proves a change. Only the approved pair proves its intent."""
+    work, man = open_work(ctx)
+    repo = root / "repo"
+    dirty = load_json(work / DIRTY)
+    policy = GovPolicy.build(work, man, repo, dirty=dirty)
+    wm = _load_write_module()
+    item = next(e for e in load_json(work / "handoff" / GATE_ITEMS)["items"] if e["id"] == "C1")
+    pending = pending_record(entry_block(item["file"], item["heading"]))
+    ev = item["evidence"]
+    conflict = dict(item, option="Update governance", shown_text=pending["text"])
+    rule = {"id": "G1", "for_conflict": "C1", "kind": "governance", "option": "Apply",
+            "target_file": ev["file"], "heading": ev["section"], "new_text": ev["quote"]}
+    run = types.SimpleNamespace(_gov_policy=policy, work=work)
+    state_path = repo / "memory" / ".dream-state.json"
+    state = load_json(state_path)
+    failures = []
+    for c, g in ((dict(conflict, option="Defer"), rule), (conflict, dict(rule, option="Skip")),
+                 (conflict, dict(rule, blast_edits=[{"path": "another file"}]))):
+        wm.reconcile_conflict_receipts(run, state, {"items": [c, g]})
+        if state.get("conflict_edit_receipts"):
+            failures.append("a skipped, multi-file or unapproved change wrote a closure receipt")
+    wm.reconcile_conflict_receipts(run, state, {"items": [conflict, rule]})
+    state_path.write_text(dumps(state), encoding="utf-8")
+    if not landed_commit(item, policy)[1]:
+        failures.append("the matching original approvals did not qualify the committed text")
+    rendered = gate_render(work, policy, wm)
+    put(work, GATE_MD, rendered["text"])
+    review = io.StringIO()
+    with contextlib.redirect_stdout(review):
+        gate_review(work, policy, wm, sha256_file(work / GATE_MD), None)
+    if "Confirm landed changes together\nC1 |" not in review.getvalue():
+        failures.append("the bound first screen omitted the verified confirmation")
+    for iid, line in rendered["lines"].items():
+        if rendered["text"].splitlines()[line - 1] != rendered["blocks"][iid].splitlines()[0]:
+            failures.append("review linked to the wrong audit line for " + iid)
+    wrong = dict(item, evidence=dict(ev, quote="Record a timestamp for each completed job."))
+    proof = landed_commit(wrong, policy)
+    if not proof or proof[1]:
+        failures.append("an unrelated addition in the same commit/section was attributed to the request")
+    memfile = Path(item["file"])
+    old = dm.read_text(memfile)
+    memfile.write_text(old.replace(pending["text"], pending["text"] + "\n" + pending["text"], 1),
+                       encoding="utf-8")
+    if landed_commit(item, policy):
+        failures.append("a heading with two conflict records entered combined confirmation")
+    return failures
+
+
 def _unit_applied_shown(root, home, ctx):
     """Review R15: applied_shown names each Applied text of a decisions item
     that its gate.md block does not hold. Expected problems are written out
@@ -9011,8 +9673,10 @@ def _unit_kiro_credits(root, home, ctx):
 
 
 UNITS = {
+    "synthesis-replay": _unit_synthesis_replay,
     "kiro-credits": _unit_kiro_credits,
     "applied-shown": _unit_applied_shown,
+    "confirmed-conflict-edit": _unit_confirmed_conflict_edit,
     "drift-git-refusal-clears": _unit_drift_git_refusal_clears,
     "child-write-tools": _unit_child_write_tools,
     "kiro-session-symlink-skip": _unit_kiro_session_symlink_skip,

@@ -80,8 +80,8 @@ Subcommands:
   hash --record --decisions <handoff/decisions.json> --decisions-sha <sha256> <path>...
       Records the sha256 of governance files edited at [APP-ADJUDICATE],
       once per file after its last Applied item and blast-site edit. Each
-      file must equal its Orient content (the blob at the recorded HEAD;
-      the file clean at Orient) with every Applied edit naming it replayed
+      file must equal its clean Orient content, or its explicitly reapproved
+      committed base, in the checkout's line endings, with every Applied edit replayed
       in decisions.json order: `current_text` (exactly one occurrence)
       replaced by `new_text`; `current_text: null` inserts `new_text`
       before the next heading of the same or higher level after the line
@@ -92,8 +92,10 @@ Subcommands:
       Validates an ops file against the file as earlier queued ops leave it and records it.
       Writes no memory file. Phase agents use this, never memedit.
   apply-all --decisions <handoff/decisions.json> --decisions-sha <sha256>
-      The one write call, from the main session (sweep-decide-apply.md § APP-WRITE): ledger,
-      queued ops, governance edits, prune, state apply, commit. A re-run skips what is done.
+      Preflights governance targets, decision bindings and queued memory ops before writing
+      the ledger, memory, governance, prune, state and commit. A re-run skips completed writes.
+      A committed change outside an approved section can receive fresh approval against its diff
+      (sweep-handoff.md § Failure gate). The main session alone runs this call (§ APP-WRITE).
   state migrate
   state ledger [--plan] --inputs <handoff/<f>.json>
   state apply --inputs <handoff/state-inputs.json>
@@ -472,6 +474,7 @@ if __name__ == "__main__":
 import argparse
 import contextlib
 import datetime as dt
+import difflib
 import hashlib
 import io
 import itertools
@@ -1310,7 +1313,37 @@ def load_decisions(run, given, sha, required=True):
             or not all(isinstance(i, dict) for i in obj["items"]):
         raise Precond("%s needs an items list of objects" % path.name)
     check_items(obj, path.name, gov_policy(run))
+    run.governance_replays = replay_approvals(run, obj)
     return obj, sha.strip().lower()
+
+
+def replay_approvals(run, dec):
+    """A newer committed base needs a separate user answer for an Applied path."""
+    rows = dec.get("governance_replays", [])
+    if not isinstance(rows, list):
+        raise Precond("governance_replays must be a list")
+    allowed = applied_edits(run, dec) if rows else {}
+    out = {}
+    for row in rows:
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k].strip()
+                                               for k in ("path", "commit", "result_sha256", "answer", "turn")):
+            raise Precond("each governance replay needs a path, commit, result sha256, user answer and turn")
+        path = repo_path(run, row["path"])
+        key = ds.nk(path)
+        if key not in allowed or key in out or not ds.COMMIT_RE.fullmatch(row["commit"]):
+            raise Precond("governance replay needs a unique Applied path and a full commit id")
+        if row.get("option") != "Apply" or row["turn"].strip().casefold() == "orchestrator, not a user turn":
+            raise Precond("a governance replay requires a user turn approving Apply")
+        if not re.fullmatch(r"[0-9a-f]{64}", row["result_sha256"]):
+            raise Precond("a governance replay requires the result sha256 from the reviewed diff")
+        if row["answer"].strip() != replay_answer(path, row["result_sha256"]):
+            raise Precond("a governance replay needs the exact Apply choice shown with this path and diff")
+        out[key] = row
+    return out
+
+
+def replay_answer(path, result_sha):
+    return "Apply %s %s" % (Path(path).as_posix(), result_sha[:16])
 
 
 def decision_item(dec, did):
@@ -2594,7 +2627,7 @@ def cmd_memedit(args, ctx):
         return _memedit(run, args)
 
 
-def _memedit(run, args):
+def _memedit(run, args, preview_files=None, preview_applied=None):
     ops = load_ops(run, args.ops)
     dec, dsha = load_decisions(run, args.decisions, args.decisions_sha, required=False)
     if dec is not None:
@@ -2613,7 +2646,7 @@ def _memedit(run, args):
         if why:
             raise Precond("refused: " + why)
         files.setdefault(fkey(nat), []).append(o)
-    applied = load_rec(run, APPLIED, {"version": 1, "ops": {}})
+    applied = preview_applied if preview_files is not None else load_rec(run, APPLIED, {"version": 1, "ops": {}})
     if not isinstance(applied.get("ops"), dict):
         raise Precond("%s has no ops object" % APPLIED)
     s = ds.Summary()
@@ -2625,18 +2658,30 @@ def _memedit(run, args):
         s.emit()
         return EXIT_OK
     refuse_mid_operation(ops)
-    run.expect_bodies = load_rec(run, QUEUE, {}).get("bodies") or {}
+    queue = load_rec(run, QUEUE, {})
+    run.expect_bodies = queue.get("bodies") or {}
     run.ops_label = ops_label(run, args.ops)
     run.op_digests = {o["id"]: op_digest(o) for o in ops}
+    run.prune_preview = None
+    if fkey(run.work / run.ops_label) == fkey(run.work / APP_PRUNE):
+        if any(o.get("op") != "delete" or o.get("class") != "pruned" for o in ops):
+            raise Precond("refused: the budget prune file must contain only pruned delete ops")
+        run.prune_preview = ds.load_json(run.work / PRUNE_PREVIEW) or {}
+    expected = getattr(args, "queued_sha", None)
+    for entry in queue.get("entries", []):
+        if entry["label"] == run.ops_label:
+            check_batch(entry, run.op_digests)
+    if expected is not None and expected != batch_sha(run.op_digests):
+        raise Precond("refused: the pending batch differs from Apply's preflight")
     clash = reused_ids(applied, ops, run.ops_label, run.op_digests)
     if clash:
         raise Precond(clash)
-    wm = init_map(run)
+    wm = init_map(run) if preview_files is None else None
     over = decision_counts(run, dec, ops, applied)
     plans, refused = {}, []
     for k, fops in files.items():
         try:
-            plans[k] = plan_file(run, fops, applied, dec, dsha, over)
+            plans[k] = plan_file(run, fops, applied, dec, dsha, over, preview_files)
         except OpError as e:
             refused.append("%s: %s" % (fops[0]["file"], e))
     for k, why in promotion_order_refusals(run, dec, ops, applied, plans).items():
@@ -2647,6 +2692,18 @@ def _memedit(run, args):
                  if st["op"]["op"] == "delete" and dec is not None and st["op"].get("decision_id")
                  and (decision_item(dec, st["op"]["decision_id"]) or {}).get("kind") == "promotion"}
     plans = dict(sorted(plans.items(), key=lambda kv: kv[0] in promo_del))
+    if preview_files is not None:
+        failures = [r for r in refused if dec is not None or not DROPPABLE_RE.search(r)]
+        if failures:
+            raise Precond("refused in memory preflight: " + "; ".join(failures))
+        for key, plan in plans.items():
+            for step in plan:
+                oid = step["op"]["id"]
+                if step["action"] == "apply":
+                    preview_files[key] = step["data"]
+                    applied["ops"][oid] = pending_op(run, step)
+                applied["ops"][oid]["status"] = "done"
+        return EXIT_OK
     check_map(run, wm, applied, plans)
     journal_written = False
     done = skipped = 0
@@ -2773,6 +2830,18 @@ def op_digest(o):
                                      separators=(",", ":")).encode("ascii")).hexdigest()
 
 
+def batch_sha(digests):
+    """Each fixed-length digest includes the op id and all fields. Order affects replay."""
+    return ds.sha256_bytes("".join(digests.values()).encode("ascii"))
+
+
+def check_batch(entry, digests):
+    if not entry.get("ops_sha256"):
+        raise Precond("refused: %s predates per-batch verification; start a fresh sweep" % entry["label"])
+    if entry["ops_sha256"] != batch_sha(digests):
+        raise Precond("refused: the ops or their order changed after %s was queued" % entry["label"])
+
+
 def reused_ids(applied, ops, label, digests):
     """-> a refusal text, or None. An op id is the key of its applied-ops.json
     record, of its working-map record and of its decision count, so the id of
@@ -2816,11 +2885,14 @@ def decision_gate(run, o, body, dec, over):
         raise OpError("op %s: decision %s does not authorize it: %s" % (o["id"], did, why))
 
 
-def plan_file(run, fops, applied, dec, dsha, over):
+def plan_file(run, fops, applied, dec, dsha, over, preview_files=None):
     """Validates every op of one file in memory -> the persist plan; OpError
     names the first op that fails (nothing is written to the file)."""
     path = fops[0]["file"]
-    if getattr(run, "queueing", False):
+    if preview_files is not None and fkey(path) in preview_files:
+        data = preview_files[fkey(path)]
+        exists = True
+    elif getattr(run, "queueing", False):
         data = read_planned(run, path)
         exists = data is not None
     else:
@@ -2895,6 +2967,9 @@ def plan_file(run, fops, applied, dec, dsha, over):
                 body = "\n".join(c[target["start"]:target["end"]])
             if body is not None:
                 bsha = ds.sha256_bytes(body.encode("utf-8"))
+                if getattr(run, "prune_preview", None) is not None and (
+                        o.get("source_sha256") != bsha or not previewed_ops([o], run.prune_preview)[0]):
+                    raise OpError("op %s: the prune approval no longer covers this entry" % o["id"])
                 if getattr(run, "queueing", False):
                     run.queued_bodies[o["id"]] = bsha
                 elif getattr(run, "expect_bodies", {}).get(o["id"]) not in (None, bsha):
@@ -2962,14 +3037,7 @@ def persist(run, step, applied, wm):
         wrote_journal = True
         applied["journal_validation"] = "pending"
         _crash(run.ctx, pt + "2")
-    applied["ops"][o["id"]] = {"op": o["op"], "file": step["path"], "pre_sha": step["pre_sha"],
-                               "post_sha": step["post_sha"], "status": "pending",
-                               "decision_id": o.get("decision_id"),
-                               "decisions_sha": step["decisions_sha"],
-                               "foreign": step["foreign"], "created": step["created"],
-                               "heading": o.get("heading"), "class": o.get("class"),
-                               "map": step["map"], "ops_file": run.ops_label,
-                               "digest": run.op_digests[o["id"]]}
+    applied["ops"][o["id"]] = pending_op(run, step)
     save_rec(run, APPLIED, applied)
     _crash(run.ctx, pt + "3")
     check_target(run, step["path"], "memory")
@@ -2985,6 +3053,15 @@ def persist(run, step, applied, wm):
     save_rec(run, APPLIED, applied)
     _crash(run.ctx, pt + "6")
     return wrote_journal
+
+
+def pending_op(run, step):
+    op = step["op"]
+    return {"op": op["op"], "file": step["path"], "pre_sha": step["pre_sha"],
+            "post_sha": step["post_sha"], "status": "pending", "decision_id": op.get("decision_id"),
+            "decisions_sha": step["decisions_sha"], "foreign": step["foreign"], "created": step["created"],
+            "heading": op.get("heading"), "class": op.get("class"), "map": step["map"],
+            "ops_file": run.ops_label, "digest": run.op_digests[op["id"]]}
 
 
 # --------------------------------------------------------------------------
@@ -3053,8 +3130,7 @@ def replay_edits(text, edits):
 
 
 def governance_check(run, p, edits):
-    """p's content equals its Orient content (the blob at the snapshot's
-    HEAD, the file clean at Orient) with the Applied edits naming it
+    """p's content equals its approved base in checkout line endings with its Applied edits
     replayed; OpError otherwise. A file absent at Orient is the target of
     exactly one edit, the item's `create: true` (the shape the user saw as
     "New file: <path>"); `create: true` on a file that existed is refused.
@@ -3072,14 +3148,81 @@ def governance_check(run, p, edits):
         raise OpError("the file does not exist")
     with open(p, "rb") as fh:
         got = fh.read()
-    if got != want:
+    if got != checkout_bytes(want, got):
         raise OpError("its content is not its Orient content with the Applied edits "
                       "(an unapproved edit, or an edit not yet made)")
     return blob is None
 
 
+def checkout_bytes(data, current):
+    """Use the checkout's uniform CRLF for an LF Git blob. Never normalize a mixed file."""
+    if data is not None and current and b"\r\n" in current and b"\r" not in data:
+        rest = current.replace(b"\r\n", b"")
+        if b"\r" not in rest and b"\n" not in rest:
+            return data.replace(b"\n", b"\r\n")
+    return data
+
+
+def edit_section(text, edit):
+    """The original Markdown section and parent headings containing the approved span."""
+    needle = edit.get("current_text") or edit["after_heading"]
+    if text.count(needle) != 1:
+        raise OpError("edit %s: its source is absent or ambiguous on the new base" % edit["id"])
+    offset = text.index(needle)
+    parents, start, end, fence, pos = [], 0, len(text), None, 0
+    for line in text.splitlines(True):
+        body = line.rstrip("\r\n")
+        marker = dm.memory_entries().FENCE_RE.match(body)
+        heading = HEADING_RE.match(body)
+        if marker:
+            if fence == marker.group(1):
+                fence = None
+            elif not fence:
+                fence = marker.group(1)
+        elif not fence and heading:
+            level = len(heading.group(1))
+            if pos > offset and (not parents or level <= parents[-1][0]):
+                end = pos
+                break
+            if pos <= offset:
+                parents = [p for p in parents if p[0] < level]
+                parents.append((level, body))
+                start = pos
+        pos += len(line)
+    return parents, text[start:end]
+
+
+def replay_base(mine, top, rel, orient_head, original, commit):
+    """Only an immutable descendant with the same approved sections can be re-presented."""
+    if original is None or ds.git_rc(top, "merge-base", "--is-ancestor", orient_head, commit) != 0 \
+            or ds.git_rc(top, "merge-base", "--is-ancestor", commit, "HEAD") != 0:
+        raise OpError("the replay base is outside the Orient-to-HEAD history")
+    base = orient_blob(top, commit, rel)
+    if not isinstance(base, bytes) or base == original:
+        raise OpError("the replay base must hold a changed, tracked governance file")
+    try:
+        before, after = governance_text(original), governance_text(base)
+        for edit in mine:
+            if edit_section(before, edit) != edit_section(after, edit):
+                raise OpError("edit %s: its approved section changed; obtain a new proposal" % edit["id"])
+            before, after = replay_edits(before, [edit]), replay_edits(after, [edit])
+    except UnicodeDecodeError:
+        raise OpError("the replay base is not UTF-8")
+    return base
+
+
+def governance_text(blob):
+    text = blob.decode("utf-8-sig")
+    rest = text.replace("\r\n", "")
+    return text.replace("\r\n", "\n") if "\r" not in rest and "\n" not in rest else text
+
+
+class ReplayBaseChanged(OpError):
+    pass
+
+
 def orient_want(run, p, mine):
-    """-> (p's bytes at Orient, None when absent; those bytes with the Applied edits replayed)."""
+    """Base and approved result in Git's representation. The base is None for a new file."""
     top = ds.toplevel(p)
     info = repo_snapshot(run, top) if top else None
     if info is None or info.get("porcelain") is None or not info.get("head"):
@@ -3090,6 +3233,24 @@ def orient_want(run, p, mine):
     blob = orient_blob(top, info["head"], rel)
     if blob is False:
         raise OpError("git could not read its Orient blob")
+    approved = getattr(run, "governance_replays", {}).get(ds.nk(p))
+    if approved:
+        blob = replay_base(mine, top, rel, info["head"], blob, approved["commit"])
+    want = edited_bytes(blob, mine)
+    if approved:
+        if ds.sha256_bytes(want) != approved["result_sha256"]:
+            raise OpError("the edits differ from the reviewed replay; obtain a new review")
+    # The working copy might be a local undo of a later commit. A path-scoped commit
+    # would publish that undo. Compare the committed file as well as the checkout.
+    bound_head = approved["commit"] if approved else info["head"]
+    if ds.git_lines(top, "rev-parse", "HEAD") != bound_head and orient_blob(top, "HEAD", rel) not in (blob, want):
+        raise ReplayBaseChanged("its committed base changed after Orient")
+    if ds.git_rc(top, "diff", "--cached", "--quiet", "--no-ext-diff", "HEAD", "--", rel) != 0:
+        raise OpError("the governance target has staged changes; leave them untouched")
+    return blob, want
+
+
+def edited_bytes(blob, mine):
     if blob is None:
         if len(mine) != 1:
             raise OpError("absent at Orient but the target of %d edits" % len(mine))
@@ -3106,11 +3267,11 @@ def orient_want(run, p, mine):
             raise OpError("a `create: true` edit, but the file existed at Orient")
         bom = blob.startswith(BOM)
         try:
-            orient_text = (blob[3:] if bom else blob).decode("utf-8")
+            orient_text = governance_text(blob)
         except UnicodeDecodeError:
             raise OpError("its Orient content is not UTF-8")
         expect = replay_edits(orient_text, mine)
-    return blob, (BOM if bom else b"") + expect.encode("utf-8")
+    return checkout_bytes((BOM if bom else b"") + expect.encode("utf-8"), blob)
 
 
 def cmd_hash(args, ctx):
@@ -3345,12 +3506,13 @@ def ledger_key(r):
         return " ".join(str(s).split()).casefold()
     sup = [str(x) for x in r.get("support_set") or []]
     ids = sorted(set(SESSION_TOKEN_RE.findall(" ".join([str(r.get("where", ""))] + sup))))
-    # The free-text `what` is not part of the key (a re-sweep rewords it). A
-    # ledger record has no kind field, so the outcome stands for the record
-    # kind: (outcome, sorted session ids, where), else (outcome, where, sorted
-    # support_set).
+    # Distinct entries written from one conversation are distinct episodes.
+    # Ignore wording, date and supplemental plan citations on a re-sweep.
     if ids:
-        return (norm(r.get("outcome", "")), "ids", tuple(ids), norm(r.get("where", "")))
+        entries = sorted({norm(x) for x in sup if re.match(
+            r"^(?:user|project) memory(?: \(.+\))?\s*§\s*\S",
+            x.strip(), re.I)})
+        return (norm(r.get("outcome", "")), "ids", tuple(ids), norm(r.get("where", "")), tuple(entries))
     return (norm(r.get("outcome", "")), "support", norm(r.get("where", "")),
             tuple(sorted(norm(x) for x in sup)))
 
@@ -3404,6 +3566,14 @@ def cmd_state(args, ctx):
         return _state(run, args)
 
 
+def state_apply_inputs(run, path, decisions_sha):
+    inputs = load_inputs(run, path, "state-inputs.json")
+    if str(inputs["decisions_sha"]).strip().lower() != decisions_sha:
+        raise Precond("refused: state-inputs.json names decisions sha %s, not --decisions-sha"
+                      % ascii_safe(inputs["decisions_sha"], 64))
+    return inputs
+
+
 def _state(run, args):
     s = ds.Summary()
     if args.action == "migrate":
@@ -3449,10 +3619,7 @@ def _state(run, args):
         s.emit()
         return EXIT_OK
     dec, dsha = load_decisions(run, args.decisions, args.decisions_sha)
-    inp = load_inputs(run, args.inputs, "state-inputs.json")
-    if str(inp["decisions_sha"]).strip().lower() != dsha:
-        raise Precond("refused: state-inputs.json names decisions sha %s, not --decisions-sha"
-                      % ascii_safe(inp["decisions_sha"], 64))
+    inp = state_apply_inputs(run, args.inputs, dsha)
     applied = load_rec(run, APPLIED, {"version": 1, "ops": {}})
     pend_ops = [k for k, r in applied.get("ops", {}).items() if r.get("status") != "done"]
     if pend_ops:
@@ -3707,6 +3874,33 @@ def fill_tokens(run, cost, orient):
                      % (weighted, orient.get("snapshot_at"), phase))
 
 
+def reconcile_conflict_receipts(run, state, decisions):
+    """Only the bound, applied pair can attest an approved pending-conflict edit."""
+    receipts = state.get("conflict_edit_receipts", {}).copy()
+    conflicts = {it["id"]: it for it in decisions["items"] if it.get("kind") == "conflict"}
+    if not conflicts:
+        return
+    policy = gov_policy(run)
+    for edit in decisions["items"]:
+        conflict = conflicts.get(edit.get("for_conflict"))
+        if not conflict or option_of(conflict) != "update governance" or option_of(edit) != "apply":
+            continue
+        if edit.get("kind") not in ("governance", "retirement") or edit.get("blast_edits"):
+            continue  # a single verified quote cannot prove a multi-file change
+        file, heading = conflict.get("file"), conflict.get("heading")
+        if not all(isinstance(v, str) and v for v in (file, heading, edit.get("target_file"),
+                                                       edit.get("heading"), edit.get("new_text"))):
+            continue
+        pending = ds.pending_record(ds.entry_block(file, heading))
+        if not pending or pending["text"] not in (conflict.get("shown_text") or "").replace("\r\n", "\n"):
+            continue
+        key, receipt = ds.conflict_edit_receipt(policy, file, heading, pending, edit["target_file"],
+                                                edit["heading"], edit["new_text"])
+        receipts[key] = receipt
+    if receipts:
+        state["conflict_edit_receipts"] = receipts
+
+
 def compute_apply(run, obj, inp, dec):
     """Every [APP-STATE] rule over the work folder's script outputs."""
     man = run.man
@@ -3729,6 +3923,7 @@ def compute_apply(run, obj, inp, dec):
     else:
         new, _v = migrated(json.loads(json.dumps(obj)))
     new["last_run"] = snap
+    reconcile_conflict_receipts(run, new, dec)
     projects = new.setdefault("projects", {})
     quiet = new.setdefault("quiet_sweeps", {})
     deferred = new.setdefault("deferred_sessions", {})
@@ -4876,6 +5071,7 @@ def rebuild_shadow(run, q):
         dec, dsha = load_decisions(run, e.get("decisions_path"), e.get("decisions_sha"), required=False)
         run.queued_bodies = {}
         _o, plans, digests = _plan_ops(run, e["ops"], dec, dsha)
+        check_batch(e, digests)
         _shadow_plans(run, plans, pm)
         q["ids"].update(digests)
         q["bodies"].update(run.queued_bodies)
@@ -4884,11 +5080,120 @@ def rebuild_shadow(run, q):
     save_rec(run, QUEUE, q)
 
 
+def legacy_reset_subset(run, queue, ordered, receipts):
+    """An old interrupted decision reset can leave obsolete decided ids in the original map."""
+    if queue.get("building") != "rebuild" or any(e["decisions"] or "ops_sha256" in e for e in queue["entries"]):
+        return False
+    old = queue["ids"]
+    kept = dict(ordered)
+    if ordered != [(i, d) for i, d in old.items() if i in kept]:
+        return False
+    missing = old.keys() - kept.keys()
+    if not missing:
+        return False
+    # A digest includes decision_id. Never infer that a missing id was decided just because
+    # it vanished from the queue. The original file or a matching landed receipt must prove it.
+    proven = {i for i in missing if receipts.get(i, {}).get("decision_id") and receipts[i].get("digest") == old[i]}
+    folder = run.work / "handoff" / "ops"
+    if not ds._link_on_path(run.work, folder):
+        for path in folder.glob("*.json"):
+            if missing == proven:
+                break
+            if ds._link_on_path(run.work, path):
+                continue
+            obj = ds.load_json(path)
+            if not isinstance(obj, dict) or not isinstance(obj.get("ops"), list):
+                continue
+            for op in obj["ops"]:
+                if not isinstance(op, dict) or not isinstance(op.get("id"), str) or op["id"] not in missing \
+                        or not isinstance(op.get("file"), str) or not op.get("decision_id"):
+                    continue
+                try:
+                    _, native = check_target(run, op["file"])
+                except Precond:
+                    continue
+                if op_digest(dict(op, file=native)) == old[op["id"]]:
+                    proven.add(op["id"])
+    return missing == proven
+
+
+def bind_legacy_queue(run, queue, decision=None, decision_sha=None):
+    """Restore old batch seals without changing an operation or any landed receipt."""
+    entries = queue["entries"]
+    legacy = [e for e in entries if "ops_sha256" not in e]
+    if not legacy:
+        if decision:
+            raise Precond("the queue already has per-batch verification")
+        return
+    if queue.get("version") != 1:
+        raise Precond("refused: a current queue is missing batch verification; keep the work folder")
+    old = queue.get("ids", {})
+    receipts = load_rec(run, APPLIED, {"ops": {}})["ops"]
+    review, hashes, ordered, uncertain = [], [], [], 0
+    for entry in entries:
+        label = ops_label(run, entry["ops"])
+        if label != entry["label"]:
+            raise Precond("refused: the legacy queue label differs from its ops path; keep the work folder")
+        ops = load_ops(run, entry["ops"])
+        for op in ops:
+            _, op["file"] = check_target(run, op["file"])
+        digests = {o["id"]: op_digest(o) for o in ops}
+        ordered.extend(digests.items())
+        hashes.append(batch_sha(digests))
+        if "ops_sha256" in entry:
+            check_batch(entry, digests)
+        pending = []
+        for op in ops:
+            receipt = receipts.get(op["id"])
+            if receipt:
+                if receipt.get("ops_file") != label or receipt.get("digest") != digests[op["id"]]:
+                    raise Precond("refused: legacy op %s differs from its landed receipt; keep the work folder"
+                                  % op["id"])
+            if not receipt or receipt.get("status") != "done":
+                pending.append(op)
+        if "ops_sha256" not in entry and any(o["id"] not in receipts for o in ops):
+            uncertain += 1
+        review.append({"batch": label, "decisions_sha": entry.get("decisions_sha"), "pending": pending,
+                       "ordered_ids": list(digests), "ops_sha256": hashes[-1]})
+    if ordered != list(old.items()) and not legacy_reset_subset(run, queue, ordered, receipts):
+        raise Precond("refused: the legacy queue's ordered ids or op digests changed; restore the original "
+                      "handoff ops files from their recorded sources and retry. Keep all landed writes.")
+    # Two unsealed batches can trade a pending op even with an identical global sequence.
+    # Without original per-batch receipts, require fresh consent to their exact grouping.
+    if len(legacy) > 1 and uncertain:
+        report = "sweep/legacy-queue-review.json"
+        shown = ds.dumps({"snapshot_at": run.man["snapshot_at"], "batches": review})
+        ds.put(run.work, report, shown)
+        choice = "Rebind " + ds.sha256_bytes(shown.encode("utf-8"))[:16]
+        if not decision:
+            raise Precond("legacy queue: review the exact pending batches in %s. To confirm this grouping "
+                          "without reapplying landed ops, the user must answer: %s" % (report, choice))
+        path = ds.handoff_path(run.work, decision)
+        if not re.fullmatch(r"decision-[0-9]+\.json", path.name):
+            raise Precond("legacy queue confirmation needs a numbered handoff decision")
+        reply = ds.load_bound(run.work, path.relative_to(run.work).as_posix(), decision_sha, flag="--decision-sha")
+        if (not isinstance(reply, dict) or reply.get("answer") != choice or reply.get("option") != "Retry"
+                or not isinstance(reply.get("turn"), str) or not reply["turn"].strip()
+                or reply["turn"].strip().casefold() == "orchestrator, not a user turn"):
+            raise Precond("legacy queue: the user's exact Rebind answer and turn are required")
+    for entry, digest in zip(entries, hashes):
+        entry["ops_sha256"] = digest
+    queue.update(version=2, ids=dict(ordered))
+    save_rec(run, QUEUE, queue)
+
+
 def _queue(run, args):
     """Validates an ops file against the queued state and records it. No memory file is written."""
     run.queueing = True
     run.queued_bodies = {}
     q = load_rec(run, QUEUE, {"version": 1, "entries": [], "ids": {}, "bodies": {}})
+    if args.confirm_legacy or args.decision_sha:
+        if not (args.confirm_legacy and args.decision_sha) or args.ops or args.reset_decisions:
+            raise Usage("queue --confirm-legacy requires --decision-sha and takes no ops or reset")
+        bind_legacy_queue(run, q, args.confirm_legacy, args.decision_sha)
+        print("queue: verified legacy batch bindings; no memory changed")
+        return EXIT_OK
+    bind_legacy_queue(run, q)
     s = ds.Summary()
     if q.get("building"):
         rebuild_shadow(run, q)
@@ -4903,13 +5208,16 @@ def _queue(run, args):
         raise Usage("queue needs --ops or --reset-decisions")
     dec, dsha = load_decisions(run, args.decisions, args.decisions_sha, required=False)
     label = ops_label(run, args.ops)
-    digests = {o["id"]: op_digest(o) for o in load_ops(run, args.ops)}
-    if any(e["label"] == label for e in q["entries"]) and \
-            all(q["ids"].get(i) == d for i, d in digests.items()):
-        s.add("queue: %s is already queued; nothing changed" % label)
-        s.emit()
-        return EXIT_OK
-    clash = [i for i in digests if i in q["ids"]]
+    given_ops = load_ops(run, args.ops)
+    for entry in q["entries"]:
+        if entry["label"] == label:
+            for op in given_ops:
+                _, op["file"] = check_target(run, op["file"])
+            check_batch(entry, {o["id"]: op_digest(o) for o in given_ops})
+            s.add("queue: %s is already queued; nothing changed" % label)
+            s.emit()
+            return EXIT_OK
+    clash = [o["id"] for o in given_ops if o["id"] in q["ids"]]
     if clash:
         raise Precond("refused: op id(s) %s are already queued: a changed plan takes a new step id"
                       % ", ".join(sorted(clash)[:5]))
@@ -4920,10 +5228,12 @@ def _queue(run, args):
     _shadow_plans(run, plans, pm)
     save_rec(run, PLANNED_MAP, pm)
     q["entries"].append({"ops": args.ops, "label": label, "decisions": dec is not None,
-                         "decisions_path": args.decisions, "decisions_sha": args.decisions_sha})
+                         "decisions_path": args.decisions, "decisions_sha": args.decisions_sha,
+                         "ops_sha256": batch_sha(digests)})
     q["ids"].update(digests)
     q["bodies"].update(run.queued_bodies)
     q.pop("building", None)
+    q["version"] = 2
     save_rec(run, QUEUE, q)
     s.add("queue: %s: %d op(s) validated; no memory file written" % (label, len(ops)))
     s.add("renames and removals planned: sweep/planned-map.json (%d record(s))" % len(pm["records"]))
@@ -4996,7 +5306,7 @@ def prune_plan(run):
             if over <= 0:
                 break
             over -= len(e["body"].split())
-            ops.append({"file": str(user_md), "heading": e["heading"],
+            ops.append({"file": str(user_md), "heading": e["heading"], "source_sha256": ds.sha256_bytes(e["body"].encode("utf-8")),
                         "why": "user tier %d words over its %d-word pin; %s" % (words - pin, pin, value_words(e))})
         if over > 0:
             lines.append("prune: user tier still %d words over its pin: no entry left to prune" % over)
@@ -5012,7 +5322,7 @@ def prune_plan(run):
         pool, _n = prune_candidates(run, mf, cands, fresh)
         excess = len(pool) - ENTRY_PIN
         for e in sorted(pool, key=entry_value)[:max(excess, 0)]:
-            ops.append({"file": mf, "heading": e["heading"],
+            ops.append({"file": mf, "heading": e["heading"], "source_sha256": ds.sha256_bytes(e["body"].encode("utf-8")),
                         "why": "file %d entries over its %d-entry pin; %s" % (excess, ENTRY_PIN, value_words(e))})
     return ops, lines
 
@@ -5020,56 +5330,65 @@ def prune_plan(run):
 def value_words(e):
     """entry_value in words, for the gate's prune rows."""
     rec, usage, verified, fb = entry_value(e)
-    return "%sUsage %d, Verified %s, %s" % ("Outcome recurred, " if rec == 0 else "", usage,
-                                            verified or "none", "feedback" if fb == 0 else (e.get("section") or "?"))
+    observed = "Usage %d" % usage if usage else "no recorded use"
+    return "%s%s, Verified %s, %s" % ("Outcome recurred, " if rec == 0 else "", observed,
+                                       verified or "none", "feedback" if fb == 0 else (e.get("section") or "?"))
 
 
 PRUNE_PREVIEW = "sweep/prune-preview.json"
+APP_PRUNE = "handoff/ops/app-prune.json"
 
 
 def previewed_ops(ops, preview):
-    """(ops to run, ops held back): only an op the gate showed and the user did not veto runs."""
-    shown = {(ds.nk(r["file"]), r["heading"]) for r in preview.get("rows", []) if not r.get("vetoed")}
-    run_ops = [o for o in ops if (ds.nk(o["file"]), o["heading"]) in shown]
-    return run_ops, [o for o in ops if (ds.nk(o["file"]), o["heading"]) not in shown]
+    """Only the removals the user approved run. Old or partial previews default to pending."""
+    shown = {(ds.nk(r["file"]), r["heading"], r["source_sha256"]) for r in preview.get("rows", [])
+             if r.get("approved") is True and not r.get("vetoed") and r.get("source_sha256")}
+    run_ops, held = [], []
+    for o in ops:
+        identity = (ds.nk(o["file"]), o["heading"], o.get("source_sha256"))
+        (run_ops if identity in shown else held).append(o)
+    return run_ops, held
 
 
 def cmd_prune(args, ctx):
-    """The gate-time prune preview, and the user's vetoes of its rows."""
+    """The gate-time prune preview and the user's explicit choices."""
     run = Run(ctx, args)
     guard_check(run)
     dest = run.work / PRUNE_PREVIEW
-    if args.preview == bool(args.veto):
-        raise Usage("prune takes --preview or --veto <P01,P02,...>")
+    if sum(map(bool, (args.preview, args.veto, args.approve))) != 1:
+        raise Usage("prune takes --preview, --veto <ids> or --approve <ids>")
     if args.preview:
         if dest.is_file():
             raise Precond("refused: %s exists: the gate showed it; --veto marks its rows" % PRUNE_PREVIEW)
         ops, lines = prune_plan(run)
-        rows = [{"id": "P%02d" % n, "file": o["file"], "heading": o["heading"], "why": o["why"], "vetoed": False}
+        rows = [dict(o, id="P%02d" % n, vetoed=False, approved=False)
                 for n, o in enumerate(ops, 1)]
         ds.put(run.work, PRUNE_PREVIEW, ds.dumps({"rows": rows, "lines": lines}))
-        print("prune preview: %d entr(ies) the budget would prune, in %s; show every row at the gate "
-              "(dream-sweep.py show %s)" % (len(rows), PRUNE_PREVIEW, PRUNE_PREVIEW))
+        print("prune preview: %d entr(ies) proposed for removal; gate --review shows every row"
+              % len(rows))
         for ln in lines:
             print(ln)
         return EXIT_OK
     prev = ds.load_json(dest)
     if not isinstance(prev, dict) or not isinstance(prev.get("rows"), list):
         raise Precond("refused: no prune preview: run prune --preview at the gate first")
-    want = [x.strip() for x in args.veto.split(",") if x.strip()]
+    want = [x.strip() for x in (args.veto or args.approve).split(",") if x.strip()]
     ids = {r["id"] for r in prev["rows"]}
     bad = [x for x in want if x not in ids]
     if bad:
         raise Precond("refused: no preview row %s" % ", ".join(bad))
-    rows = [dict(r, vetoed=bool(r.get("vetoed")) or r["id"] in want) for r in prev["rows"]]
+    rows = [dict(r, vetoed=bool(args.veto), approved=bool(args.approve)) if r["id"] in want else r
+            for r in prev["rows"]]
     ds.put(run.work, PRUNE_PREVIEW, ds.dumps({"rows": rows, "lines": prev.get("lines", [])}))
-    print("prune preview: %d row(s) vetoed: %s" % (sum(r["vetoed"] for r in rows),
-                                                    ", ".join(r["id"] for r in rows if r["vetoed"]) or "none"))
+    decision = "approved" if args.approve else "vetoed"
+    named = [r["id"] for r in rows if r.get(decision)]
+    print("prune preview: %d row(s) %s: %s" % (len(named), decision, ", ".join(named) or "none"))
     return EXIT_OK
 
 
 # A concurrent session changed or removed the entry: the only refusals apply-all drops and goes past.
-DROPPABLE_RE = re.compile(r"the entry changed after the op was queued|heading .* not found in a type section")
+DROPPABLE_RE = re.compile(r"the entry changed after the op was queued|the prune approval no longer covers this entry|"
+                          r"heading .* not found in a type section")
 
 
 def cmd_apply_all(args, ctx):
@@ -5079,7 +5398,9 @@ def cmd_apply_all(args, ctx):
     if args.guard_digest:
         common += ["--guard-digest", args.guard_digest]
     dargs = ["--decisions", args.decisions, "--decisions-sha", args.decisions_sha]
-    q = load_rec(run, QUEUE, {"version": 1, "entries": [], "ids": {}})
+    with write_lock(run):
+        q = load_rec(run, QUEUE, {"version": 1, "entries": [], "ids": {}})
+        bind_legacy_queue(run, q)
 
     def step(*argv):
         rc = main(list(argv), ctx)
@@ -5105,19 +5426,49 @@ def cmd_apply_all(args, ctx):
         raise Precond("apply-all stopped at `%s` (exit %d): nothing after it ran; fix it and "
                       "run apply-all again, which skips the writes already done" % (" ".join(argv[:2]), rc))
 
+    dec, dsha = load_decisions(run, args.decisions, args.decisions_sha)
+    governance_plan(run, dec)  # A known governance conflict must not leave memory half applied.
+    state_apply_inputs(run, "handoff/state-inputs.json", dsha)
+    if any(e["decisions"] and e.get("decisions_sha") != dsha for e in q["entries"]):
+        raise Precond("refused: queued ops refer to earlier decisions; run queue --reset-decisions "
+                      "and queue the approved ops with the new decisions sha")
+    # Plan in the same order as the writes. Later batches see earlier proposed bytes,
+    # including when the first batch already landed before a crash.
+    preview_files = {}
+    preview_applied = load_rec(run, APPLIED, {"version": 1, "ops": {}})
+    verified_ids = {}
+    if q.get("building"):
+        raise Precond("refused: queue preparation was interrupted; resume queue before Apply")
+    for entry in sorted(q["entries"], key=lambda e: bool(e["decisions"])):
+        if entry["label"] != ops_label(run, entry["ops"]) or not entry.get("ops_sha256"):
+            raise Precond("refused: a queue entry lacks a bound ops file; start a fresh sweep")
+        preview = argparse.Namespace(ops=entry["ops"], dry_run=False,
+                                     queued_sha=entry["ops_sha256"],
+                                     decisions=args.decisions if entry["decisions"] else None,
+                                     decisions_sha=dsha if entry["decisions"] else None)
+        _memedit(run, preview, preview_files, preview_applied)
+        if verified_ids.keys() & run.op_digests.keys():
+            raise Precond("refused: the queue repeats an op id across batches")
+        verified_ids.update(run.op_digests)
+    if verified_ids != q.get("ids", {}):
+        raise Precond("refused: the pending batches differ from the originally queued operations")
     syn = run.work / "handoff" / "steps" / "SYN-HIGHERORDER.json"
     if syn.is_file() and read_state(run)[0] is not None and (ds.load_json(syn) or {}).get("records"):
         step("state", "ledger", "--inputs", "handoff/steps/SYN-HIGHERORDER.json", *common)
     for e in q["entries"]:
         if not e["decisions"]:
-            autonomous("memedit", "--ops", e["ops"], *common)
-    dec, dsha = load_decisions(run, args.decisions, args.decisions_sha)
-    for p in write_governance(run, dec):
+            autonomous("memedit", "--ops", e["ops"], "--queued-sha", e["ops_sha256"], *common)
+    for p, current, wanted in governance_plan(run, dec):
+        if current != wanted:
+            if current_bytes(p) != current or os.path.islink(p) or ds.gov_path_problem(p, gov_policy(run)):
+                raise Precond("refused: %s changed during Apply; retry from a fresh preflight" % p)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            atomic_write(p, wanted)
         step("hash", "--record", p, *dargs, *common)
     for e in q["entries"]:
         if e["decisions"]:
-            step("memedit", "--ops", e["ops"], *dargs, *common)
-    rel = "handoff/ops/app-prune.json"
+            step("memedit", "--ops", e["ops"], "--queued-sha", e["ops_sha256"], *dargs, *common)
+    rel = APP_PRUNE
     dest = run.work / rel
     if not dest.is_file():
         # Planned once: a re-run replays this plan, which memedit skips op by op.
@@ -5133,14 +5484,15 @@ def cmd_apply_all(args, ctx):
         else:
             ops, held = previewed_ops(ops, prev)
             if held:
-                print("prune: %d entr(ies) over budget not pruned: not on the gate's preview, or vetoed; "
+                print("prune: %d entr(ies) over budget not pruned: no approval for the current entry; "
                       "the next sweep shows them: %s" % (len(held), "; ".join(o["heading"] for o in held)[:600]))
         put = [{"id": "app-prune-%03d" % n, "op": "delete", "file": o["file"], "heading": o["heading"],
-                "class": "pruned"} for n, o in enumerate(ops, 1)]
+                "class": "pruned", "source_sha256": o["source_sha256"]} for n, o in enumerate(ops, 1)]
         if put:
             dest.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(str(dest), json.dumps({"ops": put}, ensure_ascii=False, indent=1).encode("utf-8"))
             print("prune: %d entr(ies) planned, all named in %s" % (len(put), rel))
+            _crash(run.ctx, "prune:planned")
     if dest.is_file():
         autonomous("memedit", "--ops", rel, *common)
     step("state", "apply", "--inputs", "handoff/state-inputs.json", *dargs, *common)
@@ -5153,9 +5505,39 @@ def cmd_apply_all(args, ctx):
     return EXIT_OK
 
 
-def write_governance(run, dec):
-    """Writes every Applied governance edit, or none when any cannot be placed. -> native paths edited.
-    A file already holding its edits is left alone, so a re-run skips it."""
+def current_bytes(path):
+    return Path(path).read_bytes() if os.path.isfile(path) else None
+
+
+def replay_preview(run, p, mine, current):
+    """Show the newly proposed diff only for a clean, committed, non-overlapping change."""
+    top = ds.toplevel(p)
+    rel = ds.rel_in(top, p)
+    head = ds.git_lines(top, "rev-parse", "HEAD")
+    info = repo_snapshot(run, top)
+    orient = orient_blob(top, info["head"], rel)
+    if not head or head == info["head"]:
+        return "The checkout differs from its committed base. Leave it untouched."
+    try:
+        base = replay_base(mine, top, rel, info["head"], orient, head)
+        if current != checkout_bytes(base, current):
+            return "The checkout has other edits. Leave it untouched."
+        want = edited_bytes(base, mine)
+    except OpError as exc:
+        return str(exc)
+    diff = "\n".join(difflib.unified_diff(base.decode("utf-8-sig").splitlines(),
+                                         want.decode("utf-8-sig").splitlines(),
+                                         fromfile=rel + " at " + head, tofile=rel + " proposed",
+                                         n=1, lineterm=""))
+    if not diff or scan_text(diff):
+        return "A reviewable, credential-free replay diff is unavailable."
+    result_sha = ds.sha256_bytes(want)
+    return ("A new user decision is required for %s at commit %s, result sha256 %s. Show this proposed diff:\n%s"
+            "\nApproval choice: %s" % (p, head, result_sha, diff, replay_answer(p, result_sha)))
+
+
+def governance_plan(run, dec):
+    """Preflight every target without writing. Already applied files compare equal to wanted."""
     edits = applied_edits(run, dec)
     paths = {}
     for it in dec.get("items", []):
@@ -5177,21 +5559,18 @@ def write_governance(run, dec):
             raise Precond("refused: %s is a link; no governance file was written" % p)
         try:
             blob, want = orient_want(run, p, mine)
+        except ReplayBaseChanged as e:
+            raise Precond("refused: %s: %s. %s" % (p, e, replay_preview(run, p, mine, current_bytes(p))))
         except OpError as e:
             raise Precond("refused: %s: %s; no governance file was written" % (p, e))
-        cur = open(p, "rb").read() if os.path.isfile(p) else None
-        if cur == want:
-            planned.append((p, None))
-        elif cur == blob:
-            planned.append((p, want))
-        else:
-            raise Precond("refused: %s changed after Orient, so the approved text no longer applies; no "
-                          "governance file was written. Offer Skip item (sweep-handoff.md § Failure gate)" % p)
-    for p, data in planned:
-        if data is not None:
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            atomic_write(p, data)
-    return [p for p, _d in planned]
+        if os.path.lexists(p) and not os.path.isfile(p):
+            raise Precond("refused: %s is not a regular governance file" % p)
+        cur = current_bytes(p)
+        want = checkout_bytes(want, cur)
+        if cur not in (want, checkout_bytes(blob, cur)):
+            raise Precond("refused: %s changed after Orient. %s" % (p, replay_preview(run, p, mine, cur)))
+        planned.append((p, cur, want))
+    return planned
 
 
 def parse_args(argv):
@@ -5205,6 +5584,7 @@ def parse_args(argv):
     sp = ap.add_subparsers(dest="command", parser_class=ds._Parser)
     p = sp.add_parser("memedit")
     p.add_argument("--ops", required=True)
+    p.add_argument("--queued-sha")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--decisions")
     p.add_argument("--decisions-sha")
@@ -5235,6 +5615,8 @@ def parse_args(argv):
     p.add_argument("--step", required=True)
     p = sp.add_parser("queue")
     p.add_argument("--ops")
+    p.add_argument("--confirm-legacy")
+    p.add_argument("--decision-sha")
     p.add_argument("--reset-decisions", action="store_true")
     p.add_argument("--decisions")
     p.add_argument("--decisions-sha")
@@ -5244,6 +5626,7 @@ def parse_args(argv):
     p = sp.add_parser("prune")
     p.add_argument("--preview", action="store_true")
     p.add_argument("--veto")
+    p.add_argument("--approve")
     # Every write-side subcommand: the Orient snapshot's sha (required, D27;
     # missing is exit 3) and, after a guard --rebaseline, the new digest.
     for name in ("memedit", "hash", "state", "commit", "push", "ops", "queue", "apply-all", "prune"):
@@ -6335,12 +6718,12 @@ def _unit_prune_and_subsumption(root, home, ctx):
     got = [e["heading"] for e in sorted(pool, key=entry_value)]
     if got != ["recurs", "plain"]:
         fails.append("prune pool or order: %r" % got)
-    ops = [{"file": str(f), "heading": "recurs"}, {"file": str(f), "heading": "plain"},
-           {"file": str(f), "heading": "late"}]
-    prev = {"rows": [{"file": str(f), "heading": "recurs", "vetoed": False},
-                     {"file": str(f), "heading": "plain", "vetoed": True}]}
+    ops = [{"file": str(f), "heading": h, "source_sha256": "current"}
+           for h in ("recurs", "plain", "late", "changed")]
+    prev = {"rows": [dict(ops[0], approved=True), dict(ops[1], vetoed=True), ops[2],
+                     dict(ops[3], approved=True, source_sha256="prior")]}
     go, held = previewed_ops(ops, prev)
-    if [o["heading"] for o in go] != ["recurs"] or [o["heading"] for o in held] != ["plain", "late"]:
+    if [o["heading"] for o in go] != ["recurs"] or [o["heading"] for o in held] != ["plain", "late", "changed"]:
         fails.append("previewed_ops: ran %r, held %r" % (go, held))
     if "Usage 9" not in value_words(sorted(pool, key=entry_value)[0]):
         fails.append("value_words: %r" % value_words(sorted(pool, key=entry_value)[0]))
@@ -6381,6 +6764,11 @@ def _unit_queue_then_memedit(root, home, ctx):
         fails.append("queue wrote the memory file")
     if not json.loads(dm.read_text(work / QUEUE))["entries"]:
         fails.append("queue recorded nothing")
+    # The old format held the original ordered id/digest map, but no batch seals.
+    single = ds.load_json(work / QUEUE)
+    single["version"] = 1
+    single["entries"][0].pop("ops_sha256")
+    ds.put(work, QUEUE, ds.dumps(single))
     code, out, _e = _run_main(["queue", "--ops", "handoff/ops/q1.json", "--snapshot-sha", snap], ctx, {})
     if code != EXIT_OK or "already queued" not in out:
         fails.append("a repeat is not a no-op: %s" % out.strip()[:200])
@@ -6392,7 +6780,81 @@ def _unit_queue_then_memedit(root, home, ctx):
     code, out, _e = _run_main(["memedit", "--ops", "handoff/ops/q1.json", "--snapshot-sha", snap], ctx, {})
     if code != EXIT_OK or not target.is_file():
         fails.append("the replay did not write the file: %s" % out.strip()[:200])
+    if not fails:
+        fails.extend(_check_partial_legacy_queue(root, work, ctx, snap, target))
     return fails
+
+
+def _check_partial_legacy_queue(root, work, ctx, snap, landed):
+    """One landed batch and one pending batch survive an upgrade, with exact fresh consent."""
+    def call(*argv):
+        code, out, _e = _run_main([*argv, "--snapshot-sha", snap], ctx, {})
+        return code, out
+
+    memory = root / "repo" / "memory" / "MEMORY.md"
+    path = "handoff/ops/legacy-pending.json"
+    op = {"id": "legacy-pending", "op": "usage_bump", "file": str(memory), "heading": "Keep commits small"}
+    ds.put(work, path, ds.dumps({"ops": [op]}))
+    code, out = call("queue", "--ops", path)
+    if code != 0:
+        return ["legacy fixture setup failed: " + out]
+    frozen, original = landed.read_bytes(), memory.read_bytes()
+    legacy = ds.load_json(work / QUEUE)
+    legacy["version"] = 1
+    for entry in legacy["entries"]:
+        entry.pop("ops_sha256")
+    ds.put(work, QUEUE, ds.dumps(legacy))
+    code, out = call("queue", "--ops", path)
+    match = re.search(r"Rebind [a-f0-9]{16}", out)
+    if code != EXIT_PRECOND or not match:
+        return ["ambiguous old queue did not require fresh approval (%s): %s" % (code, out)]
+    report = ds.load_json(work / "sweep/legacy-queue-review.json")
+    if [len(b["pending"]) for b in report["batches"]] != [0, 1]:
+        return ["legacy review did not distinguish the landed write from the pending one"]
+    decisions = itertools.count(1)
+
+    def confirm(answer):
+        decision = "handoff/decision-%d.json" % next(decisions)
+        (work / decision).write_bytes(ds.dumps({"answer": answer, "turn": "user turn 5",
+                                                "option": "Retry"}).encode("utf-8"))
+        return call("queue", "--confirm-legacy", decision, "--decision-sha", ds.sha256_file(work / decision))
+
+    if confirm("Retry")[0] != EXIT_PRECOND:
+        return ["a generic Retry rebound the old queue"]
+    ds.put(work, path, ds.dumps({"ops": []}))
+    if confirm(match.group())[0] != EXIT_PRECOND:
+        return ["legacy confirmation accepted a removed operation"]
+    ds.put(work, path, ds.dumps({"ops": [op]}))
+    code, out = confirm(match.group())
+    if code or landed.read_bytes() != frozen or memory.read_bytes() != original:
+        return ["legacy rebind failed or wrote live memory: " + out]
+    code, out = call("memedit", "--ops", "handoff/ops/q1.json")
+    if code or "1 already done" not in out:
+        return ["a landed legacy op did not resume idempotently: " + out]
+    code, out = call("memedit", "--ops", path)
+    if code or landed.read_bytes() != frozen or memory.read_bytes() == original:
+        return ["only the pending legacy op should have written: " + out]
+    after = memory.read_bytes()
+    # An old reset saved the surviving entries before dropping the decided ids. The discarded
+    # op must be proven to be decided from its original bytes before that subset can be rebound.
+    removed = dict(op, id="old-decision", file=ds.native(memory), decision_id="retired-decision")
+    stale = ds.load_json(work / QUEUE)
+    stale.update(version=1, building="rebuild")
+    for entry in stale["entries"]:
+        entry.pop("ops_sha256")
+    stale["ids"][removed["id"]] = op_digest(removed)
+    ds.put(work, QUEUE, ds.dumps(stale))
+    code, out = call("queue", "--reset-decisions")
+    if code != EXIT_PRECOND or "restore the original" not in out:
+        return ["an interrupted reset accepted an unexplained missing id: " + out]
+    ds.put(work, "handoff/ops/old-decision.json", ds.dumps({"ops": [removed]}))
+    code, out = call("queue", "--reset-decisions")
+    recovered = ds.load_json(work / QUEUE)
+    if code or recovered.get("building") or removed["id"] in recovered["ids"] or recovered["version"] != 2:
+        return ["the old interrupted reset could not be recovered from its original decided op: " + out]
+    if memory.read_bytes() != after or landed.read_bytes() != frozen:
+        return ["reset recovery changed an already applied memory file"]
+    return []
 
 
 def _unit_store_first_memedit(root, home, ctx):

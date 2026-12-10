@@ -1,0 +1,9 @@
+{
+  "description": "Replay a checked file with 45 eligible dates and four exclusions, an interrupted final handoff, and a repeated assembly from the same completed judgments.",
+  "now": "2026-10-12T12:00:00Z",
+  "git": ["repo"],
+  "write": {
+    "repo/memory/.dream-state.json": "{}\n"
+  },
+  "units": ["synthesis-replay"]
+}

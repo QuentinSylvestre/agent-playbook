@@ -53,7 +53,7 @@ CHILD_MARKERS = ("Dream Sub-agent Brief ", "Dream Verifier Brief ", "Dream Draft
 PHASE_SUBCOMMANDS = {
     "dream-sweep.py": {"brief": (), "wait": (), "extract": (), "countverify": (), "coverage": (), "gather": (),
                        "aggregate": (), "feeder": (), "singletons": (), "similar": (), "blast": (), "gate": (),
-                       "handoff": (), "show": ()},
+                       "handoff": (), "show": (), "redates": (), "synthesize": ()},
     "dream-write.py": {"ops": (), "queue": (), "state": ("ledger",)},
     "dream-manifest.py": {"context": ()},
     "dream-check.py": {"extract": (), "budget": ()},
@@ -197,6 +197,8 @@ def selftest():
         B = "Bash"
         cases = [
             ("bash script call", B, {"command": good + "gate --snapshot-sha abc"}, True),
+            ("bash prepare verified dates", B, {"command": good + "redates --snapshot-sha abc"}, True),
+            ("bash finish synthesis", B, {"command": good + "synthesize --snapshot-sha abc"}, True),
             ("bash quoted section", B, {"command": '"%s" -I %s/dream-check.py extract --file x.md --section "## A (b); c"' % (pyq, sq)}, True),
             ("bash state ledger", B, {"command": W + "state ledger --plan"}, True),
             ("bash show", B, {"command": good + "show handoff/gate-items.json --id G1"}, True),

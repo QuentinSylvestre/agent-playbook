@@ -104,6 +104,321 @@
       "writes": []
     },
     {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/ops/u2.json": "{\"ops\": [{\"id\": \"u2\", \"op\": \"usage_bump\", \"file\": \"{ROOT}/repo/memory/MEMORY.md\", \"heading\": \"Keep commits small\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "queue",
+        "--ops",
+        "handoff/ops/u2.json",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "writes": []
+    },
+    {
+      "write": {
+        "repo/AGENTS.md": "# Agents\n\n## Rules\n\nAmbiguous replacement.\n\n### Sub\n\nsub text\n\n## Other\n\nKeep this.\n"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "checkout differs from its committed base"
+      ]
+    },
+    {
+      "git": [
+        [
+          "repo",
+          "commit",
+          "-m",
+          "Concurrent change in the target section",
+          "--",
+          "AGENTS.md"
+        ]
+      ]
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "source is absent or ambiguous"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/decisions.json": "{\"items\": [{\"kind\": \"governance\", \"gate_text\": \"Apply / Skip?\", \"id\": \"g1\", \"answer\": \"Apply\", \"target_file\": \"AGENTS.md\", \"current_text\": \"Old rule text.\", \"new_text\": \"New rule text.\"}], \"governance_replays\": [{\"path\": \"AGENTS.md\", \"commit\": \"{GITREV:repo:HEAD}\", \"answer\": \"Apply {ROOT}/repo/AGENTS.md dbb12aefffb10bc4\", \"turn\": \"test-user-turn\", \"option\": \"Apply\", \"result_sha256\": \"dbb12aefffb10bc4b1d27bf6ff7c1397696fdaffb6ad4e2f96c74492dccd6d1c\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "source is absent or ambiguous"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/decisions.json": "{\"items\": [{\"kind\": \"governance\", \"gate_text\": \"Apply / Skip?\", \"id\": \"g1\", \"answer\": \"Apply\", \"target_file\": \"AGENTS.md\", \"current_text\": \"Old rule text.\", \"new_text\": \"New rule text.\"}]}",
+        "repo/AGENTS.md": "# Agents\n\n## Rules\n\nOld rule text.\n\n### Sub\n\nsub text\n\n## Other\n\nA different committed rule.\n"
+      }
+    },
+    {
+      "git": [
+        [
+          "repo",
+          "commit",
+          "-m",
+          "Publish an independent section change",
+          "--",
+          "AGENTS.md"
+        ]
+      ]
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "A new user decision is required",
+        "dbb12aefffb10bc4b1d27bf6ff7c1397696fdaffb6ad4e2f96c74492dccd6d1c",
+        "-Old rule text.",
+        "+New rule text."
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/decisions.json": "{\"items\": [{\"kind\": \"governance\", \"gate_text\": \"Apply / Skip?\", \"id\": \"g1\", \"answer\": \"Apply\", \"target_file\": \"AGENTS.md\", \"current_text\": \"Old rule text.\", \"new_text\": \"New rule text.\"}], \"governance_replays\": [{\"path\": \"AGENTS.md\", \"commit\": \"{GITREV:repo:HEAD}\", \"answer\": \"Apply {ROOT}/repo/AGENTS.md dbb12aefffb10bc4\", \"turn\": \"orchestrator, not a user turn\", \"option\": \"Apply\", \"result_sha256\": \"dbb12aefffb10bc4b1d27bf6ff7c1397696fdaffb6ad4e2f96c74492dccd6d1c\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "requires a user turn"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/decisions.json": "{\"items\": [{\"kind\": \"governance\", \"gate_text\": \"Apply / Skip?\", \"id\": \"g1\", \"answer\": \"Apply\", \"target_file\": \"AGENTS.md\", \"current_text\": \"Old rule text.\", \"new_text\": \"New rule text.\"}], \"governance_replays\": [{\"path\": \"AGENTS.md\", \"commit\": \"{GITREV:repo:HEAD}\", \"answer\": \"Apply {ROOT}/repo/AGENTS.md 0000000000000000\", \"turn\": \"test-user-turn\", \"option\": \"Apply\", \"result_sha256\": \"0000000000000000000000000000000000000000000000000000000000000000\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "edits differ from the reviewed replay"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/decisions.json": "{\"items\": [{\"kind\": \"governance\", \"gate_text\": \"Apply / Skip?\", \"id\": \"g1\", \"answer\": \"Apply\", \"target_file\": \"AGENTS.md\", \"current_text\": \"Old rule text.\", \"new_text\": \"New rule text.\"}], \"governance_replays\": [{\"path\": \"AGENTS.md\", \"commit\": \"{GITREV:repo:HEAD}\", \"answer\": \"Do not apply\", \"turn\": \"test-user-turn\", \"option\": \"Apply\", \"result_sha256\": \"dbb12aefffb10bc4b1d27bf6ff7c1397696fdaffb6ad4e2f96c74492dccd6d1c\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "needs the exact Apply choice"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/decisions.json": "{\"items\": [{\"kind\": \"governance\", \"gate_text\": \"Apply / Skip?\", \"id\": \"g1\", \"answer\": \"Apply\", \"target_file\": \"AGENTS.md\", \"current_text\": \"Old rule text.\", \"new_text\": \"New rule text.\"}], \"governance_replays\": [{\"path\": \"AGENTS.md\", \"commit\": \"{GITREV:repo:HEAD}\", \"answer\": \"looks good\", \"turn\": \"test-user-turn\", \"option\": \"Apply\", \"result_sha256\": \"dbb12aefffb10bc4b1d27bf6ff7c1397696fdaffb6ad4e2f96c74492dccd6d1c\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "needs the exact Apply choice"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/decisions.json": "{\"items\": [{\"kind\": \"governance\", \"gate_text\": \"Apply / Skip?\", \"id\": \"g1\", \"answer\": \"Apply\", \"target_file\": \"AGENTS.md\", \"current_text\": \"Old rule text.\", \"new_text\": \"New rule text.\"}], \"governance_replays\": [{\"path\": \"AGENTS.md\", \"commit\": \"{GITREV:repo:HEAD}\", \"answer\": \"Apply {ROOT}/repo/AGENTS.md dbb12aefffb10bc4\", \"turn\": \"test-user-turn\", \"option\": \"Apply\", \"result_sha256\": \"dbb12aefffb10bc4b1d27bf6ff7c1397696fdaffb6ad4e2f96c74492dccd6d1c\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "state-inputs.json names decisions sha"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/state-inputs.json": "{\n  \"decisions_sha\": \"{SHA256:handoff/decisions.json}\",\n  \"human_expiries\": [],\n  \"rejected_lessons\": [],\n  \"outcome_tags\": [],\n  \"cost_record\": {\n    \"date\": \"2026-10-12\",\n    \"kind\": \"sweep\",\n    \"projects_analyzed\": 1,\n    \"sessions_read\": 2,\n    \"bytes_read\": 1000,\n    \"agents\": {\n      \"task4\": 2,\n      \"verifier\": 1\n    },\n    \"models\": {\n      \"task4\": \"model-a\",\n      \"verifier\": \"model-a\"\n    },\n    \"findings\": {\n      \"surfaced\": 3,\n      \"kept\": 2,\n      \"dropped_by_stage\": {\n        \"already_known\": 1,\n        \"not_durable\": 0,\n        \"unsupported\": 0,\n        \"suppressed\": 0,\n        \"contradicts_governance\": 0\n      }\n    },\n    \"proposals\": {\n      \"surfaced\": 1,\n      \"applied\": 1\n    },\n    \"tokens\": 1000,\n    \"tokens_by_role\": {\n      \"orchestrator\": 600,\n      \"task4\": 300,\n      \"verifier\": 100,\n      \"other\": 0\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/ops/u2.json": "{\"ops\": [{\"id\": \"u2\", \"op\": \"usage_bump\", \"file\": \"{ROOT}/repo/AGENTS.md\", \"heading\": \"Keep commits small\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "is outside the write allowlist"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/ops/u2.json": "{\"ops\": [{\"id\": \"u2\", \"op\": \"usage_bump\", \"file\": \"{ROOT}/repo/memory/MEMORY.md\", \"heading\": \"Old heading text\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "ops or their order changed"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/ops/u2.json": "{\"ops\":[]}"
+      }
+    },
+    {
+      "argv": [
+        "apply-all",
+        "--decisions",
+        "handoff/decisions.json",
+        "--decisions-sha",
+        "{SHA256:handoff/decisions.json}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "writes": [],
+      "stdout_contains": [
+        "ops or their order changed"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/ops/u2.json": "{\"ops\": [{\"id\": \"u2\", \"op\": \"usage_bump\", \"file\": \"{ROOT}/repo/memory/MEMORY.md\", \"heading\": \"Keep commits small\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "memedit",
+        "--ops",
+        "handoff/ops/u1.json",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "stdout_contains": [
+        "1 op(s) applied"
+      ],
+      "writes": [
+        "repo/memory/MEMORY.md"
+      ]
+    },
+    {
       "argv": [
         "apply-all",
         "--decisions",
@@ -129,7 +444,7 @@
             "--count",
             "HEAD"
           ],
-          "equals": "2"
+          "equals": "4"
         },
         {
           "dir": "repo",
@@ -141,7 +456,10 @@
           ],
           "equals": "AGENTS.md\nmemory/.dream-state.json\nmemory/MEMORY.md"
         }
-      ]
+      ],
+      "root_text": {
+        "repo/AGENTS.md": "# Agents\n\n## Rules\n\nNew rule text.\n\n### Sub\n\nsub text\n\n## Other\n\nA different committed rule.\n"
+      }
     },
     {
       "argv": [
@@ -164,9 +482,12 @@
             "--count",
             "HEAD"
           ],
-          "equals": "2"
+          "equals": "4"
         }
-      ]
+      ],
+      "root_text": {
+        "repo/AGENTS.md": "# Agents\n\n## Rules\n\nNew rule text.\n\n### Sub\n\nsub text\n\n## Other\n\nA different committed rule.\n"
+      }
     }
   ]
 }

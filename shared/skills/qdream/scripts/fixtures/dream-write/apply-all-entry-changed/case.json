@@ -22,7 +22,8 @@
         "home/.agent-playbook/dream-work/projects/alpha.json": "{\n  \"project\": \"{ROOT}/proj/alpha\",\n  \"entries\": [\n    {\n      \"file\": \"{ROOT}/proj/alpha/memory/MEMORY.md\",\n      \"heading\": \"Shared heading\",\n      \"ordinal\": 1,\n      \"cited_paths_missing\": [],\n      \"cited_slugs_missing\": [],\n      \"stale_after_passed\": false,\n      \"governance_conflict_open\": [],\n      \"cited_path_changed\": [],\n      \"cited_commit_missing\": [],\n      \"stale_when_fired\": false,\n      \"stale_when_unknown\": false,\n      \"suspect\": false\n    },\n    {\n      \"file\": \"{ROOT}/proj/alpha/memory/MEMORY.md\",\n      \"heading\": \"Alpha only\",\n      \"ordinal\": 2,\n      \"cited_paths_missing\": [],\n      \"cited_slugs_missing\": [],\n      \"stale_after_passed\": false,\n      \"governance_conflict_open\": [],\n      \"cited_path_changed\": [],\n      \"cited_commit_missing\": [],\n      \"stale_when_fired\": false,\n      \"stale_when_unknown\": false,\n      \"suspect\": false\n    },\n    {\n      \"file\": \"{ROOT}/proj/alpha/memory/MEMORY.md\",\n      \"heading\": \"Shared heading\",\n      \"ordinal\": 3,\n      \"cited_paths_missing\": [],\n      \"cited_slugs_missing\": [],\n      \"stale_after_passed\": false,\n      \"governance_conflict_open\": [],\n      \"cited_path_changed\": [],\n      \"cited_commit_missing\": [],\n      \"stale_when_fired\": false,\n      \"stale_when_unknown\": false,\n      \"suspect\": false\n    }\n  ],\n  \"plans\": {\n    \"archive\": null,\n    \"archive_source\": null,\n    \"new_plans\": [],\n    \"recent\": [],\n    \"accept_and_note\": []\n  },\n  \"older_sessions\": [],\n  \"empty_session_ids\": []\n}\n",
         "home/.agent-playbook/dream-work/projects/beta.json": "{\n  \"project\": \"{ROOT}/proj/beta\",\n  \"entries\": [\n    {\n      \"file\": \"{ROOT}/stores/beta-000000/memory/MEMORY.md\",\n      \"heading\": \"Beta entry\",\n      \"ordinal\": 1,\n      \"cited_paths_missing\": [],\n      \"cited_slugs_missing\": [],\n      \"stale_after_passed\": false,\n      \"governance_conflict_open\": [],\n      \"cited_path_changed\": [],\n      \"cited_commit_missing\": [],\n      \"stale_when_fired\": false,\n      \"stale_when_unknown\": false,\n      \"suspect\": false\n    },\n    {\n      \"file\": \"{ROOT}/stores/beta-000000/memory/MEMORY.md\",\n      \"heading\": \"Beta second\",\n      \"ordinal\": 2,\n      \"cited_paths_missing\": [],\n      \"cited_slugs_missing\": [],\n      \"stale_after_passed\": false,\n      \"governance_conflict_open\": [],\n      \"cited_path_changed\": [],\n      \"cited_commit_missing\": [],\n      \"stale_when_fired\": false,\n      \"stale_when_unknown\": false,\n      \"suspect\": false\n    }\n  ],\n  \"plans\": {\n    \"archive\": null,\n    \"archive_source\": null,\n    \"new_plans\": [],\n    \"recent\": [],\n    \"accept_and_note\": []\n  },\n  \"older_sessions\": [],\n  \"empty_session_ids\": []\n}\n",
         "home/.agent-playbook/dream-work/user_memory.json": "{\n  \"files\": [\n    \"{ROOT}/repo/memory/MEMORY.md\",\n    \"{ROOT}/repo/memory/topics/ci.md\"\n  ],\n  \"entries\": []\n}\n",
-        "home/.agent-playbook/dream-work/unattributed.json": "{\n  \"sessions\": []\n}\n"
+        "home/.agent-playbook/dream-work/unattributed.json": "{\n  \"sessions\": []\n}\n",
+        "repo/.gitattributes": "AGENTS.md text eol=crlf\n"
       }
     },
     {
@@ -109,6 +110,11 @@
       }
     },
     {
+      "write": {
+        "repo/AGENTS.md": "# Agents\r\n\r\n## Rules\r\n\r\nOld rule text.\r\n\r\n### Sub\r\n\r\nsub text\r\n\r\n## Other\r\n\r\nKeep this.\r\n"
+      }
+    },
+    {
       "argv": [
         "apply-all",
         "--decisions",
@@ -126,7 +132,10 @@
       "writes": [
         "repo/AGENTS.md",
         "repo/memory/.dream-state.json"
-      ]
+      ],
+      "root_text": {
+        "repo/AGENTS.md": "# Agents\r\n\r\n## Rules\r\n\r\nNew rule text.\r\n\r\n### Sub\r\n\r\nsub text\r\n\r\n## Other\r\n\r\nKeep this.\r\n"
+      }
     }
   ],
   "units": [
