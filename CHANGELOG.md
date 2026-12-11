@@ -17,6 +17,14 @@ All notable changes to this project are recorded here. The format follows
   uninstall removes them. `/qconfig-sync` reports their state and warns when the memory hook is
   missing.
 - `/qconfig-sync` and CI now run the `render.py` selftest, which the runner had left out.
+- `/qwire-governance` is a shared skill for every provider: a generic flow plus one procedure per
+  provider in `providers/<name>/governance-wiring.md`. Kiro keeps its steering stubs, now written
+  relative to the workspace root, and no longer gets one for `AGENTS.md`, which Kiro loads itself.
+- Claude Code: setup offers the setting that makes Claude Code read `AGENTS.md` beside `CLAUDE.md`.
+- Codex: setup offers a `SessionStart` memory hook (the Claude Code hook with `--harness codex`) and
+  `CLAUDE.md` as the fallback instructions file. `providers/codex/codex-entries.py` checks, adds and
+  removes them, and `/qconfig-sync` reports them.
+- Gemini CLI: setup offers `AGENTS.md` and `CLAUDE.md` as context file names.
 - `/qdream` on kiro-cli runs a preflight before it dispatches: three read-only probes, checked by
   `dream-sweep.py preflight --kiro` with the code that later collects every child's return.
 - A kiro sweep's cost record holds `credits` (main, delegated, auxiliary, delegated credits and

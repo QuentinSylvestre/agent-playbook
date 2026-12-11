@@ -51,6 +51,8 @@ symlink-file	~/.claude/rules/playbook-higher-order.md	memory/HIGHER_ORDER.md	cla
 # --- Codex ---
 symlink-file	~/.codex/AGENTS.md	shared/AGENTS.md	codex
 symlink-file	~/.codex/AUTHORING.md	shared/AUTHORING.md	codex
+# The Codex SessionStart memory hook's launcher: the same file as Claude Code's, run with --harness codex.
+symlink-file	~/.codex/memory-load-hook.ps1	providers/claude/memory-load-hook.ps1	codex
 
 # --- Gemini CLI ---
 symlink-file	~/.gemini/GEMINI.md	shared/AGENTS.md	gemini

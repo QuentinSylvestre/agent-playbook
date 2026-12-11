@@ -37,8 +37,8 @@ passing check is still to be read: SKIP, WARN and ORPHAN lines never change an e
 <verdict> is PASS (exit 0), FAIL (exit 1, or any other non-zero exit), COULD-NOT-RUN (exit 2: the check
 did not run, which is not the same as finding nothing), TIMEOUT, or PARTIAL: a selftest (the setup
 scenario test included) exited 0 with a SKIP case line.
-PARTIAL is never green. Then the claude-settings check's own lines, whatever its verdict, because that check
-always exits 0 and is always reported. Then the work folder, and the wall time.
+PARTIAL is never green. Then the claude-settings and codex-settings checks' own lines, whatever their
+verdicts, because those checks always exit 0 and are always reported. Then the work folder, and the wall time.
 
 Exit: 0 when every check is PASS; 1 otherwise; 2 when the runner itself cannot run (unknown --only
 name, the repo root not found).
@@ -141,6 +141,8 @@ def build_checks(repo, jobs):
     python("context-filename-selftest", "selftest", "providers/gemini/context-filename.py", "--selftest")
     python("claude-settings", "guard", "providers/claude/settings-entries.py", "check")
     python("claude-settings-selftest", "selftest", "providers/claude/settings-entries.py", "--selftest")
+    python("codex-settings", "guard", "providers/codex/codex-entries.py", "check")
+    python("codex-settings-selftest", "selftest", "providers/codex/codex-entries.py", "--selftest")
     python("render-selftest", "selftest", "shared/skills/qvisualize/scripts/render.py", "--selftest")
 
     if WINDOWS:
@@ -336,8 +338,9 @@ def main(argv=None):
         print("%-*s  %4s  %7.1f  %7d  %s" % (width, name, code, secs, flagged, v))
         all_pass = all_pass and (v == "PASS" or (args.ci and v == "PARTIAL"))
     # This check always exits 0 and is always reported, so its lines print whatever the verdict.
-    if "claude-settings" in results:
-        print("".join("claude-settings: %s\n" % line for line in results["claude-settings"][2].splitlines() if line.strip()), end="")
+    for name in ("claude-settings", "codex-settings"):
+        if name in results:
+            print("".join("%s: %s\n" % (name, line) for line in results[name][2].splitlines() if line.strip()), end="")
     print("work folder: %s" % work)
     print("wall time: %.1f s" % wall)
     return 0 if all_pass else 1

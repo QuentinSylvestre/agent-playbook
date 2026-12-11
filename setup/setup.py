@@ -945,14 +945,14 @@ def remove_side_link(p):
         remove_file(p)
 
 
-def gemini_context(action, prior=""):
+def gemini_context(action, prior="", name=GEMINI_SIDE_NAME):
     """providers/gemini/context-filename.py on settings.json: its one line, or 'unreadable <why>'."""
     python = playbook_python()
     if not os.path.isfile(python):
         return "unreadable there is no playbook venv to edit it with"
     helper = os.environ.get("AGENT_PLAYBOOK_TEST_GEMINI_HELPER") or pj(REPO, "providers/gemini/context-filename.py")
-    argv = [python, "-I", helper, action, "--settings", GEMINI_SETTINGS, "--name", GEMINI_SIDE_NAME]
-    if O.dry_run:
+    argv = [python, "-I", helper, action, "--settings", GEMINI_SETTINGS, "--name", name]
+    if O.dry_run and action != "check":
         argv.append("--dry-run")
     env = dict(os.environ, CONTEXT_FILENAME_PRIOR=prior)
     try:
@@ -987,6 +987,44 @@ def remove_gemini_entry(prior):
         say("  NOTE: %s cannot be edited (%s); remove %s from its context.fileName by hand"
             % (GEMINI_SETTINGS, re.sub(r"^unreadable ", "", res), GEMINI_SIDE_NAME))
         add_lock_row("setting", LOCK_GEMINI_KEY, prior)
+
+
+GEMINI_GOVERNANCE_NAMES = ("AGENTS.md", "CLAUDE.md")
+
+
+def offer_gemini_names():
+    """At a terminal: ask once to add AGENTS.md and CLAUDE.md to Gemini CLI's context.fileName, so it loads a
+    project's governance files. Nothing is recorded: uninstall leaves the names (a NOTE says so)."""
+    states = [(n, gemini_context("check", name=n)) for n in GEMINI_GOVERNANCE_NAMES]
+    bad = [s for _n, s in states if s not in ("present", "absent")]
+    if bad:
+        say("  NOTE: %s cannot be read (%s); Gemini CLI's project instruction names were not offered"
+            % (GEMINI_SETTINGS, re.sub(r"^unreadable ", "", bad[0])))
+        return
+    missing = [n for n, s in states if s == "absent"]
+    if not missing:
+        say("  OK: Gemini CLI loads AGENTS.md and CLAUDE.md")
+        return
+    names = " and ".join(missing)
+    if not confirm("Gemini CLI: add %s to context.fileName in ~/.gemini/settings.json, so it loads a project's %s files?"
+                   % (names, names)):
+        say("  NOTE: ~/.gemini/settings.json was not changed; setup asks again next time")
+        return
+    for n in missing:
+        res = gemini_context("add", name=n)
+        if res.startswith("added "):
+            say("  ADDED: %s to context.fileName in %s" % (n, GEMINI_SETTINGS))
+        elif res != "present":
+            say("  NOTE: %s cannot be edited (%s); add \"%s\" to context.fileName by hand"
+                % (GEMINI_SETTINGS, re.sub(r"^unreadable ", "", res), n))
+
+
+def provider_entries(script, action):
+    """Run providers/<x>/<script> <action> --home HOME under the venv. -> True when it ran and exited 0."""
+    try:
+        return subprocess.run([playbook_python(), "-I", pj(REPO, script), action, "--home", HOME]).returncode == 0
+    except OSError:
+        return False
 
 
 def deploy_claude_instructions(source, dest):
@@ -1429,6 +1467,13 @@ def run_uninstall(config_file):
     if wants("codex"):
         uninstall_mode("codex")
         remove_skill_links(pj(HOME, ".codex/skills"))
+        if os.path.isfile(playbook_python()):
+            def remove_codex_entries():
+                if not provider_entries("providers/codex/codex-entries.py", "remove"):
+                    say("  NOTE: the venv did not run, so remove the playbook's entries from ~/.codex/config.toml and ~/.codex/hooks.json by hand")
+            act("remove the playbook's entries from ~/.codex/config.toml and ~/.codex/hooks.json", remove_codex_entries)
+        else:
+            say("  NOTE: no venv, so remove the playbook's entries from ~/.codex/config.toml and ~/.codex/hooks.json by hand")
     if wants("gemini"):
         uninstall_mode("gemini")
         remove_engine_link(GEMINI_SIDE_LINK)
@@ -1436,6 +1481,8 @@ def run_uninstall(config_file):
         old = lock_value("setting", LOCK_GEMINI_KEY)
         if old:
             remove_gemini_entry(old)
+        say("  NOTE: AGENTS.md and CLAUDE.md stay in context.fileName of %s if setup added them; remove them by hand "
+            "if Gemini CLI should stop loading a project's AGENTS.md and CLAUDE.md" % GEMINI_SETTINGS)
     if wants("kiro"):
         uninstall_mode("kiro-always")
         uninstall_mode("kiro")
@@ -2133,6 +2180,22 @@ def run(argv):
         else:
             say("NOTE: ~/.claude/settings.json was not changed. '/qconfig-sync' reports which Claude Code")
             say("      entries are set, and providers/claude/README.md says how to add them.")
+    if wants("codex"):
+        if O.dry_run:
+            say("    DRY: offer the Codex entries in ~/.codex/config.toml and ~/.codex/hooks.json")
+        elif INTERACTIVE and os.path.isfile(playbook_python()):
+            provider_entries("providers/codex/codex-entries.py", "offer")
+        else:
+            say("NOTE: the Codex configuration was not changed. '/qconfig-sync' reports which Codex entries are")
+            say("      set, and providers/codex/governance-wiring.md says how to add them.")
+    if wants("gemini"):
+        if O.dry_run:
+            say("    DRY: offer AGENTS.md and CLAUDE.md for context.fileName in ~/.gemini/settings.json")
+        elif INTERACTIVE and os.path.isfile(playbook_python()):
+            offer_gemini_names()
+        else:
+            say("NOTE: ~/.gemini/settings.json was not changed: run setup at a terminal to add AGENTS.md and")
+            say("      CLAUDE.md to context.fileName (providers/gemini/governance-wiring.md).")
     if failed > 0:
         stop(1, "ERROR: %d path(s) could not be backed up, linked or unlinked and were left unchanged (the ERROR lines above); close what holds them, then re-run setup" % failed)
     return 0

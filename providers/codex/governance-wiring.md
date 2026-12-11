@@ -1,0 +1,39 @@
+# Codex: governance wiring
+
+The Codex procedure of `/qwire-governance` (`shared/skills/qwire-governance/SKILL.md` Step 2), and the reference for the Codex entries setup offers. It writes nothing in the workspace.
+
+## What Codex loads by itself
+
+Codex 0.175.0, measured on Windows 2026-12-11 (`codex exec` probes, and its `config.toml` keys); `/qconfig-sync`'s client-load check saw 0.177.1 the same day.
+
+- `AGENTS.md` in each folder from the git root down to the folder Codex starts in, joined in that order, up to `project_doc_max_bytes` (32 KiB by default). An `AGENTS.md` **below** the start folder is never loaded: start Codex in the folder whose rules apply, or at the root when the root's rules are enough.
+- With `project_doc_fallback_filenames = ["CLAUDE.md"]` at the top of `~/.codex/config.toml`: a folder's `CLAUDE.md` in place of its `AGENTS.md`, only where that folder has no `AGENTS.md`, so a `CLAUDE.md` beside an `AGENTS.md` is never read (the key's documented meaning; not measured).
+- Playbook memory: only through the `SessionStart` hook below. Codex has no rules folder, so the hook carries the user and higher-order tiers in full as well as the project tier.
+
+## The two entries
+
+`<python> <config-repo>/providers/codex/codex-entries.py check` reports both. Setup offers each missing one at a terminal (on Windows; elsewhere add them by hand from this section), and uninstall removes them.
+
+- **Fallback** (`fallback`): the line `project_doc_fallback_filenames = ["CLAUDE.md"]`, written above the first table of `~/.codex/config.toml`. A value of your own is kept.
+- **Memory hook** (`memory-hook`): one `SessionStart` group in `~/.codex/hooks.json`:
+
+  ```json
+  {"hooks": [{"type": "command", "timeout": 30,
+    "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:/Users/<you>/.codex/memory-load-hook.ps1\" --harness codex"}]}
+  ```
+
+  `~/.codex/memory-load-hook.ps1` is a link setup makes to `providers/claude/memory-load-hook.ps1`; with `--harness codex` the hook puts the three memory tiers in full into `additionalContext` (cap 120,000 characters; over it, user memory becomes a heading index first, and the text says so). Codex injected 20 KB and 80 KB of `additionalContext` whole in the 2026-12-11 probes; larger outputs are not measured. A command that starts with a quoted program path failed in Codex's hook runner, so the command starts with the bare `powershell.exe`.
+
+**Approval.** Codex runs a new or changed hook only after the user approves it once in an interactive `codex` session, which lists it as needing review; `codex exec` skips an unapproved hook without a message. The approval is a `[hooks.state.'<hooks.json path>:session_start:<group>:<hook>']` table in `config.toml` holding `trusted_hash`. `check` reports `present but not approved` when that table is missing; it cannot check the hash, so after any edit to the hook's command, approve it again.
+
+## Workspace files
+
+None. Report what Codex will not see in this workspace:
+
+- each nested `AGENTS.md` from Step 1, with the folder to start Codex in to get it;
+- each `CLAUDE.md` with rules of its own that sits beside an `AGENTS.md` (Codex reads the `AGENTS.md` only), or that is not loaded because the fallback entry is missing.
+
+## Report lines
+
+- `fallback` and `memory-hook` states from `check`, with the action for each one that is not `OK`: run setup at a terminal, or start `codex` once and approve the hook.
+- The nested files Codex does not load from the workspace root, as above.

@@ -62,7 +62,14 @@ At session start, Claude Code loads the user and higher-order tiers in full thro
 the Topics index when the user tier's link does not deliver it (the delivered file carries it), the project tier (in full when it fits, else its heading index), and a heading
 index for any tier its rules link does not deliver. Kiro loads the user and higher-order tiers in full
 through links in `~/.kiro/steering/`, which it reads itself at every session start, and a store-backed
-workspace's project tier through a link in that workspace's `.kiro/steering/`.
+workspace's project tier through a link in that workspace's `.kiro/steering/`. Codex runs the same
+hook with `--harness codex`: it has no rules folder, so the hook delivers all three tiers in full and
+falls back to heading indexes, user memory first, when they exceed its cap. Gemini CLI gets no memory
+at session start.
+
+A workspace's own governance (`AGENTS.md`, `CLAUDE.md`, nested ones) reaches each provider by a
+different route; `/qwire-governance` checks a workspace and follows one procedure file per provider,
+`providers/<name>/governance-wiring.md`.
 
 ## Stores and the resolver
 

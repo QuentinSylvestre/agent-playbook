@@ -161,11 +161,19 @@ After the store-layout check, run the qdream load-budget check — it measures t
 
 #### Claude settings check
 
-Setup links the Claude Code scripts, but they only run once `~/.claude/settings.json` points at them. This check reports three groups: the memory hook, the status line and the sounds.
+Setup links the Claude Code scripts, but they only run once `~/.claude/settings.json` points at them. This check reports four groups: the memory hook, the status line, the sounds and the AGENTS.md project-instructions setting.
 
 **Invocation** (`<python>` as in the load-budget check above): `<python> providers/claude/settings-entries.py check`
 
-**Reporting rule**: the runner prints this check's lines under its table, whatever the verdict, and Step 7 reports them even on `PASS`. A `WARN` on `memory-hook` means sessions start without the memory index: tell the user to run setup at a terminal, where it asks before adding the entry. An `INFO` line is a personal choice, not a finding. `SKIP` means this home has no Claude Code deployment, or the platform is outside the merge. No line changes the exit code, so none fails the sync. Exit 2: the check did not run.
+**Reporting rule**: the runner prints this check's lines under its table, whatever the verdict, and Step 7 reports them even on `PASS`. A `WARN` on `memory-hook` means sessions start without the memory index, and on `agents-md` that Claude Code skips `AGENTS.md` wherever a `CLAUDE.md` exists: tell the user to run setup at a terminal, where it asks before adding the entry. An `INFO` line is a personal choice, not a finding. `SKIP` means this home has no Claude Code deployment, or the platform is outside the merge. No line changes the exit code, so none fails the sync. Exit 2: the check did not run.
+
+#### Codex settings check
+
+Setup links the Codex memory-hook launcher, but it only runs once `~/.codex/hooks.json` points at it and Codex has recorded the user's approval of that hook. This check reports two groups: the `CLAUDE.md` fallback key in `~/.codex/config.toml`, and the memory hook with its approval.
+
+**Invocation**: `<python> providers/codex/codex-entries.py check`
+
+**Reporting rule**: the runner prints this check's lines under its table, whatever the verdict. A `WARN` on `memory-hook` that says `not set`: tell the user to run setup at a terminal. One that says `not approved`: tell the user to start `codex` in a terminal once and approve the hook it lists for review; until then Codex skips it without a message. An `INFO` on `fallback` is a choice, not a finding. `SKIP` means this home has no Codex deployment. No line changes the exit code. Exit 2: the check did not run.
 
 #### Memory-script selftests
 
@@ -200,6 +208,7 @@ After the load-budget check, run the twenty-eight selftests: the memory scripts'
 - `<python> providers/claude/memory-load-hook.py --selftest`
 - `<python> providers/gemini/context-filename.py --selftest`
 - `<python> providers/claude/settings-entries.py --selftest`
+- `<python> providers/codex/codex-entries.py --selftest`
 
 **Reporting rule**: each exits 0 only when no case failed. Any non-zero exit fails the sync under the halt rule above: name the script and paste its failing-case lines; nothing auto-repairs. A case printed as `SKIP` (git could not build a fixture repository, or `render.py` found no browser) is reported, never counted as a pass. Venv missing (the `<python>` file does not exist, or it fails to start): report "memory-script selftests could not run: venv missing — run setup.ps1 or setup.sh" as exit 2, never a pass.
 
