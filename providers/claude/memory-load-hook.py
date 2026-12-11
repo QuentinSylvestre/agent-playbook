@@ -117,6 +117,9 @@ from pathlib import Path  # noqa: E402
 
 START = time.monotonic()
 DEFAULT_CAP = 9500
+# Codex (--harness codex) has no rules folder, so the user and higher-order tiers travel in the hook's own
+# output; 20 KB and 80 KB of additionalContext were injected whole on Codex 0.175.0 (2026-12-11).
+CODEX_CAP = 120000
 TIME_CAP = 3.0
 MARK = "⚠"
 HEADER = ("Playbook memory index — a snapshot taken at session start; current files and the "
@@ -131,6 +134,11 @@ DELIVER_RULES = ("User and higher-order memory: delivered in full via ~/.claude/
                  "no read needed.")
 DELIVER_TIER_RULES = "%s memory: delivered in full via ~/.claude/rules (%s) — no read needed."
 DELIVER_TIER_INDEX = "%s memory: heading index only (not delivery — still read that file)."
+DELIVER_INLINE = ("User and higher-order memory: delivered in full at the end of this context — no read "
+                  "needed.")
+DELIVER_TIER_INLINE = "%s memory: delivered in full at the end of this context — no read needed."
+CODEX_USER_INDEX = ("User memory is a heading index here: with it in full, the project tier would not fit "
+                    "the %d-character cap.")
 RULES_LINKS = (("user", "playbook-user-memory.md"), ("higher-order", "playbook-higher-order.md"))
 IS_WINDOWS = os.name == "nt"
 SKIP_SECTIONS = {"topics", "declined"}
@@ -630,7 +638,11 @@ def rules_delivery(rules_dir, tiers):
     return links, notes
 
 
-def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_dir=None):
+def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_dir=None, inline=None,
+          meta=None):
+    """The context text. `inline`: tiers ("user", "higher-order") the caller appends in full itself, in
+    place of rules links (Codex). `meta`, when given, gets project_cut: True when the project tier had to
+    shrink to fit the cap."""
     sr, me, dm = helpers if helpers is not None else load_helpers(config_repo)
     deadline = deadline if deadline is not None else START + TIME_CAP
     marks = Marks(None if isinstance(dm, Exception) else dm, deadline)
@@ -688,8 +700,11 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         for path in conflicted:
             notes.append("Note: %s holds git conflict markers. Resolve them before relying on it." % path)
 
-    rules_links, rules_notes = rules_delivery(rules_dir or default_rules_dir(), tiers)
-    notes += rules_notes
+    if inline is not None:
+        rules_links = {t: tiers[t][0] for t in inline if tiers[t][1] is None}
+    else:
+        rules_links, rules_notes = rules_delivery(rules_dir or default_rules_dir(), tiers)
+        notes += rules_notes
     marked = marks.resolve() if marks.checks else set()
     # After the marks: the store repo notice spends what is left of the same deadline.
     if not isinstance(sr, Exception):
@@ -704,10 +719,12 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         status = ""
     labels = {"user": "User", "higher-order": "Higher-order"}
     if len(rules_links) == len(RULES_LINKS):
-        deliver = DELIVER_RULES % tuple(rules_links[t] for t, _n in RULES_LINKS)
+        deliver = DELIVER_INLINE if inline is not None else \
+            DELIVER_RULES % tuple(rules_links[t] for t, _n in RULES_LINKS)
         head = [HEADER_RULES, (deliver + " " + status).strip()]
     elif rules_links:
-        deliver = " ".join(DELIVER_TIER_RULES % (labels[t], rules_links[t]) if t in rules_links
+        deliver = " ".join((DELIVER_TIER_INLINE % labels[t] if inline is not None
+                            else DELIVER_TIER_RULES % (labels[t], rules_links[t])) if t in rules_links
                            else DELIVER_TIER_INDEX % labels[t] for t, _n in RULES_LINKS)
         head = [HEADER, (deliver + " " + status).strip()]
     else:
@@ -769,8 +786,8 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         # line each with the file it is in, go out here; a tier that is not delivered keeps its index.
         # The user line also names the base of the delivered Topics table's paths, which the rules file
         # (read as ~/.claude/rules/playbook-user-memory.md) does not state.
-        fixed = head + ["%s memory (%s): delivered in full by the rules link.%s" % (
-            labels[t], tiers[t][0],
+        fixed = head + ["%s memory (%s): delivered in full %s.%s" % (
+            labels[t], tiers[t][0], "at the end of this context" if inline is not None else "by the rules link",
             " Its Topics paths are relative to %s." % config_repo if t == "user" else "")
             for t in delivered]
         flagged = [(True, "- %s (%s)" % (h, tiers[t][0]), tiers[t][0]) for t in delivered
@@ -818,6 +835,8 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         if _len(full) < cap and not index_only:
             out = full
         else:
+            if meta is not None and not index_only:
+                meta["project_cut"] = True
             pidx = index_lines(proj_entries, "project", marked)
             if info.get("fallback"):
                 # unverified workspace content: each line bounded, so one file cannot fill the context
@@ -827,6 +846,8 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     # Last resort: whole lines go from the end of the indexes above the project tier first (its title, path
     # and identity must survive), then from the very end.
     proj_start, cut = len(fixed), False
+    if meta is not None and _len(out) >= cap:
+        meta["project_cut"] = True
     while _len(out) >= cap and proj_start > 2:
         del out[proj_start - 1]
         proj_start -= 1
@@ -836,6 +857,35 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     while _len(out) >= cap and len(out) > 2:
         out = out[:-2] + ["(output cut at the %d-character cap)" % cap]
     return "\n".join(out)
+
+
+def build_codex(cwd, config_repo, cap=CODEX_CAP, deadline=None, helpers=None):
+    """Codex has no rules folder: the user and higher-order tiers go out in full after build()'s text.
+    When everything does not fit, user memory becomes a heading index before the project tier is cut,
+    then higher-order memory, and the text says so."""
+    helpers = helpers if helpers is not None else load_helpers(config_repo)
+    deadline = deadline if deadline is not None else START + TIME_CAP
+    bodies = {}
+    for tier, label, name in (("user", "User", "MEMORY.md"), ("higher-order", "Higher-order", "HIGHER_ORDER.md")):
+        path = os.path.join(config_repo, "memory", name)
+        text, _problem = read_tier(path)
+        if text is not None:
+            bodies[tier] = ["%s memory (%s) — full text:" % (label, path), text.rstrip("\n"),
+                            "(end of %s memory)" % label.lower()]
+    ladder = [("user", "higher-order"), ("higher-order",), ()]
+    for step, tiers in enumerate(ladder):
+        tiers = tuple(x for x in tiers if x in bodies)
+        tail = [line for x in tiers for line in bodies[x]]
+        note = [CODEX_USER_INDEX % cap] if step and "user" in bodies else []
+        budget = cap - _len(tail + note) - 1
+        last = step == len(ladder) - 1
+        if budget <= 0 and not last:
+            continue
+        meta = {}
+        head = build(cwd, config_repo, budget if not last else cap, deadline, helpers, inline=set(tiers), meta=meta)
+        if last or not meta.get("project_cut"):
+            return "\n".join([head] + note + tail)
+    return ""  # unreachable: the last step always returns
 
 
 def emit(text):
@@ -1012,7 +1062,7 @@ def _run_case(case_dir, helpers):
             if not _git_init(os.path.join(root, rel), "", commit=False):
                 return ["SKIP: git could not create the fixture repository"]
         case = _subst(case, root)
-        cap = case.get("cap", DEFAULT_CAP)
+        cap = case.get("cap", CODEX_CAP if case.get("harness") == "codex" else DEFAULT_CAP)
         if "stdin" in case:
             # The real entry point, as Claude Code runs it: a subprocess fed
             # the case's stdin. The hook finds its config repo from its own
@@ -1078,8 +1128,12 @@ def _run_case(case_dir, helpers):
             try:
                 # The rules folder: the case's own, else the selftest's empty one (never the real ~/.claude).
                 rules_dir = os.path.normpath(case["rules_dir"]) if case.get("rules_dir") else None
-                out = build(os.path.normpath(case["cwd"]), os.path.normpath(case["config_repo"]),
-                            cap, deadline, tuple(use), rules_dir)
+                if case.get("harness") == "codex":
+                    out = build_codex(os.path.normpath(case["cwd"]), os.path.normpath(case["config_repo"]),
+                                      cap, deadline, tuple(use))
+                else:
+                    out = build(os.path.normpath(case["cwd"]), os.path.normpath(case["config_repo"]),
+                                cap, deadline, tuple(use), rules_dir)
             except Exception as e:  # the hook's main() would fail open; a case must not
                 return ["build raised %s: %s" % (type(e).__name__, e)]
             finally:
@@ -1179,10 +1233,12 @@ def _selftest_cases(fixdir, names):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Claude Code SessionStart memory hook.")
+    ap = argparse.ArgumentParser(description="Claude Code and Codex SessionStart memory hook.")
     ap.add_argument("--selftest", action="store_true", help="run the fixtures and exit")
-    ap.add_argument("--cap", type=int, default=DEFAULT_CAP,
-                    help="character cap of the injected context (default %d)" % DEFAULT_CAP)
+    ap.add_argument("--harness", choices=("claude", "codex"), default="claude",
+                    help="codex: deliver the user and higher-order tiers in full in the output")
+    ap.add_argument("--cap", type=int,
+                    help="character cap of the injected context (default %d, %d for codex)" % (DEFAULT_CAP, CODEX_CAP))
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
@@ -1194,7 +1250,10 @@ def main(argv=None):
         except ValueError:  # unreadable input: still emit the index, for os.getcwd()
             data = {}
         cwd = data.get("cwd") if isinstance(data, dict) else None
-        text = build(cwd or os.getcwd(), config_repo_of_script(), args.cap)
+        if args.harness == "codex":
+            text = build_codex(cwd or os.getcwd(), config_repo_of_script(), args.cap or CODEX_CAP)
+        else:
+            text = build(cwd or os.getcwd(), config_repo_of_script(), args.cap or DEFAULT_CAP)
     except Exception as e:  # fail open: never block or break session start
         text = notice(e)
     emit(text)

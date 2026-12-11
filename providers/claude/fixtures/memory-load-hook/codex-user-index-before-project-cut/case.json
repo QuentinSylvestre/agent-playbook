@@ -1,0 +1,20 @@
+{
+  "description": "Over the cap, user memory becomes a heading index first and the text says why; the project tier and higher-order memory stay in full.",
+  "cap": 7000,
+  "contains": [
+    "User memory: heading index only",
+    "is a heading index here",
+    "- User entry one",
+    "HOBODYSENTINEL",
+    "PROJBODYSENTINEL",
+    "/stores/proj-dddddd/memory/MEMORY.md) — delivered in full"
+  ],
+  "absent": [
+    "USERBODYSENTINEL",
+    "(end of user memory)"
+  ],
+  "cwd": "{{ROOT}}/proj",
+  "config_repo": "{{ROOT}}/cfg",
+  "store_repo": "stores",
+  "harness": "codex"
+}

@@ -1,0 +1,17 @@
+{
+  "description": "When even the project tier alone does not fit, every tier is a heading index, as on Claude Code without rules links.",
+  "cap": 2500,
+  "contains": [
+    "heading index only",
+    "- Store-side entry"
+  ],
+  "absent": [
+    "USERBODYSENTINEL",
+    "HOBODYSENTINEL",
+    "PROJBODYSENTINEL"
+  ],
+  "cwd": "{{ROOT}}/proj",
+  "config_repo": "{{ROOT}}/cfg",
+  "store_repo": "stores",
+  "harness": "codex"
+}

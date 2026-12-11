@@ -1,0 +1,24 @@
+{
+  "description": "Codex has no rules folder: the user and higher-order tiers arrive in full after the header and the project tier, the header says so, and nothing points at ~/.claude/rules.",
+  "contains": [
+    "User and higher-order memory: delivered in full at the end of this context — no read needed.",
+    "/cfg/memory/MEMORY.md) — full text:",
+    "USERBODYSENTINEL",
+    "(end of user memory)",
+    "/cfg/memory/HIGHER_ORDER.md) — full text:",
+    "HOBODYSENTINEL",
+    "(end of higher-order memory)",
+    "Its Topics paths are relative to ",
+    "PROJBODYSENTINEL",
+    "/stores/proj-dddddd/memory/MEMORY.md) — delivered in full"
+  ],
+  "absent": [
+    "~/.claude/rules",
+    "heading index only",
+    "is a heading index here"
+  ],
+  "cwd": "{{ROOT}}/proj",
+  "config_repo": "{{ROOT}}/cfg",
+  "store_repo": "stores",
+  "harness": "codex"
+}
