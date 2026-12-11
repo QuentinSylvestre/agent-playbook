@@ -986,7 +986,7 @@ def selftest():
 def pointer_template():
     """The `__store__.md` text that /qwire-governance Step 3b.1 writes, `<store-path>` still in it, taken from
     that SKILL.md (the first fenced block after the Step 3b.1 heading); None when it cannot be found."""
-    path = HERE.parents[3] / "providers" / "kiro" / "skills" / "qwire-governance" / "SKILL.md"
+    path = HERE.parents[1] / "qwire-governance" / "SKILL.md"
     try:
         text = path.read_text(encoding="utf-8")  # universal newlines: CRLF reads as LF
     except OSError:

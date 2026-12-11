@@ -75,7 +75,7 @@ def _require_venv(script):
     if even that load fails it exits 2 with "venv self-check unavailable". The check itself lives only in
     venv-selfcheck.py. Not called at import: the hook imports some of these files."""
     import types
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))))), "shared", "skills", "qdream", "scripts", "venv-selfcheck.py")
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "qdream", "scripts", "venv-selfcheck.py")
     name = os.path.basename(script or __file__)
     try:
         with open(path, "rb") as fh:

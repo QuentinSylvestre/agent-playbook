@@ -76,7 +76,7 @@ lockstep-extension rule below):
 4. `shared/skills/qdev/SKILL.md` Step 9 review-scope item — verifies compliance.
 5. `shared/skills/qreview/SKILL.md` § Standards union, `Documentation` standard — full verification text.
 6. `shared/AGENTS.md` § Code Quality — pointer bullets to this section.
-7. `providers/kiro/skills/qwire-governance/SKILL.md` Step 3 — subfolder-conflict precedence reference.
+7. `shared/skills/qwire-governance/SKILL.md` Step 3 — subfolder-conflict precedence reference.
 8. `shared/skills/qclose/SKILL.md` Step 2 Pass 4 — documentation-ripple sweep gating (runs or skips based on section presence/waiver state).
 9. `shared/AGENTS.md` § Doc & Test Guidelines — **owns the guideline text** this section cites; also a `verify-citations` CHECKS site.
 10. `shared/skills/qextract/references/playbook-map.md` and `providers/kiro/steering/kiro-guidelines.md` — `verify-citations` CHECKS sites for the `Doc & Test Guidelines` row; a rename must keep the literal string present in both.

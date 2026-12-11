@@ -152,9 +152,9 @@ When the installed version differs from the ledger's, the line says so and the c
 | Memory | `/qdream` (the consolidation sweep), `/qmemory-eval` (memory health metrics), `/qextract` (mine an article or repo for playbook improvements) |
 | Delegation | `/qclaude-delegate`, `/qkiro-delegate` (hand a well-specified task to another agent and verify it), `/qauto-research` (autonomous experiment loop) |
 | Output | `/qexplain-change` (HTML review brief of a diff: brief, optional walkthrough, D2 maps with tours, file summary, diff review with word-level marks, syntax colours, changed functions and their callers; the reader comments on the page, its diagrams and their sources, edits a diagram's source, copies the feedback for any agent or saves the comments into the page file, and replies in threads with the agent), `/qvisualize` (interactive charts and diagrams), `/qdocument-interaction` (Word, PDF, PowerPoint, Excel), `/qicon-design` |
-| Maintenance | `/qconfig-sync` (pull, verify the deployment, push), `/qutilities-disk-cleanup` |
+| Maintenance | `/qconfig-sync` (pull, verify the deployment, push), `/qwire-governance` (make a workspace's governance and memory load the same in Kiro, Claude Code, Codex and Gemini CLI), `/qutilities-disk-cleanup` |
 
-Kiro also gets `/qwire-governance`, `/qrecover-file`, `/qfewer-permission-prompts` and `/qslidedeck` (self-contained HTML slide decks with scripted layout checks).
+Kiro also gets `/qrecover-file`, `/qfewer-permission-prompts` and `/qslidedeck` (self-contained HTML slide decks with scripted layout checks).
 
 ## How it fits together
 

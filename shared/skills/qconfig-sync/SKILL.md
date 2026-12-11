@@ -195,7 +195,7 @@ After the load-budget check, run the twenty-eight selftests: the memory scripts'
 - `<python> shared/skills/qconfig-sync/scripts/deploy_model.py --selftest` (the render bytes against golden files the setup twins wrote; then `deploy_model.py --check-golden-history`, which fails on a commit that changes the module and a golden file without a `Golden-reviewed:` line)
 - `<python> shared/skills/qvalidate/scripts/qvalidate.py --selftest`
 - `<python> shared/skills/qclose/scripts/close-plan.py --selftest`
-- `<python> providers/kiro/skills/qwire-governance/scripts/scan.py --selftest`
+- `<python> shared/skills/qwire-governance/scripts/scan.py --selftest`
 - `<python> shared/skills/qvisualize/scripts/render.py --selftest`
 - `<python> providers/claude/memory-load-hook.py --selftest`
 - `<python> providers/gemini/context-filename.py --selftest`
