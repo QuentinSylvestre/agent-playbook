@@ -1,5 +1,7 @@
 *.bak
-.claude/
+# Claude Code's local folders, except this repo's shared project settings (claudeMdExcludes).
+**/.claude/*
+!/.claude/settings.json
 
 # Dedicated Python venv for every playbook script, created by setup.ps1
 # (stdlib only; rebuilt from the system Python, never committed).
@@ -11,6 +13,7 @@
 .kiro/
 # ...except the fixture session stores the qdream script self-tests read.
 !shared/skills/qdream/scripts/fixtures/**/.claude/
+!shared/skills/qdream/scripts/fixtures/**/.claude/**
 !shared/skills/qdream/scripts/fixtures/**/.kiro/
 
 # User memory: a link setup makes to the store repo's user/memory/ (shared/AGENTS.md § Config Repo

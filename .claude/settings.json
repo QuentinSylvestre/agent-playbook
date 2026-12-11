@@ -1,0 +1,7 @@
+{
+  "claudeMdExcludes": [
+    "**/fixtures/**/AGENTS.md",
+    "**/fixtures/**/CLAUDE.md",
+    "**/shared/AGENTS.md"
+  ]
+}
