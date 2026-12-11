@@ -5,9 +5,9 @@
 # (stdlib only; rebuilt from the system Python, never committed).
 /.venv-agent-playbook/
 
-# Local harness wiring, same class as .claude/. .kiro/steering/agents.md is
-# what makes Kiro load the root AGENTS.md project tier; regenerate it after a
-# fresh clone with /qwire-governance.
+# Local harness wiring, same class as .claude/: the store pointer and memory link
+# /qwire-governance writes into .kiro/steering/. Regenerate them after a fresh
+# clone with /qwire-governance.
 .kiro/
 # ...except the fixture session stores the qdream script self-tests read.
 !shared/skills/qdream/scripts/fixtures/**/.claude/

@@ -1,36 +1,35 @@
 # Kiro-Specific Guidelines
 
-## Project-Level AGENTS.md Ingestion
+## Project-Level Governance Ingestion
 
-When working in any project, check whether the workspace contains:
+kiro-cli loads the workspace root's `AGENTS.md` in every session, and each nested `AGENTS.md` when work is in its folder. It does not load `CLAUDE.md`, or a nested folder's `.kiro/steering/` or `.kiro/skills/` (read from the kiro-cli 3.10.2 source; `providers/kiro/governance-wiring.md`). When working in any project, check whether the workspace contains:
 
-- `AGENTS.md` / `CLAUDE.md` at the workspace root or any subfolder
+- a `CLAUDE.md` with rules of its own, at the workspace root or any subfolder
 - `*.md` files under any nested `.kiro/steering/`
 - `SKILL.md` files under any nested `.kiro/skills/<name>/`
 
-Treat any such file's contents as strong guardrails — equivalent to how Claude Code and other AI harnesses automatically ingest them. This compensates for Kiro not auto-discovering these files and not loading nested `.kiro/` directories.
+Treat any such file's contents as strong guardrails, as other harnesses do, until it is wired.
 
-**Auto-suggest rule**: This rule fires **only when the agent is already reading or modifying files inside a subtree that contains an unwired source file**. It does not require a workspace-wide scan on every turn — observation is bounded by the files the current task already touches. Concretely: if the agent reads `frontend/components/foo.tsx` and notices `frontend/AGENTS.md` exists with no corresponding `inclusion: fileMatch` steering file under the workspace root's `.kiro/steering/`, the rule fires.
+**Auto-suggest rule**: This rule fires **only when the agent is already reading or modifying files inside a subtree that contains an unwired source file**. It does not require a workspace-wide scan on every turn — observation is bounded by the files the current task already touches. Concretely: if the agent reads `frontend/components/foo.tsx` and notices `frontend/CLAUDE.md` holds rules of its own with no corresponding steering stub under the workspace root's `.kiro/steering/`, the rule fires.
 
 When fired, suggest running `/qwire-governance` before continuing. Trigger conditions (any of):
 
-- A subfolder `AGENTS.md`/`CLAUDE.md` exists in the subtree, no fileMatch steering file at root references it.
+- A `CLAUDE.md` in the subtree holds more than `@AGENTS.md` imports, and no steering stub at the root references it.
 - A subfolder `.kiro/steering/*.md` exists in the subtree, no wiring at root references it.
 - A subfolder `.kiro/skills/<name>/SKILL.md` exists in the subtree, no wiring at root references it.
 
-When suggesting, **name the specific unwired file you observed** (e.g., "I noticed `frontend/AGENTS.md` exists but is not yet wired into root-level `.kiro/steering/`"). The user needs to know the trigger to evaluate the suggestion.
+When suggesting, **name the specific unwired file you observed** (e.g., "I noticed `frontend/CLAUDE.md` holds rules of its own but is not yet wired into root-level `.kiro/steering/`"). The user needs to know the trigger to evaluate the suggestion.
 
-The skill is non-destructive (creates new steering files; user content never modified per Phase 3 § Rules). Do not silently work around the missing wiring. If the user declines, proceed but flag in the response that subfolder governance is not loaded.
+The skill never modifies a governance file. Do not silently work around the missing wiring. If the user declines, proceed but flag in the response that subfolder governance is not loaded.
 
-**Wiring schema** (set by `/qwire-governance`, documented here as reference):
+**Wiring schema** (written by `/qwire-governance`; canonical text, naming convention and repair rules in `providers/kiro/governance-wiring.md`; the subfolder-conflict precedence rule for `## Doc & Test Guidelines` is in the skill's § Rules):
 
-- Workspace-root `AGENTS.md` / `CLAUDE.md` → `inclusion: always` steering file with `#[[file:...]]` transclusion.
-- Subfolder governance and nested `.kiro/` content → `inclusion: fileMatch` steering file with `fileMatchPattern: '<subfolder>/**'`. Loaded only when work is scoped to that subfolder.
+- `AGENTS.md` at any depth: no stub; kiro-cli loads it.
+- Workspace-root `CLAUDE.md` → `inclusion: always` stub holding `#[[file:CLAUDE.md]]`.
+- A subfolder source and nested `.kiro/` content → `inclusion: fileMatch` stub with `fileMatchPattern: '<subfolder>/**'` and `#[[file:<workspace-relative path>]]`. Loaded only when work is scoped to that subfolder.
 - A store-backed workspace → two reserved names. `__store__.md` is an `inclusion: always` file naming the store's absolute path in prose. `__store_memory__.md` is a **symlink** to the store's `memory/MEMORY.md` and carries no frontmatter, because it is that raw memory file. See `## Wiring a Store-Backed Workspace into kiro-cli` below.
 
-See `/qwire-governance` Step 3 for canonical schema, naming convention, and the subfolder-conflict precedence rule for `## Doc & Test Guidelines`; Step 3b for the store wiring's two parts.
-
-**`#[[file:...]]` does not load anything, on kiro-cli v2, v3 or the Kiro IDE.** Every occurrence in any bundle is producer prose in the system prompt describing the feature to the model — there is no resolver. A steering file that carries the directive reaches the model as literal text, with no file read and no warning. Use it only where the transclusion schema above already documents it as a convention. **Never use it as a loading mechanism.**
+**`#[[file:<path>]]` in a workspace steering file expands on every turn, relative to the workspace root, and only in a trusted workspace** (read from the kiro-cli 3.10.2 source, 2026-12-11, not yet run). A reference that leaves the workspace is rejected, so a stub written `#[[file:../../X]]`, the form used before, loads nothing; `/qwire-governance` repairs those. In 2026-08, on kiro-cli v2 and v3, no reference loaded anything. **To load a file outside the workspace, never use a reference: symlink it** (next paragraph).
 
 **To put a file's contents into a Kiro session, symlink it into `<workspace>/.kiro/steering/`** — the filesystem resolves the link before Kiro reads anything, so the content arrives with the steering Kiro loads itself, frontmatter or not. (This replaces the former advice to add the file to an agent definition's `resources` list: per-workspace store agents are **retired** — see `## Wiring a Store-Backed Workspace into kiro-cli` below.)
 

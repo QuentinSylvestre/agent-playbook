@@ -985,8 +985,8 @@ def selftest():
 
 def pointer_template():
     """The `__store__.md` text that /qwire-governance Step 3b.1 writes, `<store-path>` still in it, taken from
-    that SKILL.md (the first fenced block after the Step 3b.1 heading); None when it cannot be found."""
-    path = HERE.parents[1] / "qwire-governance" / "SKILL.md"
+    providers/kiro/governance-wiring.md (the first fenced block after the Step 3b.1 heading); None when it cannot be found."""
+    path = HERE.parents[3] / "providers" / "kiro" / "governance-wiring.md"
     try:
         text = path.read_text(encoding="utf-8")  # universal newlines: CRLF reads as LF
     except OSError:
@@ -1600,7 +1600,7 @@ def _selftest_stores(R, tmp, chk, skips):
     root = clone()
     sdir = root / "proj-abcdef"
     if template is None:
-        skips.append("missing-link warning: the pointer template was not found in qwire-governance/SKILL.md")
+        skips.append("missing-link warning: the pointer template was not found in providers/kiro/governance-wiring.md")
     else:
         write_pointer(sdir)
         rc, out, _e = go(root, state=[str(proj)])

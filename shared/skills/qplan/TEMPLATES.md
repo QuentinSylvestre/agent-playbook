@@ -383,7 +383,7 @@ When a project's AGENTS.md is missing this section, `/qplan` Step 2 proposes the
 
 When the user makes a request that contradicts the existing guidelines (e.g., "create the full project documentation" against a prototype-style block), the agent applies the request **and** proposes a durable update to the AGENTS.md section using the same `Save / Skip / Edit?` idiom. Never silent. The proposed update names which guideline changes and how. (A governance/doc-policy proposal — **its Skip writes no declination record**.)
 
-**Subfolder conflict resolution**: When a subfolder also carries an AGENTS.md with its own `## Doc & Test Guidelines`, the subfolder's guidelines win for work scoped to that subfolder. Root guidelines apply elsewhere. Kiro's `inclusion: fileMatch` mechanism (used by `/qwire-governance`) handles scope detection automatically.
+**Subfolder conflict resolution**: When a subfolder also carries an AGENTS.md with its own `## Doc & Test Guidelines`, the subfolder's guidelines win for work scoped to that subfolder. Root guidelines apply elsewhere. Each harness that loads a nested `AGENTS.md` scopes it to its folder (Kiro's `inclusion: fileMatch`, Claude Code's on-read loading; `/qwire-governance` wires the rest), so scope detection needs no extra rule.
 
 A waiver is a valid body for this section — a heading present with a single-line decline note means doc/test policy is out of scope for this project. The heading alone satisfies `/qplan` Step 2's bootstrap check and suppresses re-prompting; the waiver body tells `/qdev` Step 9 and `/qreview` to treat doc/test compliance as out of scope. Users may convert from waiver to active guidelines at any time.
 

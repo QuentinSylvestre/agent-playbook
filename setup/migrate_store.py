@@ -125,7 +125,7 @@ def references(roots, src):
 
 
 def generated_pointer(store):
-    text = (ENGINE / "shared/skills/qwire-governance/SKILL.md").read_text(encoding="utf-8")
+    text = (ENGINE / "providers/kiro/governance-wiring.md").read_text(encoding="utf-8")
     template = text.split("#### Step 3b.1", 1)[1].split("\n```\n", 2)[1]
     paths = [str(store), store.as_posix()]
     try:

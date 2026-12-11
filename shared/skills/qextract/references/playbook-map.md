@@ -76,7 +76,7 @@ Landing-zone reference for `/qextract`. Read by the orchestrator when assigning 
 
 ## Skills (providers/kiro/)
 
-- `shared/skills/qwire-governance/SKILL.md` — governance wiring for multi-folder projects
+- `shared/skills/qwire-governance/SKILL.md` — makes a workspace's governance and store memory load in every provider; each provider's procedure is `providers/<name>/governance-wiring.md`
 - `providers/kiro/skills/qfewer-permission-prompts/SKILL.md` — permission rule optimization
 - `providers/kiro/skills/qrecover-file/SKILL.md` — file recovery from git, local history, OS sources
 - `shared/skills/qdocument-interaction/SKILL.md` — office document creation, reading, and editing (docx, pdf, pptx, xlsx) with utility scripts: Word COM, safe overwrite, screenshot tools, section insert, PowerPoint COM for live open presentations, PowerPoint design directions and typography (pptx-design.md) (Kiro-only until 2026-10-08; now shared, used alongside Anthropic's document skills on Claude Code)
