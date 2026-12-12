@@ -4,7 +4,7 @@
   "contains": [
     "heading index only, the file is over the hook budget; read it in full:",
     "- Store-side entry",
-    "Codex keeps only about 10 KB of this hook's text"
+    "Codex keeps only about 10 KB of this hook's text: read each memory file listed above as a heading index"
   ],
   "absent": [
     "PROJBODYSENTINEL",

@@ -65,8 +65,8 @@ through links in `~/.kiro/steering/`, which it reads itself at every session sta
 workspace's project tier through a link in that workspace's `.kiro/steering/`. Codex runs the same
 hook with `--harness codex`. Codex has no rules folder and keeps only about 10 KB of a hook's context
 (it cuts the middle out of anything longer), so the hook sends the user and higher-order tiers as
-heading indexes, the project tier in full only when it fits, and a line telling Codex to read the
-files. Gemini CLI gets no memory at session start.
+heading indexes, the project tier in full only when it fits, and a line telling Codex to read each
+file listed as an index. Gemini CLI gets no memory at session start.
 
 A workspace's own governance (`AGENTS.md`, `CLAUDE.md`, nested ones) reaches each provider by a
 different route; `/qwire-governance` checks a workspace and follows one procedure file per provider,

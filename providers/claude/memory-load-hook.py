@@ -118,9 +118,10 @@ from pathlib import Path  # noqa: E402
 START = time.monotonic()
 DEFAULT_CAP = 9500
 # Codex (--harness codex) keeps about 2,460 tokens (about 10 KB) of a hook's additionalContext and cuts the
-# middle out of anything longer, whatever tool_output_token_limit says (Codex 0.177.1, payloads of 4,716,
-# 13,176 and 19,963 tokens, read from its session records, 2026-12-12). Every tier goes out as an index
-# under a cap that stays inside that budget, and the text tells Codex to read the files.
+# middle out of anything longer (Codex 0.177.1, payloads of 4,716, 13,176 and 19,963 tokens, read from its
+# session records, 2026-12-12; one run with -c tool_output_token_limit=30000 was cut the same way). Its
+# count tracks bytes / 4, so the character cap keeps headroom for non-ASCII text. User and higher-order
+# memory go out as indexes, and the text tells Codex to read every file listed as an index.
 CODEX_CAP = 7000
 TIME_CAP = 3.0
 MARK = "⚠"
@@ -136,8 +137,8 @@ DELIVER_RULES = ("User and higher-order memory: delivered in full via ~/.claude/
                  "no read needed.")
 DELIVER_TIER_RULES = "%s memory: delivered in full via ~/.claude/rules (%s) — no read needed."
 DELIVER_TIER_INDEX = "%s memory: heading index only (not delivery — still read that file)."
-CODEX_READ = ("Codex keeps only about 10 KB of this hook's text, so the memory files above are listed, not "
-              "delivered: read each one before relying on memory, in parts if Codex shortens the output.")
+CODEX_READ = ("Codex keeps only about 10 KB of this hook's text: read each memory file listed above as a "
+              "heading index before relying on memory, in parts if Codex shortens the output.")
 RULES_LINKS = (("user", "playbook-user-memory.md"), ("higher-order", "playbook-higher-order.md"))
 IS_WINDOWS = os.name == "nt"
 SKIP_SECTIONS = {"topics", "declined"}
@@ -772,8 +773,10 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     proj_reserve = proj_head if proj_head and proj_text is None else \
         proj_head + ident_line + [proj_title_index] + proj_tail
     delivered = [t for t, _n in RULES_LINKS if t in rules_links]
-    if "user" in delivered:
+    if "user" in delivered or not rules:
         # The delivered MEMORY.md carries its own Topics table: repeating the rows here costs cap for nothing.
+        # Without rules (Codex) the text sends the agent to read MEMORY.md, so the same holds within its
+        # small budget: the higher-order index and the project tier come first.
         topics_block = []
     if delivered:
         # A tier its rules link delivers is in context already: only its path and its marked entries, one
