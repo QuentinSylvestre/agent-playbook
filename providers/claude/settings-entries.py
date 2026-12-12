@@ -24,7 +24,9 @@ Groups, and what `check` says when one is missing:
                options.instructionFiles =                headless probe, 2026-12-11)
                "claude-md-and-agents-md")
 
-An agents-md value other than the playbook's is the user's own choice: OK, never replaced, never removed.
+An agents-md value other than the playbook's, of any type, is the user's own choice: OK, never replaced.
+remove leaves the agents-md value, the playbook's included, and says so: nothing records whether setup
+added it or the user did.
 An entry counts as present when its command names the script, whatever its form, so an older form or a
 dropped matcher is not flagged. remove is stricter: it takes only a command naming a playbook script by its
 exact filename under a .claude folder, so a similarly named script of the user's survives. Both settings.json
@@ -147,11 +149,11 @@ def status_state(data):
 
 
 def agents_value(data):
-    """-> the Project instructions value in parsed settings, or None when unset or not a string."""
+    """-> the Project instructions value in parsed settings, of any type, or None when unset."""
     node = data
     for key in ("pluginConfigs", AGENTS_PLUGIN, "options", "instructionFiles"):
         node = node.get(key) if isinstance(node, dict) else None
-    return node if isinstance(node, str) else None
+    return node
 
 
 def agents_state(files):
@@ -265,17 +267,6 @@ def add_group(data, group, home):
 def strip_ours(data):
     """Remove the playbook's entries from parsed settings. -> True when anything changed."""
     changed = False
-    if agents_value(data) == AGENTS_VALUE:
-        plugins = data["pluginConfigs"]
-        options = plugins[AGENTS_PLUGIN]["options"]
-        del options["instructionFiles"]
-        if not options:
-            del plugins[AGENTS_PLUGIN]["options"]
-        if not plugins[AGENTS_PLUGIN]:
-            del plugins[AGENTS_PLUGIN]
-        if not plugins:
-            del data["pluginConfigs"]
-        changed = True
     if OURS_RE.search(hook_text(data.get("statusLine"))):
         del data["statusLine"]
         changed = True
@@ -428,6 +419,9 @@ def remove(home):
             print("  KEPT: ~/.claude/%s: %s" % (path.name, reason))
             continue
         print("  REMOVED: the playbook's entries from ~/.claude/%s (backup: %s)" % (path.name, backup.name))
+    if agents_state([load(p)[0] or {} for p in settings_paths(home)]) == "ours":
+        print("  NOTE: the Project instructions setting (AGENTS.md beside CLAUDE.md) stays in your Claude Code settings; "
+              "remove it with /config if Claude Code should stop loading AGENTS.md")
     return 0
 
 
@@ -729,12 +723,21 @@ def _case_offer_adds_agents_beside_other_plugins(home):
     assert agents_value(data) == AGENTS_VALUE, data
 
 
-def _case_remove_agents_leaves_no_empty_objects(home):
-    path = _write(home, "settings.json", {"model": "m"})
+def _case_remove_leaves_agents_with_note(home):
+    _write(home, "settings.json", {"model": "m"})
     _capture(offer, home, ask=_answers("n", "n", "n", "y"), tty=True)
-    assert agents_value(_read(home)) == AGENTS_VALUE
-    _capture(remove, home)
-    assert _read(home) == {"model": "m"}, _read(home)
+    before = _read(home)
+    assert agents_value(before) == AGENTS_VALUE
+    out = _capture(remove, home)[1]
+    assert _read(home) == before and "NOTE: the Project instructions setting" in out, out
+
+
+def _case_agents_non_string_is_users_own(home):
+    _deployed(home)
+    path = _write(home, "settings.json", {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": ["AGENTS.md"]}}}})
+    before = path.read_bytes()
+    out = _capture(offer, home, ask=_answers("n", "n", "n", "y"), tty=True)[1]
+    assert "KEPT: your own Project instructions" in out and path.read_bytes() == before, out
 
 
 def _case_remove_only_ours(home):
@@ -767,7 +770,7 @@ def _case_remove_handles_the_forms_setup_and_readme_write(home):
     data["hooks"]["SessionStart"].append({"hooks": [{"command": "python3", "args": ["/h/.claude/memory-load-hook.py"]}]})
     _write(home, "settings.json", data)
     _capture(remove, home)
-    assert _read(home) == {}, _read(home)
+    assert _read(home) == {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": AGENTS_VALUE}}}}, _read(home)
 
 
 def _case_unencodable_value_changes_nothing(home):
@@ -784,14 +787,14 @@ def _case_unencodable_value_changes_nothing(home):
 def _case_remove_drops_empty_hooks_key_and_backs_up(home):
     _write(home, "settings.json", _full_entries())
     code, out = _capture(remove, home)
-    assert code == 0 and _read(home) == {} and "REMOVED" in out, out
+    assert code == 0 and _read(home) == {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": AGENTS_VALUE}}}} and "REMOVED" in out, out
     assert list((Path(home) / ".claude").glob("settings.json.bak-playbook-*"))
 
 
 def _case_remove_covers_local_settings(home):
     _write(home, "settings.local.json", _full_entries())
     _capture(remove, home)
-    assert _read(home, "settings.local.json") == {}
+    assert _read(home, "settings.local.json") == {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": AGENTS_VALUE}}}}
 
 
 def _case_remove_keeps_custom_status_line(home):

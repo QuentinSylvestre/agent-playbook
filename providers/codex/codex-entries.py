@@ -23,13 +23,16 @@ check prints one tab-separated line per group, OK|INFO|WARN|SKIP <TAB> group <TA
 from the files. A home where setup did not deploy ~/.codex/memory-load-hook.ps1 reports SKIP. Exit 0 whatever
 is found; 2 on a usage error or when the venv is missing.
 
-offer works on Windows only (the hook command is a PowerShell launcher). It adds the TOML key above the
-first table, keeps every other byte of the file, and refuses when the key already holds another value; it
-appends one SessionStart group to hooks.json and keeps every other hook. Each write takes a backup
-(`<file>.bak-playbook-<time>`), is atomic, and is refused when the file changed while it ran or does not
-parse. remove takes out only the exact key line and hook command this script writes.
+offer works on Windows only (the hook command is a PowerShell launcher). It writes the TOML key as the
+file's first line, the one place that is always top level, with a comment marking it as setup's; every
+other byte of the file is kept, and a key that already holds any value is left alone. It appends one
+SessionStart group to hooks.json and keeps every other hook. Each write takes a backup
+(`<file>.bak-playbook-<time>`), is atomic, and is refused when the file changed while it ran, does not
+parse, or is a link to a missing file. remove takes out only the marked key line and the hook command this
+script writes; a key the user wrote stays, and a hooks.json left empty is deleted.
 
-Stdlib only, Python 3.8+ (on 3.8-3.10, which have no tomllib, config.toml is read line by line).
+Stdlib only. config.toml is read with tomllib, so on Python 3.8-3.10 the fallback group is neither offered
+nor removed, and check reports that.
 """
 
 import argparse
@@ -76,8 +79,7 @@ def _require_venv(script):
 
 IS_WINDOWS = os.name == "nt"
 KEY = "project_doc_fallback_filenames"
-KEY_LINE = '%s = ["CLAUDE.md"]' % KEY
-KEY_LINE_RE = re.compile(r'^\s*%s\s*=\s*\[\s*"CLAUDE\.md"\s*,?\s*\]\s*(#.*)?$' % KEY)
+KEY_LINE = '%s = ["CLAUDE.md"]  # added by agent-playbook setup' % KEY
 LAUNCHER = "memory-load-hook.ps1"
 HOOK_MARK = "memory-load-hook"
 OURS_RE = re.compile(r"\.codex[\\/]memory-load-hook\.ps1(?=$|[\"'\s])")
@@ -110,22 +112,17 @@ def decode(raw):
     return text, bom, "\r\n" if "\r\n" in text else "\n"
 
 
+NEEDS_TOMLLIB = "cannot be read safely before Python 3.11 (no tomllib) -- re-create the venv with Python 3.11+"
+
+
 def toml_value(text):
-    """-> (parsed or None, problem or None). Without tomllib, only the top-level key is looked for."""
-    if tomllib is not None:
-        try:
-            return tomllib.loads(text), None
-        except tomllib.TOMLDecodeError:
-            return None, "does not parse as TOML"
-    data = {}
-    for line in text.splitlines():
-        if line.lstrip().startswith("["):
-            break
-        if KEY_LINE_RE.match(line):
-            data[KEY] = ["CLAUDE.md"]
-        elif re.match(r"^\s*%s\s*=" % KEY, line):
-            data[KEY] = "other"
-    return data, None
+    """-> (parsed or None, problem or None). A problem string says what to do about it."""
+    if tomllib is None:
+        return None, NEEDS_TOMLLIB
+    try:
+        return tomllib.loads(text), None
+    except tomllib.TOMLDecodeError:
+        return None, "does not parse as TOML -- fix the file"
 
 
 def fallback_state(data):
@@ -172,6 +169,13 @@ def trusted(config_text, hooks_path, position):
     return False
 
 
+def _no_duplicate_keys(pairs):
+    keys = [k for k, _v in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
 def load_both(home):
     """-> dict with config text/data, hooks data, raw bytes and problems."""
     config_path, hooks_path = paths(home)
@@ -193,13 +197,15 @@ def load_both(home):
         out["hooks_problem"] = "cannot be read (%s)" % type(exc).__name__
     if out["hooks_raw"] is not None:
         try:
-            data = json.loads(out["hooks_raw"].decode("utf-8-sig"))
+            data = json.loads(out["hooks_raw"].decode("utf-8-sig"), object_pairs_hook=_no_duplicate_keys)
             if isinstance(data, dict):
                 out["hooks"] = data
             else:
                 out["hooks_problem"] = "is not a JSON object"
-        except (ValueError, UnicodeDecodeError):
-            out["hooks_problem"] = "does not parse as JSON"
+        except UnicodeDecodeError:
+            out["hooks_problem"] = "is not UTF-8"
+        except ValueError as exc:
+            out["hooks_problem"] = "has a duplicate key" if str(exc) == "duplicate key" else "does not parse as JSON"
     return out
 
 
@@ -210,7 +216,7 @@ def check(home):
         return 0
     s = load_both(home)
     if s["config_problem"]:
-        print("WARN\tfallback\tconfig.toml %s -- fix the file" % s["config_problem"])
+        print("WARN\tfallback\tconfig.toml %s" % s["config_problem"])
     else:
         state = fallback_state(s["config"])
         print({"ours": "OK\tfallback\tpresent", "custom": "OK\tfallback\tyour own project_doc_fallback_filenames"}.get(
@@ -225,7 +231,7 @@ def check(home):
                   "terminal to add it (%s)" % README)
         else:
             print("SKIP\tmemory-hook\tnot set; its launcher is not supported on this platform (%s)" % README)
-    elif s["config_problem"] or not trusted(s["config_text"], hooks_path, position):
+    elif not trusted(s["config_text"], hooks_path, position):
         print("WARN\tmemory-hook\tpresent but not approved, so Codex skips it -- start codex in a terminal once "
               "and approve the hook it lists for review")
     else:
@@ -234,7 +240,10 @@ def check(home):
 
 
 def write_file(path, original, payload):
-    """Back up, then replace atomically. Refuses when the file changed since `original` was read."""
+    """Back up, then replace atomically, or delete when payload is None. Refuses when the file changed
+    since `original` was read, or when it is a link to a missing file."""
+    if os.path.islink(str(path)) and not os.path.exists(str(path)):
+        raise Refused("it is a link to a missing file")
     target = Path(os.path.realpath(str(path)))
     current = read_bytes(target)
     if current != original:
@@ -249,6 +258,9 @@ def write_file(path, original, payload):
             serial += 1
             backup = target.with_name("%s.bak-playbook-%s-%d" % (target.name, stamp, serial))
         shutil.copy2(str(target), str(backup))
+    if payload is None:
+        os.unlink(str(target))
+        return backup
     fd, tmp = tempfile.mkstemp(prefix=target.name + ".tmp-", dir=str(target.parent))
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -268,36 +280,23 @@ def with_key(raw):
     if raw is None:
         return (KEY_LINE + "\n").encode("utf-8")
     text, bom, eol = decode(raw)
-    if not text.strip():
-        out = KEY_LINE + eol
-    else:
-        lines = text.split(eol)
-        at = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
-        while at > 0 and not lines[at - 1].strip():
-            at -= 1  # after the last top-level line, before the blank lines that end the top level
-        out = eol.join(lines[:at] + [KEY_LINE] + lines[at:])
-    if tomllib is not None:
-        try:
-            parsed = tomllib.loads(out)
-        except tomllib.TOMLDecodeError:
-            raise Refused("the key could not be added without breaking the file")
-        if fallback_state(parsed) != "ours":
-            raise Refused("the key did not land at the top level")
+    out = KEY_LINE + eol + text  # line one is top level whatever follows, so the file stays valid
     return (b"\xef\xbb\xbf" if bom else b"") + out.encode("utf-8")
 
 
 def without_key(raw):
-    """-> new bytes with the playbook's exact top-level key line removed, or None when it is not there."""
+    """-> new bytes with setup's marked key line removed, or None when it is not there."""
     text, bom, eol = decode(raw)
     lines = text.split(eol)
     for i, line in enumerate(lines):
-        if line.lstrip().startswith("["):
-            return None
         if line.strip() == KEY_LINE:
-            del lines[i]
-            if i < len(lines) and not lines[i].strip() and (i == 0 or not lines[i - 1].strip()):
-                del lines[i]  # the blank line the key brought with it
-            return (b"\xef\xbb\xbf" if bom else b"") + eol.join(lines).encode("utf-8")
+            out = eol.join(lines[:i] + lines[i + 1:])
+            try:
+                if fallback_state(tomllib.loads(out)) is not None:
+                    raise Refused("the key is set twice; remove it by hand")
+            except tomllib.TOMLDecodeError:
+                raise Refused("removing the key would break the file")
+            return (b"\xef\xbb\xbf" if bom else b"") + out.encode("utf-8")
     return None
 
 
@@ -313,22 +312,27 @@ def with_hook(data, home):
 
 
 def strip_hook(data):
-    """Remove the playbook's SessionStart hooks. -> True when anything changed."""
+    """Remove the playbook's SessionStart hooks. -> (changed, moved): moved is True when another
+    SessionStart hook changed position, which Codex's approval record is keyed by."""
     hooks = data.get("hooks")
     groups = hooks.get("SessionStart") if isinstance(hooks, dict) else None
     if not isinstance(groups, list):
-        return False
-    changed, kept_groups = False, []
+        return False, False
+    changed, moved, kept_groups = False, False, []
     for group in groups:
         inner = group.get("hooks") if isinstance(group, dict) else None
         if not isinstance(inner, list):
+            moved = moved or changed
             kept_groups.append(group)
             continue
         kept = [h for h in inner if not (isinstance(h, dict) and isinstance(h.get("command"), str)
                                          and OURS_RE.search(h["command"]))]
         if len(kept) != len(inner):
+            moved = moved or any(inner.index(h) != k for k, h in enumerate(kept))
             changed = True
             group["hooks"] = kept
+        elif changed and kept:
+            moved = True
         if kept:
             kept_groups.append(group)
     if kept_groups:
@@ -337,11 +341,17 @@ def strip_hook(data):
         del hooks["SessionStart"]
     if not hooks:
         del data["hooks"]
-    return changed
+    return changed, moved
 
 
-def json_bytes(data):
-    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+def json_bytes(data, raw=None):
+    """Serialize, keeping the BOM and line ending of `raw` when given."""
+    bom, eol = False, "\n"
+    if raw:
+        bom = raw.startswith(b"\xef\xbb\xbf")
+        eol = "\r\n" if b"\r\n" in raw else "\n"
+    text = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").replace("\n", eol)
+    return (b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8")
 
 
 def offer(home, ask=None, tty=None):
@@ -359,7 +369,7 @@ def offer(home, ask=None, tty=None):
     s = load_both(home)
     questions = []
     if s["config_problem"]:
-        print("  WARN: config.toml %s; the fallback key was not offered" % s["config_problem"])
+        print("  NOTE: config.toml %s; the fallback key was not offered" % s["config_problem"])
     elif fallback_state(s["config"]) == "custom":
         print("  KEPT: your own project_doc_fallback_filenames")
     elif fallback_state(s["config"]) is None:
@@ -392,7 +402,7 @@ def offer(home, ask=None, tty=None):
                 backup = write_file(config_path, s["config_raw"], with_key(s["config_raw"]))
                 name = "config.toml"
             else:
-                backup = write_file(hooks_path, s["hooks_raw"], json_bytes(with_hook(dict(s["hooks"]), home)))
+                backup = write_file(hooks_path, s["hooks_raw"], json_bytes(with_hook(dict(s["hooks"]), home), s["hooks_raw"]))
                 name = "hooks.json"
         except (Refused, OSError, UnicodeError) as exc:
             reason = str(exc) if isinstance(exc, Refused) else type(exc).__name__
@@ -410,20 +420,32 @@ def offer(home, ask=None, tty=None):
 def remove(home):
     config_path, hooks_path = paths(home)
     s = load_both(home)
-    if s["config_raw"] is not None:
+    if s["config_raw"] is not None and s["config_problem"]:
+        print("  KEPT: ~/.codex/config.toml %s; remove the line ending in '# added by agent-playbook setup' by hand"
+              % s["config_problem"])
+    elif s["config_raw"] is not None:
         try:
             new = without_key(s["config_raw"])
             if new is not None:
                 backup = write_file(config_path, s["config_raw"], new)
                 print("  REMOVED: the fallback key from ~/.codex/config.toml (backup: %s)" % backup.name)
+            elif fallback_state(s["config"]) is not None:
+                print("  KEPT: your own project_doc_fallback_filenames in ~/.codex/config.toml")
         except (Refused, OSError, UnicodeError) as exc:
             print("  KEPT: ~/.codex/config.toml: %s" % (str(exc) if isinstance(exc, Refused) else type(exc).__name__))
     if s["hooks_problem"]:
         print("  KEPT: ~/.codex/hooks.json %s; remove the playbook's hook by hand" % s["hooks_problem"])
-    elif s["hooks_raw"] is not None and strip_hook(s["hooks"]):
+        return 0
+    changed, moved = strip_hook(s["hooks"]) if s["hooks_raw"] is not None else (False, False)
+    if changed:
         try:
-            backup = write_file(hooks_path, s["hooks_raw"], json_bytes(s["hooks"]))
-            print("  REMOVED: the playbook's hook from ~/.codex/hooks.json (backup: %s)" % backup.name)
+            payload = json_bytes(s["hooks"], s["hooks_raw"]) if s["hooks"] else None
+            backup = write_file(hooks_path, s["hooks_raw"], payload)
+            print("  REMOVED: the playbook's hook from ~/.codex/hooks.json%s (backup: %s)"
+                  % ("" if payload else ", now empty and deleted", backup.name))
+            if moved:
+                print("  NOTE: other SessionStart hooks in ~/.codex/hooks.json moved up one place. Codex records a "
+                      "hook's approval by its place, so approve them again in an interactive codex session.")
         except (Refused, OSError, UnicodeError) as exc:
             print("  KEPT: ~/.codex/hooks.json: %s" % (str(exc) if isinstance(exc, Refused) else type(exc).__name__))
     return 0
@@ -471,9 +493,8 @@ def _case_key_inserted_above_first_table_keeping_bytes(home):
     _put(home, "config.toml", CONFIG)
     _capture(offer, home, ask=_answers("y", "n"), tty=True)
     text = _get(home, "config.toml").decode("utf-8")
-    assert text == 'model = "m"\r\nnotify = [ "a" ]\r\n' + KEY_LINE + '\r\n\r\n[projects.\'C:\\x\']\r\ntrust_level = "trusted"\r\n', repr(text)
-    if tomllib is not None:
-        assert tomllib.loads(text)[KEY] == ["CLAUDE.md"]
+    assert text == KEY_LINE + "\r\n" + CONFIG, repr(text)
+    assert tomllib.loads(text)[KEY] == ["CLAUDE.md"]
     assert len(list((Path(home) / ".codex").glob("config.toml.bak-playbook-*"))) == 1
 
 
@@ -481,7 +502,7 @@ def _case_key_with_bom_and_no_table(home):
     _put(home, "config.toml", b'\xef\xbb\xbfmodel = "m"\n')
     _capture(offer, home, ask=_answers("y", "n"), tty=True)
     raw = _get(home, "config.toml")
-    assert raw == b'\xef\xbb\xbfmodel = "m"\n' + KEY_LINE.encode() + b"\n", raw
+    assert raw == b'\xef\xbb\xbf' + KEY_LINE.encode() + b'\nmodel = "m"\n', raw
 
 
 def _case_key_in_absent_file(home):
@@ -491,8 +512,6 @@ def _case_key_in_absent_file(home):
 
 def _case_key_only_inside_a_table_is_not_top_level(home):
     _put(home, "config.toml", '[profiles.x]\n%s\n' % KEY_LINE)
-    if tomllib is None:
-        return
     assert fallback_state(tomllib.loads(_get(home, "config.toml").decode())) is None
     _capture(offer, home, ask=_answers("y", "n"), tty=True)
     data = tomllib.loads(_get(home, "config.toml").decode())
@@ -510,10 +529,8 @@ def _case_other_value_kept(home):
 
 def _case_unparseable_toml_untouched(home):
     _put(home, "config.toml", "model = \n")
-    if tomllib is None:
-        return
     out = _capture(offer, home, ask=_answers("y", "n"), tty=True)[1]
-    assert _get(home, "config.toml") == b"model = \n" and "WARN" in out, out
+    assert _get(home, "config.toml") == b"model = \n" and "does not parse" in out, out
 
 
 def _case_hook_appended_beside_others(home):
@@ -569,6 +586,91 @@ def _case_declined_writes_nothing(home):
     _put(home, "config.toml", CONFIG)
     _capture(offer, home, ask=_answers("n", "n"), tty=True)
     assert _get(home, "config.toml").decode() == CONFIG and not (Path(home) / ".codex" / "hooks.json").exists()
+
+
+def _case_key_safe_beside_multiline_values(home):
+    original = ('developer_instructions = \"\"\"\nRead the docs.\n[Style guide](https://x)\n\"\"\"\n'
+                'x = [\n  [1, 2],\n]\n')
+    _put(home, "config.toml", original)
+    _capture(offer, home, ask=_answers("y", "n"), tty=True)
+    data = tomllib.loads(_get(home, "config.toml").decode())
+    assert data[KEY] == ["CLAUDE.md"] and data["developer_instructions"] == "Read the docs.\n[Style guide](https://x)\n", data
+    assert data["x"] == [[1, 2]], data
+    _capture(remove, home)
+    assert _get(home, "config.toml").decode() == original
+
+
+def _case_users_own_plain_key_survives_remove(home):
+    original = 'project_doc_fallback_filenames = ["CLAUDE.md"]\nmodel = "m"\n'
+    _put(home, "config.toml", original)
+    out = _capture(remove, home)[1]
+    assert _get(home, "config.toml").decode() == original and "KEPT: your own" in out, out
+
+
+def _case_no_tomllib_neither_offers_nor_removes(home):
+    global tomllib
+    _put(home, LAUNCHER, "x")
+    _put(home, "config.toml", KEY_LINE + "\nmodel = 1\n")
+    saved = tomllib
+    tomllib = None
+    try:
+        assert "3.11" in _capture(check, home)[1]
+        out = _capture(remove, home)[1]
+        assert "KEPT" in out and _get(home, "config.toml").decode() == KEY_LINE + "\nmodel = 1\n", out
+        _put(home, "config.toml", "model = 1\n")
+        _capture(offer, home, ask=_answers("y", "n"), tty=True)
+        assert _get(home, "config.toml").decode() == "model = 1\n"
+    finally:
+        tomllib = saved
+
+
+def _case_concurrent_change_refused(home):
+    path = _put(home, "config.toml", "model = 1\n")
+    try:
+        write_file(path, b"model = 0\n", b"x")
+    except Refused:
+        assert _get(home, "config.toml") == b"model = 1\n"
+        return
+    raise AssertionError("a file that changed after it was read was overwritten")
+
+
+def _case_remove_keeps_foreign_session_hooks(home):
+    ours = {"type": "command", "command": hook_command(home), "timeout": HOOK_TIMEOUT}
+    mine = {"type": "command", "command": "mine.ps1"}
+    other = {"type": "command", "command": "other.ps1"}
+    _put(home, "hooks.json", json.dumps({"hooks": {"SessionStart": [{"hooks": [ours, mine]}, {"hooks": [other]}]}}))
+    out = _capture(remove, home)[1]
+    groups = json.loads(_get(home, "hooks.json"))["hooks"]["SessionStart"]
+    assert groups == [{"hooks": [mine]}, {"hooks": [other]}], groups
+    assert "moved up" in out, out
+
+
+def _case_remove_last_hook_deletes_empty_file(home):
+    _put(home, "hooks.json", json.dumps(with_hook({}, home)))
+    out = _capture(remove, home)[1]
+    assert not (Path(home) / ".codex" / "hooks.json").exists() and "deleted" in out and "moved" not in out, out
+    assert list((Path(home) / ".codex").glob("hooks.json.bak-playbook-*"))
+
+
+def _case_hooks_bom_crlf_kept_and_duplicates_refused(home):
+    _put(home, "hooks.json", b'\xef\xbb\xbf{\r\n  "a": 1\r\n}\r\n')
+    _capture(offer, home, ask=_answers("n", "y"), tty=True)
+    raw = _get(home, "hooks.json")
+    assert raw.startswith(b"\xef\xbb\xbf") and b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b""), raw
+    _put(home, "hooks.json", '{"a": 1, "a": 2}')
+    out = _capture(offer, home, ask=_answers("n", "y"), tty=True)[1]
+    assert "duplicate key" in out and _get(home, "hooks.json") == b'{"a": 1, "a": 2}', out
+
+
+def _case_dangling_link_refused(home):
+    codex = Path(home) / ".codex"
+    codex.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(str(Path(home) / "missing.json"), str(codex / "hooks.json"))
+    except (OSError, NotImplementedError):
+        return  # no symlink privilege here: the case cannot be set up
+    out = _capture(offer, home, ask=_answers("n", "y"), tty=True)[1]
+    assert "link to a missing file" in out and not (Path(home) / "missing.json").exists(), out
 
 
 def _case_values_never_printed(home):

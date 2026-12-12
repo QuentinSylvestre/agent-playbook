@@ -1006,10 +1006,24 @@ def offer_gemini_names():
         say("  OK: Gemini CLI loads AGENTS.md and CLAUDE.md")
         return
     names = " and ".join(missing)
-    if not confirm("Gemini CLI: add %s to context.fileName in ~/.gemini/settings.json, so it loads a project's %s files?"
-                   % (names, names)):
+    try:
+        answer = input("  Gemini CLI: add %s to context.fileName in ~/.gemini/settings.json, so it loads a "
+                       "project's %s files? [Y/n]: " % (names, names)).strip().lower()
+    except EOFError:
+        answer = "n"  # no answer is not a yes
+    if answer not in ("", "y", "yes"):
         say("  NOTE: ~/.gemini/settings.json was not changed; setup asks again next time")
         return
+    target = os.path.realpath(GEMINI_SETTINGS)
+    if os.path.isfile(target):
+        import time
+        backup = "%s.bak-playbook-%s" % (target, time.strftime("%Y%m%d-%H%M%S"))
+        try:
+            shutil.copy2(target, backup)
+        except OSError as exc:
+            say("  NOTE: %s was not changed: its backup failed (%s)" % (GEMINI_SETTINGS, type(exc).__name__))
+            return
+        say("  BACKUP: %s" % backup)
     for n in missing:
         res = gemini_context("add", name=n)
         if res.startswith("added "):

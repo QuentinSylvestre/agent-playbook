@@ -882,7 +882,7 @@ def build_codex(cwd, config_repo, cap=CODEX_CAP, deadline=None, helpers=None):
         if budget <= 0 and not last:
             continue
         meta = {}
-        head = build(cwd, config_repo, budget if not last else cap, deadline, helpers, inline=set(tiers), meta=meta)
+        head = build(cwd, config_repo, max(budget, 1), deadline, helpers, inline=set(tiers), meta=meta)
         if last or not meta.get("project_cut"):
             return "\n".join([head] + note + tail)
     return ""  # unreachable: the last step always returns

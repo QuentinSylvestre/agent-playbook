@@ -101,9 +101,9 @@ four groups:
   `settings.local.json` too, and prints only group names and states. The memory hook
   and AGENTS.md groups warn on Windows only, and a home setup did not deploy to for Claude Code reports `SKIP`.
 - **Removing them.** Uninstall removes, without asking and after a backup, every entry
-  whose command names a playbook script under a `.claude` folder, and the Project
-  instructions value when it is still `claude-md-and-agents-md`, and leaves every other
-  entry.
+  whose command names a playbook script under a `.claude` folder, and leaves every other
+  entry. The Project instructions value stays, because nothing records whether setup or you
+  set it; uninstall prints a NOTE when it is still `claude-md-and-agents-md`.
 
 ### statusLine
 

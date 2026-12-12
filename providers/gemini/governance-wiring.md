@@ -17,7 +17,7 @@ Run, for each of `AGENTS.md` and `CLAUDE.md`:
 
 `<python> <config-repo>/providers/gemini/context-filename.py check --settings <home>/.gemini/settings.json --name <name>`
 
-`present` means Gemini CLI loads that name in every project. `absent` means it does not: setup offers both names at a terminal. `unreadable ...` means the settings file cannot be parsed as plain JSON (Gemini CLI also accepts comments); add the names by hand. Uninstall leaves the names in place.
+`present` means Gemini CLI loads that name in every project. `absent` means it does not: setup offers both names at a terminal and backs up `settings.json` before adding them. `unreadable ...` means the settings file cannot be parsed as plain JSON (Gemini CLI also accepts comments); add the names by hand. Uninstall leaves the names in place.
 
 ## Workspace files
 

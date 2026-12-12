@@ -12,15 +12,17 @@ Codex 0.175.0, measured on Windows 2026-12-11 (`codex exec` probes, and its `con
 
 ## The two entries
 
-`<python> <config-repo>/providers/codex/codex-entries.py check` reports both. Setup offers each missing one at a terminal (on Windows; elsewhere add them by hand from this section), and uninstall removes them.
+`<python> <config-repo>/providers/codex/codex-entries.py check` reports both. Setup offers each missing one at a terminal (on Windows; elsewhere add them by hand from this section), with a backup before each write, and uninstall removes what setup wrote.
 
-- **Fallback** (`fallback`): the line `project_doc_fallback_filenames = ["CLAUDE.md"]`, written above the first table of `~/.codex/config.toml`. A value of your own is kept.
+- **Fallback** (`fallback`): the line `project_doc_fallback_filenames = ["CLAUDE.md"]  # added by agent-playbook setup`, written as the first line of `~/.codex/config.toml`, the one place that is always top level. Uninstall removes only that marked line; a value of your own is kept. The venv needs Python 3.11 or later (`tomllib`) for this entry: on an older one it is neither offered nor removed.
 - **Memory hook** (`memory-hook`): one `SessionStart` group in `~/.codex/hooks.json`:
 
   ```json
   {"hooks": [{"type": "command", "timeout": 30,
     "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:/Users/<you>/.codex/memory-load-hook.ps1\" --harness codex"}]}
   ```
+
+  Uninstall removes only this hook. Codex records each hook's approval by its place in the file, so a hook after it that moves up must be approved again; uninstall says when that happens.
 
   `~/.codex/memory-load-hook.ps1` is a link setup makes to `providers/claude/memory-load-hook.ps1`; with `--harness codex` the hook puts the three memory tiers in full into `additionalContext` (cap 120,000 characters; over it, user memory becomes a heading index first, and the text says so). Codex injected 20 KB and 80 KB of `additionalContext` whole in the 2026-12-11 probes; larger outputs are not measured. A command that starts with a quoted program path failed in Codex's hook runner, so the command starts with the bare `powershell.exe`.
 
