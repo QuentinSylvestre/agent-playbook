@@ -243,7 +243,7 @@ Before escalating a choice between concrete options that depends on priorities o
 
 Config repo commits land on `local-improvements`; `main` moves only by the user's merge.
 
-- After a config repo edit, commit yours by pathspec and delegate `/qconfig-sync`: from a Claude Code or Kiro session to the latest Haiku, from a Codex session to the latest Luna. A Terra agent can also run it. Start routine syncs under this standing approval. Honor the sync's decision gates and verify the result.
+- After a config repo edit, commit yours by pathspec and delegate `/qconfig-sync`: from a Claude Code or Kiro session to the latest Haiku, from a Codex session to the latest Luna. Start routine syncs under this standing approval. Honor the sync's decision gates and verify the result.
 
 ### Config Repo Locations
 
