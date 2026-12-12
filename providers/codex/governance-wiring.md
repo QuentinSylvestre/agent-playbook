@@ -8,7 +8,7 @@ Codex 0.175.0, measured on Windows 2026-12-11 (`codex exec` probes, and its `con
 
 - `AGENTS.md` in each folder from the git root down to the folder Codex starts in, joined in that order, up to `project_doc_max_bytes` (32 KiB by default). An `AGENTS.md` **below** the start folder is never loaded: start Codex in the folder whose rules apply, or at the root when the root's rules are enough.
 - With `project_doc_fallback_filenames = ["CLAUDE.md"]` at the top of `~/.codex/config.toml`: a folder's `CLAUDE.md` in place of its `AGENTS.md`, only where that folder has no `AGENTS.md`, so a `CLAUDE.md` beside an `AGENTS.md` is never read (the key's documented meaning; not measured).
-- Playbook memory: only through the `SessionStart` hook below. Codex has no rules folder, so the hook carries the user and higher-order tiers in full as well as the project tier.
+- Playbook memory: only through the `SessionStart` hook below. Codex has no rules folder and keeps only about 10 KB of a hook's context, so the hook names the memory files with their heading indexes and Codex reads them itself.
 
 ## The two entries
 
@@ -24,7 +24,7 @@ Codex 0.175.0, measured on Windows 2026-12-11 (`codex exec` probes, and its `con
 
   Uninstall removes only this hook. Codex records each hook's approval by its place in the file, so a hook after it that moves up must be approved again; uninstall says when that happens.
 
-  `~/.codex/memory-load-hook.ps1` is a link setup makes to `providers/claude/memory-load-hook.ps1`; with `--harness codex` the hook puts the three memory tiers in full into `additionalContext` (cap 80,000 characters, the largest size measured: Codex injected 20 KB and 80 KB of `additionalContext` whole in the 2026-12-11 probes. Over the cap, user memory becomes a heading index first, and the text says so). A command that starts with a quoted program path failed in Codex's hook runner, so the command starts with the bare `powershell.exe`.
+  `~/.codex/memory-load-hook.ps1` is a link setup makes to `providers/claude/memory-load-hook.ps1`; with `--harness codex` the hook writes at most 7,000 characters of `additionalContext`: heading indexes of the user and higher-order tiers, the project tier in full only when it fits, and a last line telling Codex to read the files. Codex 0.177.1 keeps about 2,460 tokens (about 10 KB) of a hook's context and cuts the middle out of anything longer; `tool_output_token_limit` does not change this (measured from Codex's session records, 2026-12-12). A probe marker at the end of the text survives that cut, so check what arrived in the middle. A command that starts with a quoted program path failed in Codex's hook runner, so the command starts with the bare `powershell.exe`.
 
 **Approval.** Codex runs a new or changed hook only after the user approves it once in an interactive `codex` session, which lists it as needing review; `codex exec` skips an unapproved hook without a message. The approval is a `[hooks.state.'<hooks.json path>:session_start:<group>:<hook>']` table in `config.toml` holding `trusted_hash`. `check` reports `present but not approved` when that table is missing; it cannot check the hash, so after any edit to the hook's command, approve it again.
 

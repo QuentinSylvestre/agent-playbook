@@ -117,9 +117,11 @@ from pathlib import Path  # noqa: E402
 
 START = time.monotonic()
 DEFAULT_CAP = 9500
-# Codex (--harness codex) has no rules folder, so the user and higher-order tiers travel in the hook's own
-# output; 20 KB and 80 KB of additionalContext were injected whole on Codex 0.175.0 (2026-12-11).
-CODEX_CAP = 80000
+# Codex (--harness codex) keeps about 2,460 tokens (about 10 KB) of a hook's additionalContext and cuts the
+# middle out of anything longer, whatever tool_output_token_limit says (Codex 0.177.1, payloads of 4,716,
+# 13,176 and 19,963 tokens, read from its session records, 2026-12-12). Every tier goes out as an index
+# under a cap that stays inside that budget, and the text tells Codex to read the files.
+CODEX_CAP = 7000
 TIME_CAP = 3.0
 MARK = "⚠"
 HEADER = ("Playbook memory index — a snapshot taken at session start; current files and the "
@@ -134,11 +136,8 @@ DELIVER_RULES = ("User and higher-order memory: delivered in full via ~/.claude/
                  "no read needed.")
 DELIVER_TIER_RULES = "%s memory: delivered in full via ~/.claude/rules (%s) — no read needed."
 DELIVER_TIER_INDEX = "%s memory: heading index only (not delivery — still read that file)."
-DELIVER_INLINE = ("User and higher-order memory: delivered in full at the end of this context — no read "
-                  "needed.")
-DELIVER_TIER_INLINE = "%s memory: delivered in full at the end of this context — no read needed."
-CODEX_USER_INDEX = ("User memory is a heading index here: with it in full, the project tier would not fit "
-                    "the %d-character cap.")
+CODEX_READ = ("Codex keeps only about 10 KB of this hook's text, so the memory files above are listed, not "
+              "delivered: read each one before relying on memory, in parts if Codex shortens the output.")
 RULES_LINKS = (("user", "playbook-user-memory.md"), ("higher-order", "playbook-higher-order.md"))
 IS_WINDOWS = os.name == "nt"
 SKIP_SECTIONS = {"topics", "declined"}
@@ -638,11 +637,9 @@ def rules_delivery(rules_dir, tiers):
     return links, notes
 
 
-def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_dir=None, inline=None,
-          meta=None):
-    """The context text. `inline`: tiers ("user", "higher-order") the caller appends in full itself, in
-    place of rules links (Codex). `meta`, when given, gets project_cut: True when the project tier had to
-    shrink to fit the cap."""
+def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_dir=None, rules=True):
+    """The context text. `rules`: False for a harness with no rules folder (Codex), so no tier counts as
+    delivered and none is checked for a rules link."""
     sr, me, dm = helpers if helpers is not None else load_helpers(config_repo)
     deadline = deadline if deadline is not None else START + TIME_CAP
     marks = Marks(None if isinstance(dm, Exception) else dm, deadline)
@@ -700,9 +697,8 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         for path in conflicted:
             notes.append("Note: %s holds git conflict markers. Resolve them before relying on it." % path)
 
-    if inline is not None:
-        rules_links = {t: tiers[t][0] for t in inline if tiers[t][1] is None}
-    else:
+    rules_links = {}
+    if rules:
         rules_links, rules_notes = rules_delivery(rules_dir or default_rules_dir(), tiers)
         notes += rules_notes
     marked = marks.resolve() if marks.checks else set()
@@ -719,12 +715,10 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         status = ""
     labels = {"user": "User", "higher-order": "Higher-order"}
     if len(rules_links) == len(RULES_LINKS):
-        deliver = DELIVER_INLINE if inline is not None else \
-            DELIVER_RULES % tuple(rules_links[t] for t, _n in RULES_LINKS)
+        deliver = DELIVER_RULES % tuple(rules_links[t] for t, _n in RULES_LINKS)
         head = [HEADER_RULES, (deliver + " " + status).strip()]
     elif rules_links:
-        deliver = " ".join((DELIVER_TIER_INLINE % labels[t] if inline is not None
-                            else DELIVER_TIER_RULES % (labels[t], rules_links[t])) if t in rules_links
+        deliver = " ".join(DELIVER_TIER_RULES % (labels[t], rules_links[t]) if t in rules_links
                            else DELIVER_TIER_INDEX % labels[t] for t, _n in RULES_LINKS)
         head = [HEADER, (deliver + " " + status).strip()]
     else:
@@ -786,8 +780,8 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         # line each with the file it is in, go out here; a tier that is not delivered keeps its index.
         # The user line also names the base of the delivered Topics table's paths, which the rules file
         # (read as ~/.claude/rules/playbook-user-memory.md) does not state.
-        fixed = head + ["%s memory (%s): delivered in full %s.%s" % (
-            labels[t], tiers[t][0], "at the end of this context" if inline is not None else "by the rules link",
+        fixed = head + ["%s memory (%s): delivered in full by the rules link.%s" % (
+            labels[t], tiers[t][0],
             " Its Topics paths are relative to %s." % config_repo if t == "user" else "")
             for t in delivered]
         flagged = [(True, "- %s (%s)" % (h, tiers[t][0]), tiers[t][0]) for t in delivered
@@ -835,8 +829,6 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         if _len(full) < cap and not index_only:
             out = full
         else:
-            if meta is not None and not index_only:
-                meta["project_cut"] = True
             pidx = index_lines(proj_entries, "project", marked)
             if info.get("fallback"):
                 # unverified workspace content: each line bounded, so one file cannot fill the context
@@ -846,8 +838,6 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     # Last resort: whole lines go from the end of the indexes above the project tier first (its title, path
     # and identity must survive), then from the very end.
     proj_start, cut = len(fixed), False
-    if meta is not None and _len(out) >= cap:
-        meta["project_cut"] = True
     while _len(out) >= cap and proj_start > 2:
         del out[proj_start - 1]
         proj_start -= 1
@@ -860,32 +850,11 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
 
 
 def build_codex(cwd, config_repo, cap=CODEX_CAP, deadline=None, helpers=None):
-    """Codex has no rules folder: the user and higher-order tiers go out in full after build()'s text.
-    When everything does not fit, user memory becomes a heading index before the project tier is cut,
-    then higher-order memory, and the text says so."""
-    helpers = helpers if helpers is not None else load_helpers(config_repo)
-    deadline = deadline if deadline is not None else START + TIME_CAP
-    bodies = {}
-    for tier, label, name in (("user", "User", "MEMORY.md"), ("higher-order", "Higher-order", "HIGHER_ORDER.md")):
-        path = os.path.join(config_repo, "memory", name)
-        text, _problem = read_tier(path)
-        if text is not None:
-            bodies[tier] = ["%s memory (%s) — full text:" % (label, path), text.rstrip("\n"),
-                            "(end of %s memory)" % label.lower()]
-    ladder = [("user", "higher-order"), ("higher-order",), ()]
-    for step, tiers in enumerate(ladder):
-        tiers = tuple(x for x in tiers if x in bodies)
-        tail = [line for x in tiers for line in bodies[x]]
-        note = [CODEX_USER_INDEX % cap] if step and "user" in bodies else []
-        budget = cap - _len(tail + note) - 1
-        last = step == len(ladder) - 1
-        if budget <= 0 and not last:
-            continue
-        meta = {}
-        head = build(cwd, config_repo, max(budget, 1), deadline, helpers, inline=set(tiers), meta=meta)
-        if last or not meta.get("project_cut"):
-            return "\n".join([head] + note + tail)
-    return ""  # unreachable: the last step always returns
+    """Codex has no rules folder and cuts long hook context: build()'s text with no tier counted as
+    delivered (user and higher-order as heading indexes, the project tier in full only when it fits), then
+    one line telling Codex to read the files, all under `cap`."""
+    head = build(cwd, config_repo, max(cap - len(CODEX_READ) - 1, 1), deadline, helpers, rules=False)
+    return head + "\n" + CODEX_READ
 
 
 def emit(text):
@@ -1143,6 +1112,9 @@ def _run_case(case_dir, helpers):
         flat = out.replace("\\", "/")
         if len(out) >= cap:
             fails.append("output is %d characters, not under the %d cap" % (len(out), cap))
+        # A fixed ceiling that does not move with the cap constant: a harness's own measured limit.
+        if "max_len" in case and len(out) > case["max_len"]:
+            fails.append("output is %d characters, over the case's max_len %d" % (len(out), case["max_len"]))
         for s in case.get("contains", []):
             if s.replace("\\", "/") not in flat:
                 fails.append("missing: %r" % s)
@@ -1236,7 +1208,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Claude Code and Codex SessionStart memory hook.")
     ap.add_argument("--selftest", action="store_true", help="run the fixtures and exit")
     ap.add_argument("--harness", choices=("claude", "codex"), default="claude",
-                    help="codex: deliver the user and higher-order tiers in full in the output")
+                    help="codex: every tier as a heading index, under Codex's hook context budget")
     ap.add_argument("--cap", type=int,
                     help="character cap of the injected context (default %d, %d for codex)" % (DEFAULT_CAP, CODEX_CAP))
     args = ap.parse_args(argv)

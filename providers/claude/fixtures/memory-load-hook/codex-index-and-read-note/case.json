@@ -1,0 +1,23 @@
+{
+  "description": "Codex keeps only about 10 KB of hook context: user and higher-order memory go out as heading indexes, never as delivered, a project tier that fits goes out in full, and the last line tells Codex to read the files.",
+  "contains": [
+    "User and higher-order memory: heading index only (not delivery — still read those files).",
+    "- User entry one",
+    "- Higher-order entry one",
+    "PROJBODYSENTINEL",
+    "/stores/proj-dddddd/memory/MEMORY.md) — delivered in full",
+    "Codex keeps only about 10 KB of this hook's text"
+  ],
+  "absent": [
+    "USERBODYSENTINEL",
+    "HOBODYSENTINEL",
+    "full text:",
+    "at the end of this context",
+    "~/.claude/rules",
+    "rules link"
+  ],
+  "cwd": "{{ROOT}}/proj",
+  "config_repo": "{{ROOT}}/cfg",
+  "store_repo": "stores",
+  "harness": "codex"
+}

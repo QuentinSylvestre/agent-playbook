@@ -1,9 +1,10 @@
 {
-  "description": "When even the project tier alone does not fit, every tier is a heading index, as on Claude Code without rules links.",
+  "description": "When even the project tier alone does not fit, every tier is a heading index, and the read line still goes out.",
   "cap": 2500,
   "contains": [
     "heading index only",
-    "- Store-side entry"
+    "- Store-side entry",
+    "Codex keeps only about 10 KB of this hook's text"
   ],
   "absent": [
     "USERBODYSENTINEL",
