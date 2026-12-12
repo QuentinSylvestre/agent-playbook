@@ -1,6 +1,6 @@
 # Claude Code: governance wiring
 
-The Claude Code procedure of `/qwire-governance` (`shared/skills/qwire-governance/SKILL.md` Step 2). It writes nothing in the workspace.
+The Claude Code procedure of `/qwire-governance` (`shared/skills/qwire-governance/SKILL.md` Step 3). It writes nothing in the workspace.
 
 ## What Claude Code loads by itself
 

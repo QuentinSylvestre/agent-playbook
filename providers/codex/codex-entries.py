@@ -219,8 +219,9 @@ def check(home):
         print("WARN\tfallback\tconfig.toml %s" % s["config_problem"])
     else:
         state = fallback_state(s["config"])
+        how = "run setup at a terminal to add it" if IS_WINDOWS else "add it by hand"
         print({"ours": "OK\tfallback\tpresent", "custom": "OK\tfallback\tyour own project_doc_fallback_filenames"}.get(
-            state, "INFO\tfallback\tnot set, so Codex ignores CLAUDE.md -- run setup at a terminal to add it (%s)" % README))
+            state, "INFO\tfallback\tnot set, so Codex ignores CLAUDE.md -- %s (%s)" % (how, README)))
     if s["hooks_problem"]:
         print("WARN\tmemory-hook\thooks.json %s -- fix the file" % s["hooks_problem"])
         return 0
@@ -643,6 +644,13 @@ def _case_remove_keeps_foreign_session_hooks(home):
     groups = json.loads(_get(home, "hooks.json"))["hooks"]["SessionStart"]
     assert groups == [{"hooks": [mine]}, {"hooks": [other]}], groups
     assert "moved up" in out, out
+
+
+def _case_remove_keeps_a_similarly_named_user_hook(home):
+    mine = {"type": "command", "command": "pwsh -File C:/tools/memory-load-hook.ps1"}
+    _put(home, "hooks.json", json.dumps({"hooks": {"SessionStart": [{"hooks": [mine]}]}}))
+    _capture(remove, home)
+    assert json.loads(_get(home, "hooks.json"))["hooks"]["SessionStart"] == [{"hooks": [mine]}]
 
 
 def _case_remove_last_hook_deletes_empty_file(home):

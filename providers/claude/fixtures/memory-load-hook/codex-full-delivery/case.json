@@ -15,7 +15,8 @@
   "absent": [
     "~/.claude/rules",
     "heading index only",
-    "is a heading index here"
+    "is a heading index here",
+    "rules link"
   ],
   "cwd": "{{ROOT}}/proj",
   "config_repo": "{{ROOT}}/cfg",

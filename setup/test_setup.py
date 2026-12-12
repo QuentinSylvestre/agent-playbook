@@ -40,6 +40,8 @@ checks) are not ported: deploy_model.py's golden files replace merge and render.
                own_plant_hold, own_check_hold, own_plant_uninstall, own_check_uninstall,
                own_check_revert, own_plant_nolock, own_check_nolock), with the kiro-cli stub.
   ownership-memlink  step 7 (a sandboxed HOME never writes the repo's memory link).
+  provider-entries  the Codex and Gemini CLI offers: a dry run names them, a run with no terminal writes
+               neither, and uninstall removes only the playbook's Codex entries and notes the Gemini names.
   coexist-a..g cx_all runs 1-3 per fixture: cx_plant, cx_check_deploy, cx_verify, the second run writes
                nothing (c: cx_check_dry_c and cx_check_transition), cx_interrupt (b), cx_check_uninstall;
                g adds cx_check_dry_g and the first run with no venv.
@@ -679,6 +681,43 @@ def scenario_dry_run(c):
         c.check("unknown-provider-exit2", r.rc == 2 and r.has("unknown provider"), r.tail)
         r = box.run("--purge")
         c.check("purge-without-uninstall-exit2", r.rc == 2, r.tail)
+    finally:
+        box.close()
+
+
+# --- scenario: provider entries (Codex, Gemini CLI) ------------------------------------------------------
+
+def scenario_provider_entries(c):
+    """Without a terminal setup changes no Codex or Gemini CLI entry and says how to add them; a dry run
+    names the offers; uninstall removes only the playbook's Codex entries and says the Gemini names stay."""
+    box = Box(c)
+    try:
+        codex = os.path.join(box.home, ".codex")
+        gemini_settings = os.path.join(box.home, ".gemini", "settings.json")
+        r = box.run("--dry-run", "--providers", "codex,gemini")
+        c.check("entries-dry-run-names-offers", r.rc == 0 and r.has(r"DRY: offer the Codex entries")
+                and r.has(r"DRY: offer AGENTS\.md and CLAUDE\.md"), r.tail)
+        r = box.run("--providers", "codex,gemini")
+        c.check("entries-no-terminal-notes", r.rc == 0 and r.has(r"the Codex configuration was not changed")
+                and r.has(r"gemini.settings\.json was not changed"), r.tail)
+        names = rt(gemini_settings) or ""
+        c.check("entries-no-terminal-writes-nothing",
+                absent(os.path.join(codex, "hooks.json")) and absent(os.path.join(codex, "config.toml"))
+                and "AGENTS.md" not in names and "CLAUDE.md" not in names,
+                lambda: "codex: %s, gemini settings: %s" % (sorted(os.listdir(codex)), names))
+        launcher = os.path.join(box.home, ".codex", "memory-load-hook.ps1").replace("\\", "/")
+        ours = {"type": "command", "command": 'powershell.exe -File "%s" --harness codex' % launcher}
+        mine = {"type": "command", "command": "mine.ps1"}
+        wt(os.path.join(codex, "hooks.json"), json.dumps({"hooks": {"SessionStart": [{"hooks": [ours, mine]}]}}))
+        wt(os.path.join(codex, "config.toml"),
+           'project_doc_fallback_filenames = ["CLAUDE.md"]  # added by agent-playbook setup\nmodel = "m"\n')
+        r = box.run("--uninstall", "--providers", "codex,gemini")
+        hooks = json.loads(rt(os.path.join(codex, "hooks.json")) or "{}")
+        c.check("entries-uninstall-removes-only-ours",
+                r.rc == 0 and hooks == {"hooks": {"SessionStart": [{"hooks": [mine]}]}}
+                and rt(os.path.join(codex, "config.toml")) == 'model = "m"\n',
+                lambda: "hooks.json %s, config.toml %r; %s" % (hooks, rt(os.path.join(codex, "config.toml")), r.tail(6)))
+        c.check("entries-uninstall-gemini-note", r.has(r"AGENTS\.md and CLAUDE\.md stay in context\.fileName"), r.tail)
     finally:
         box.close()
 
@@ -1818,7 +1857,7 @@ BEHAVIORS = [("behaviors-uninstall-no-venv", scenario_beh_uninstall_no_venv),
 
 def scenarios():
     out = [("deploy", scenario_deploy), ("dry-run", scenario_dry_run), ("ownership", scenario_ownership),
-           ("ownership-memlink", scenario_ownership_memlink)]
+           ("ownership-memlink", scenario_ownership_memlink), ("provider-entries", scenario_provider_entries)]
     for fx in "abcdefg":
         out.append(("coexist-" + fx, scenario_coexist(fx)))
     out.append(("coexist-h", scenario_coexist_h))

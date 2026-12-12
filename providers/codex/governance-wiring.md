@@ -1,6 +1,6 @@
 # Codex: governance wiring
 
-The Codex procedure of `/qwire-governance` (`shared/skills/qwire-governance/SKILL.md` Step 2), and the reference for the Codex entries setup offers. It writes nothing in the workspace.
+The Codex procedure of `/qwire-governance` (`shared/skills/qwire-governance/SKILL.md` Step 3), and the reference for the Codex entries setup offers. It writes nothing in the workspace.
 
 ## What Codex loads by itself
 
@@ -24,7 +24,7 @@ Codex 0.175.0, measured on Windows 2026-12-11 (`codex exec` probes, and its `con
 
   Uninstall removes only this hook. Codex records each hook's approval by its place in the file, so a hook after it that moves up must be approved again; uninstall says when that happens.
 
-  `~/.codex/memory-load-hook.ps1` is a link setup makes to `providers/claude/memory-load-hook.ps1`; with `--harness codex` the hook puts the three memory tiers in full into `additionalContext` (cap 120,000 characters; over it, user memory becomes a heading index first, and the text says so). Codex injected 20 KB and 80 KB of `additionalContext` whole in the 2026-12-11 probes; larger outputs are not measured. A command that starts with a quoted program path failed in Codex's hook runner, so the command starts with the bare `powershell.exe`.
+  `~/.codex/memory-load-hook.ps1` is a link setup makes to `providers/claude/memory-load-hook.ps1`; with `--harness codex` the hook puts the three memory tiers in full into `additionalContext` (cap 80,000 characters, the largest size measured: Codex injected 20 KB and 80 KB of `additionalContext` whole in the 2026-12-11 probes. Over the cap, user memory becomes a heading index first, and the text says so). A command that starts with a quoted program path failed in Codex's hook runner, so the command starts with the bare `powershell.exe`.
 
 **Approval.** Codex runs a new or changed hook only after the user approves it once in an interactive `codex` session, which lists it as needing review; `codex exec` skips an unapproved hook without a message. The approval is a `[hooks.state.'<hooks.json path>:session_start:<group>:<hook>']` table in `config.toml` holding `trusted_hash`. `check` reports `present but not approved` when that table is missing; it cannot check the hash, so after any edit to the hook's command, approve it again.
 

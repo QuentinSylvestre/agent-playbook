@@ -33,20 +33,9 @@ The workspace's own root-level `.kiro/` is excluded from Pass 2: it is where wir
 
 Report the discovered paths to the user.
 
-### Step 2: Choose the providers and follow each procedure
+### Step 2: Resolve the workspace store
 
-Read `providers=` from `~/.agent-playbook/config` (a comma-separated list setup writes). Wire for each provider on that list; when the key is missing, ask the user which harnesses they use in this workspace. A session in one harness wires the others too: that is the point of the skill.
-
-Each provider's procedure is `<config-repo>/providers/<name>/governance-wiring.md`. Read the whole file for a provider before acting on it, and follow it in this order: kiro, claude, codex, gemini. Each procedure states:
-
-- what the harness loads by itself, with the version it was read or measured on;
-- the per-machine settings it needs, how to check them, and the setup command that adds a missing one;
-- the files it writes in this workspace, if any;
-- the lines it adds to the Step 4 report.
-
-### Step 3: Resolve the workspace store
-
-A workspace keeps its memory and its project files in the agent-playbook store repo (`~/.agent-playbook/stores`), not in the workspace (`shared/skills/qdream/memory-rules.md § Workspace Store`). This step finds the workspace's store, or creates it when the workspace has none. The memory hooks of Claude Code and Codex find the store from the session's folder by themselves; the Kiro procedure writes the store into its steering (its Step 3b). Run this step before the Kiro procedure's Step 3b, and run it even when Step 1 found nothing.
+A workspace keeps its memory and its project files in the agent-playbook store repo (`~/.agent-playbook/stores`), not in the workspace (`shared/skills/qdream/memory-rules.md § Workspace Store`). This step finds the workspace's store, or creates it when the workspace has none. The memory hooks of Claude Code and Codex find the store from the session's folder by themselves; the Kiro procedure writes the store into its steering (its Step 3b). Run it even when Step 1 found nothing.
 
 **Resolve the store with the resolver. Never compute a store directory name.** Every folder the resolver can serve gets a store. `<workspace>` is the workspace root, the folder this skill runs in. Take `<config-repo>` from `shared/AGENTS.md § Config Repo Locations`. `<py>` is the interpreter of `<config-repo>/.venv-agent-playbook` with `-I`, and `<resolver>` is `<config-repo>/shared/skills/qdream/scripts/store-resolver.py`. Then:
 
@@ -58,6 +47,17 @@ In both steps, never retry with another tool and never make the store directory 
 Exit 4 asks for the workspace's first classification. Present the resolver's choices and rerun `find-or-create` with the user's `--home` selection.
 
 The result is `<store-path-native>`, the store directory as an absolute native path. A store the call just created is one new `STORE` file in the store repo; it stays uncommitted until `/qconfig-sync` Step 2b commits it, so tell the user.
+
+### Step 3: Choose the providers and follow each procedure
+
+Read `providers=` from `~/.agent-playbook/config` (a comma-separated list setup writes). Wire for each provider on that list; when the key is missing, ask the user which harnesses they use in this workspace. A session in one harness wires the others too: that is the point of the skill.
+
+Each provider's procedure is `<config-repo>/providers/<name>/governance-wiring.md`. Read the whole file for a provider before acting on it, and follow it in this order: kiro, claude, codex, gemini. Each procedure states:
+
+- what the harness loads by itself, with the version it was read or measured on;
+- the per-machine settings it needs, how to check them, and the setup command that adds a missing one;
+- the files it writes in this workspace, if any;
+- the lines it adds to the Step 4 report.
 
 ### Step 4: Report
 

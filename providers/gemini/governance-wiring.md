@@ -1,6 +1,6 @@
 # Gemini CLI: governance wiring
 
-The Gemini CLI procedure of `/qwire-governance` (`shared/skills/qwire-governance/SKILL.md` Step 2). It writes nothing in the workspace.
+The Gemini CLI procedure of `/qwire-governance` (`shared/skills/qwire-governance/SKILL.md` Step 3). It writes nothing in the workspace.
 
 ## What Gemini CLI loads by itself
 
@@ -26,5 +26,6 @@ None. When the workspace keeps test fixtures named `AGENTS.md` or `CLAUDE.md`, t
 ## Report lines
 
 - The `AGENTS.md` and `CLAUDE.md` states, with the setup step for a missing one.
+- With both names present, each `CLAUDE.md` from Step 1 that imports `@AGENTS.md` (a bridge): Gemini CLI loads that `AGENTS.md` twice in every session here. Name the files; the cost is context, not wrong rules.
 - Fixture-named governance files found, if any, and the `.geminiignore` suggestion.
 - That this workspace's store memory does not reach Gemini CLI automatically.

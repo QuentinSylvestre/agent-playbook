@@ -1,6 +1,6 @@
 # Kiro: governance wiring
 
-The Kiro procedure of `/qwire-governance` (`shared/skills/qwire-governance/SKILL.md` Step 2). It writes only under the workspace root's `.kiro/steering/`. Step 3b here takes the store from the skill's Step 3.
+The Kiro procedure of `/qwire-governance` (`shared/skills/qwire-governance/SKILL.md` Step 3). It writes only under the workspace root's `.kiro/steering/`. Step 3b here takes the store from the skill's Step 2.
 
 ## What kiro-cli loads by itself
 
@@ -125,7 +125,7 @@ A file failing any check is the user's and is left alone. False negatives leave 
 
 ## Step 3b: Wire the workspace store
 
-The skill's Step 3 resolved the workspace's store. This step wires it into the workspace root's `.kiro/steering/`. It has **no source file**, so it runs even when Step 1 found nothing, and it is skipped when `$ARGUMENTS` named a specific source file or when Step 3 returned no store.
+The skill's Step 2 resolved the workspace's store. This step wires it into the workspace root's `.kiro/steering/`. It has **no source file**, so it runs even when Step 1 found nothing, and it is skipped when `$ARGUMENTS` named a specific source file or when the skill's Step 2 returned no store.
 
 **One wiring, two parts. Write both; neither replaces the other.**
 
@@ -207,7 +207,7 @@ Step 4's repair leaves `__store__.md` alone: it holds no reference line, so it f
 
 Run this only after Step 3b.1 has left `__store__.md` in place — written, or already wired. If Step 3b.1 aborted on a conflict, stop here too and report both.
 
-**The link**: `<workspace>/.kiro/steering/__store_memory__.md` → `<store-path-native>/memory/MEMORY.md`. `<store-path-native>` is the store the skill's Step 3 returned. A link left from a store that no longer serves the workspace is a "link to a different target", which the third case below reports: delete it and re-run.
+**The link**: `<workspace>/.kiro/steering/__store_memory__.md` → `<store-path-native>/memory/MEMORY.md`. `<store-path-native>` is the store the skill's Step 2 returned. A link left from a store that no longer serves the workspace is a "link to a different target", which the third case below reports: delete it and re-run.
 
 **Symlink the single memory file, never the store directory.** A directory symlink would put every file under the store into the steering glob's reach — `STORE`, and every artifact added there later — as steering context. The link is to one file, and it changes only when the store moves.
 
@@ -245,7 +245,7 @@ The second command is **not optional**. Accept only the exact string `SymbolicLi
 - Sources: `AGENTS.md` files loaded natively (count), `CLAUDE.md` files wired, skipped as pure bridges, or skipped at the user's choice, nested `.kiro/` files wired, stubs already wired.
 - Repairs from Step 4, one line each.
 - The store, as **two lines, one per part**, because they fail independently:
-  - Pointer (3b.1): not wired (no store; the skill's Step 3 message says why), `__store__.md` written, already wired, refused (home directory), or conflict.
+  - Pointer (3b.1): not wired (no store; the skill's Step 2 message says why), `__store__.md` written, already wired, refused (home directory), or conflict.
   - Memory symlink (3b.2): created and `LinkType` verified, already wired, **not created: target absent**, **not created: symlink privilege unavailable — pointer alone is in effect**, broken link removed, or conflict. State the outcome even when it is the plain success, so a run that quietly stopped creating links is visible.
 - Whether the workspace is trusted in Kiro is not something this skill can see: say that stubs expand only in a trusted workspace.
 - The code-read note from § What kiro-cli loads by itself.

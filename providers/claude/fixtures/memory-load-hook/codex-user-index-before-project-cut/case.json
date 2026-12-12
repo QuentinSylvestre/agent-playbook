@@ -11,7 +11,8 @@
   ],
   "absent": [
     "USERBODYSENTINEL",
-    "(end of user memory)"
+    "(end of user memory)",
+    "rules link"
   ],
   "cwd": "{{ROOT}}/proj",
   "config_repo": "{{ROOT}}/cfg",

@@ -119,7 +119,7 @@ START = time.monotonic()
 DEFAULT_CAP = 9500
 # Codex (--harness codex) has no rules folder, so the user and higher-order tiers travel in the hook's own
 # output; 20 KB and 80 KB of additionalContext were injected whole on Codex 0.175.0 (2026-12-11).
-CODEX_CAP = 120000
+CODEX_CAP = 80000
 TIME_CAP = 3.0
 MARK = "⚠"
 HEADER = ("Playbook memory index — a snapshot taken at session start; current files and the "
