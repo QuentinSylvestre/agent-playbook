@@ -251,7 +251,16 @@ def _doc_target_hit(target, changed):
     """True when the Documentation Updates path `target` names a file in `changed` (the commits' paths): the
     path, without a trailing annotation or a line anchor, equals a changed path or its trailing path segments
     (`qclose/SKILL.md` matches `shared/skills/qclose/SKILL.md`, never `shared/skills/qdev/SKILL.md`, and
-    `done.md` never matches `notdone.md`). A brace set matches on any of its expansions."""
+    `done.md` never matches `notdone.md`). A brace set matches on any of its expansions. A path holding
+    spaces matches whole before a trailing annotation is cut at the first space."""
+    paths = [c for c in changed.split("\n") if c]
+    # A path with spaces is first tried whole (only its line anchor removed); cutting at the first
+    # whitespace is the fallback that drops a trailing annotation ("AGENTS.md § Section").
+    whole = RE_LINE_ANCHOR.sub("", target, count=1)
+    if whole.startswith("./"):
+        whole = whole[2:]
+    if any(c == whole or c.endswith("/" + whole) for c in paths):
+        return True
     clean = RE_WS_TAIL.sub("", target, count=1)
     clean = RE_LINE_ANCHOR.sub("", clean, count=1)
     if clean.startswith("./"):
@@ -262,7 +271,6 @@ def _doc_target_hit(target, changed):
         head, rest = clean.split("{", 1)
         mid, tail = rest.split("}", 1)
         alts = [head + alt + tail for alt in _ifs_comma_words(mid)]
-    paths = [c for c in changed.split("\n") if c]
     return any(c == a or c.endswith("/" + a) for a in alts for c in paths)
 
 
@@ -1061,7 +1069,7 @@ def build_case(case, root):
             _commit(repo, "docs(%s): add plan" % slug, [rp])
             _commit(repo, "feat(%s): phase 1 docs" % slug, ["done.md", "docs/plain.txt", "api.md",
                     "kiro_default.json", "shared/AGENTS.md", "Readme.md", "guide-été.md", "extra/first.md",
-                    "other/SKILL.md"])
+                    "other/SKILL.md", "tools/Install App.cmd"])
             _commit(repo, "docs(%s): phase 1 done" % slug)
         elif kind == "corrupt":
             # HEAD resolves, but its parent's object is gone: `git log` fails with exit 128.
@@ -1242,11 +1250,11 @@ CASES = [
         "CHECK\tdoc-updates\tWARN\tnot inside a git repository -- doc-updates skipped"], "pass=6 warn=2 fail=0"),
     _c("d3-d6-doc-updates", "git:docs:docs", ["--check-commits", "{plan}"], 0, [
         "CHECK\tcommit-pairing\tPASS\tevery code phase commit for 260212_QV_DOCS has a paired docs commit in " + WIN,
-        "CHECK\tdoc-updates\tWARN\tDocumentation Updates row target(s) absent from the plan's commits: README.md extra/second.md sub/SKILL.md (10 checked, 2 skipped); State not Complete - absent rows may belong to unimplemented phases"],
+        "CHECK\tdoc-updates\tWARN\tDocumentation Updates row target(s) absent from the plan's commits: README.md extra/second.md sub/SKILL.md (11 checked, 2 skipped); State not Complete - absent rows may belong to unimplemented phases"],
        "pass=7 warn=1 fail=0",
        "decisions 3 and 6 (the .sh also misses guide-été.md; the .ps1 also reads past ### Out of scope and matches README.md case-insensitively)"),
     _c("doc-updates-since", "git:docs:docs", ["--check-commits", "--doc-updates-since", "HEAD", "{plan}"], 0, [
-        "CHECK\tdoc-updates\tWARN\tDocumentation Updates row target(s) absent from the plan's commits: done.md docs/plain.txt api.md:102,148 kiro_default.{json,md} shared/AGENTS.md § Memory locations README.md guide-été.md extra/first.md extra/second.md sub/SKILL.md (10 checked, 2 skipped); State not Complete - absent rows may belong to unimplemented phases"],
+        "CHECK\tdoc-updates\tWARN\tDocumentation Updates row target(s) absent from the plan's commits: done.md docs/plain.txt api.md:102,148 kiro_default.{json,md} shared/AGENTS.md § Memory locations README.md guide-été.md extra/first.md extra/second.md tools/Install App.cmd:56 sub/SKILL.md (11 checked, 2 skipped); State not Complete - absent rows may belong to unimplemented phases"],
        "pass=7 warn=1 fail=0"),
     _c("doc-updates-fail-complete", "git:pair-window:complete", ["--check-commits", "{plan}"], 1, [
         "CHECK\tdoc-updates\tFAIL\tDocumentation Updates row target(s) absent from the plan's commits: missing.md (2 checked, 0 skipped)"],
