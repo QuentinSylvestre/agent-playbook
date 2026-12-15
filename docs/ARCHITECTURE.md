@@ -94,7 +94,7 @@ Lookup searches the configured repos before creation. When a new workspace needs
    - Decide and Apply write memory edits and propose governance changes at a gate.
 3. Guard scripts (`dream-sweep.py`, `dream-write.py`) bind every write to the snapshot, allow only
    known targets, refuse credentials, and commit by pathspec:
-   - user and project memory in the store repo;
+   - user and project memory in the owning store repo;
    - governance on the engine's `local-improvements` branch.
 4. You push, and merge `local-improvements` to `main`, or open a pull request upstream, when you
    choose.

@@ -54,15 +54,17 @@ links described under § SessionStart memory hook.
 
 ## Store repo on a new machine
 
-Workspace memory, plans and artifacts, and your user memory (`user/memory/`), live in
-a private git repo outside this one: the store repo, at the `stores=` path of
-`~/.agent-playbook/config` (default `~/.agent-playbook/stores`). Setup offers to clone
-yours from a URL or create a fresh one, and records the URL as `stores_url=`. Without
+Workspace memory, plans and artifacts, and your user memory, live in private git repos
+outside this one. Personal, at the `stores=` path of `~/.agent-playbook/config` (default
+`~/.agent-playbook/stores`), holds your user memory (`user/memory/`) and your personal and
+common workspaces. Clone each organization store to its own path and register it with
+setup's `--store` option (see Organization stores in README.md). Setup offers to clone
+Personal from a URL or create a fresh one, and records the URL as `stores_url=`. Without
 it the playbook's store resolver returns status `failed` with the message
 "store repo missing — clone it (see providers/claude/README.md)". To do it by hand:
 
 ```
-git clone <your store repo URL> ~/.agent-playbook/stores
+git clone <your Personal store repo URL> ~/.agent-playbook/stores
 ```
 
 then re-run setup, which links the config repo's `memory` to `user/memory/`.
@@ -226,7 +228,7 @@ full through two links setup makes (`inventory.tsv`):
 `~/.claude/rules/playbook-higher-order.md` to `memory/HIGHER_ORDER.md`. Claude
 Code loads every `~/.claude/rules/*.md` file whole at session start, links
 included (measured on Claude Code 2.1.322, 2026-11-12, with a 74 KB file). While
-the store repo holds no user memory yet, setup makes no link and says so, and it
+Personal holds no user memory yet, setup makes no link and says so, and it
 removes a link it made earlier that has nothing to point to any more.
 
 At each start, resume, `/clear` and compaction the hook injects:

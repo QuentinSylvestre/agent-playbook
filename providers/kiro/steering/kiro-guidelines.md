@@ -67,7 +67,7 @@ So: (a) on a root start of a store-backed workspace the project memory is usuall
 
 ## Wiring a Store-Backed Workspace into `kiro-cli`
 
-A workspace keeps its memory and its project files in the store repo (`~/.agent-playbook/stores`) instead of in the workspace; the store resolver finds it, or creates it, from the folder. The layout and the resolution contract are defined in `shared/skills/qdream/memory-rules.md § Workspace Store`. This section covers only how a Kiro session is told where that store is.
+A workspace keeps its memory and its project files in a store repo (Personal at `~/.agent-playbook/stores` by default, or a registered organization store) instead of in the workspace; the store resolver finds it, or creates it, from the folder. The layout and the resolution contract are defined in `shared/skills/qdream/memory-rules.md § Workspace Store`. This section covers only how a Kiro session is told where that store is.
 
 Kiro has no documented session scratchpad, so temporary files always go in the store scratch folder (`shared/skills/qdream/memory-rules.md § Store scratch folder`).
 
