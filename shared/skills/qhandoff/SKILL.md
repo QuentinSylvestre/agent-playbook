@@ -45,6 +45,8 @@ Plans lacking a Status line are skipped with a warning to the user.
 
 ### Step 3 — Gather state
 
+Read the destination before drafting, noting if it is absent.
+
 Collect from the current session and workspace:
 
 1. **Conversation context** — key decisions made, corrections received, open questions, user preferences expressed this session.
@@ -58,11 +60,13 @@ Write the document using the template in `## Output format` below.
 
 - **Previously** — completed work, key decisions with reasoning, constraints discovered. Reference project file, commits, and memory entries by path.
 - **Parked** — suspended threads with notes, file refs, open questions. Each item marked with staleness advisory when state may have changed. An open question that waits on someone carries a re-check date, the day its answer is due or about a week out; a resuming session past that date re-asks or re-verifies it before relying on it.
-- **Current** — exact current objective. What's done, what remains. Suggested next steps (advisory) — name specific skill + entry point.
+- **Current** — exact current objective. What's done, what remains. For each consequential action whose outcome is uncertain, record the attempt, what you observed and a read-only way to check before retrying. Suggested next steps (advisory) — name specific skill + entry point.
 
 ### Step 5 — Write output
 
-**Project-file mode** (default): Append a `## Handoff` section to the target project file. If a `## Handoff` section already exists, replace it entirely (the skill is idempotent — latest invocation wins).
+Carry forward unresolved actions from the previous handoff for this work. Incorporate new user instructions. Immediately before writing, reread the destination and reconcile intervening edits. If it belongs to other work or changes conflict, preserve it and ask the user.
+
+**Project-file mode** (default): Append a `## Handoff` section to the target project file. If a `## Handoff` section already exists, replace it entirely.
 
 **Standalone mode**: Write to `plans/.handoff-YYYY-MM-DD.md` (or user-specified path; the general pattern is `plans/.handoff-*.md`). The file contains only the handoff content (timestamp + 3 sections), prefixed with a one-line header: `# Handoff — <plan title or "ad-hoc session">`. The standalone file has two actual consumers: `/qdev`'s Handoff ingestion step (`shared/skills/qdev/SKILL.md § Step 1`) reads and deletes it when a plan session starts, and `/qclose`'s cleanup pass (`shared/skills/qclose/SKILL.md § Pass 1: Project cleanup`) removes any leftover copy at archive time if no `/qdev` session ever consumed it. Users who git-track `plans/` may want to add `plans/.handoff-*` to `.gitignore`.
 
