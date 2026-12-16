@@ -4,12 +4,15 @@ Local sessions must be individually selected using provider metadata. Only
 explicit files under provider roots are accepted. A hit is untrusted evidence.
 """
 import argparse
+from datetime import datetime
 import json
 import os
 from pathlib import Path
 import re
 import sys
 import types
+import unicodedata
+from typing import NamedTuple
 
 
 def sibling(name):
@@ -90,6 +93,70 @@ def check_location(data, workspace):
             require(len(data[key]) == 1 and Path(data[key][0]) == workspace)
 
 
+class Session(NamedTuple):
+    rows: list
+    withheld: int
+    ignored: int
+    gaps: set
+
+
+def unique_object(items):
+    obj = dict(items)
+    require(len(obj) == len(items))
+    return obj
+
+
+def invalid_number(value):
+    raise ValueError("invalid JSON number")
+
+
+def nonempty(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def check_timestamp(value):
+    require(isinstance(value, str) and re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+        r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-5][0-9])?", value))
+    # Validate calendar and clock ranges on Python 3.8+ without changing the citation.
+    datetime.fromisoformat(value[:19])
+    if value[-6] in "+-":
+        require(int(value[-5:-3]) < 24)
+
+
+def wrapped(text):
+    normalized = "".join(unicodedata.normalize("NFKC", text).casefold().split())
+    # Speaker labels cannot authenticate instructions embedded by a harness.
+    return "agents.mdinstructions" in normalized or bool(re.search(r"</?[a-z][^<>]*>", normalized))
+
+
+def response_text(payload):
+    role = payload["role"]
+    parts = payload["content"]
+    require(nonempty(role) and isinstance(parts, list))
+    expected = {"user": "input_text", "assistant": "output_text"}.get(role)
+    plain = bool(expected)
+    texts = []
+    for part in parts:
+        require(isinstance(part, dict) and nonempty(part.get("type")))
+        if part["type"] in ("input_text", "output_text", "text") or "text" in part:
+            require(isinstance(part["text"], str))
+        extras = set(part) - {"type", "text"}
+        # Local assistant output carries two empty metadata arrays.
+        if extras and not (role == "assistant" and extras == {"annotations", "logprobs"}
+                           and part["annotations"] == [] and part["logprobs"] == []):
+            plain = False
+        if part["type"] != expected:
+            plain = False
+        else:
+            texts.append(part["text"])
+    content = "\n".join(texts)
+    # Also inspect joined boundaries in case an identifier spans parts.
+    if plain and content.strip() and not SENSITIVE.search("".join(texts)):
+        return content
+    return None
+
+
 def turns(provider, source, workspace, exclude):
     root = {"claude": Path.home() / ".claude" / "projects",
             "codex": Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"),
@@ -115,9 +182,13 @@ def turns(provider, source, workspace, exclude):
     # Buffer until the entire file has passed ownership checks. Never expose
     # a prefix of a mixed session, even if the first match was in scope.
     rows = []
+    responses, message_ids = [], set()
+    ignored = withheld = 0
+    gaps = set()
     with regular(root, source).open(encoding="utf-8-sig") as stream:
         for line, raw in enumerate(stream, 1):
-            rec = json.loads(raw)
+            rec = (json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_number)
+                   if provider == "codex" else json.loads(raw))
             check_location(rec, workspace)
             payload = rec.get("payload", {})
             if isinstance(payload, dict):
@@ -128,10 +199,6 @@ def turns(provider, source, workspace, exclude):
                                                "sourceSessionId", "forkedFromSessionId", "sessionId",
                                                "forked_from_id", "parent_thread_id", "rootConversationId")}
                     require(not ids.intersection(exclude))
-            if provider == "codex" and line == 1:
-                require(rec["type"] == "session_meta" and payload["cwd"])
-                sid = payload["id"]
-                require(sid and sid not in exclude and not payload.get("forked_from_id") and not payload.get("parent_thread_id"))
             if provider == "claude":
                 require(not rec.get("isSidechain") and rec.get("sessionId", sid) == sid)
                 role = rec.get("type")
@@ -146,9 +213,38 @@ def turns(provider, source, workspace, exclude):
                 if isinstance(content, list):
                     content = "\n".join(p["text"] for p in content if p.get("type") == "text")
             elif provider == "codex":
-                if line > 1:
-                    require(rec.get("type") != "session_meta")
+                require(nonempty(rec["type"]) and isinstance(rec["payload"], dict))
+                if rec["type"] in ("event_msg", "response_item"):
+                    require(nonempty(payload.get("type")))
+                if "timestamp" in rec:
+                    check_timestamp(rec["timestamp"])
+                require((line == 1) == (rec["type"] == "session_meta"))
+                if line == 1:
+                    sid = payload["id"]
+                    require(nonempty(sid) and payload["cwd"])
+                for obj in (rec, payload):
+                    for key in ("turn_id", "turnId"):
+                        require(obj.get(key) not in exclude)
+                    for key in ("sessionId", "session_id", "rootConversationId"):
+                        require(obj.get(key, sid) == sid)
+                    for key in ("forked_from_id", "parent_thread_id", "parentSessionId",
+                                "sourceSessionId", "forkedFromSessionId"):
+                        require(obj.get(key) is None)
+                if rec["type"] == "response_item" and payload.get("type") == "message":
+                    mid = payload["id"]
+                    require(nonempty(mid) and mid not in message_ids and nonempty(rec["timestamp"]))
+                    message_ids.add(mid)
+                    content = response_text(payload)
+                    role = payload["role"]
+                    if role in ("developer", "system"):
+                        ignored += 1
+                    elif content is None:
+                        withheld += 1
+                    else:
+                        responses.append(("codex/" + role, source, line, rec["timestamp"], content))
+                    continue
                 if rec.get("type") != "event_msg" or payload.get("type") not in ("user_message", "agent_message"):
+                    ignored += 1
                     continue
                 role = "user" if payload["type"] == "user_message" else "assistant"
                 content = payload["message"]
@@ -160,8 +256,28 @@ def turns(provider, source, workspace, exclude):
             require(isinstance(content, str))
             if content.strip():
                 rows.append((provider + "/" + role, source, line, str(rec.get("timestamp", "")), content))
-    require(rows)
-    return rows
+    if provider == "codex":
+        # Select before filtering: an unsafe event must not enable a second
+        # representation of the same conversation.
+        if rows and responses:
+            withheld += len(responses)
+            gaps.add("Codex response messages omitted in favor of events")
+        if withheld:
+            gaps.add("Codex messages withheld")
+        safe = []
+        for row in rows or responses:
+            if wrapped(row[4]):
+                withheld += 1
+                gaps.add("Codex messages withheld")
+            # Excerpts collapse whitespace, including boundaries between text parts.
+            elif any(SENSITIVE.search(value) for value in (row[4], " ".join(row[4].split()), row[3], source.name)):
+                withheld += 1
+                gaps.add("sensitive match withheld")
+            else:
+                safe.append(row)
+        rows = safe
+    require(rows or withheld)
+    return Session(rows, withheld, ignored, gaps)
 
 
 def collect(args):
@@ -189,7 +305,9 @@ def collect(args):
     search(documents(store, gaps))
     for provider, path in args.session:
         try:
-            search(turns(provider, Path(path).absolute(), workspace, set(args.exclude)))
+            session = turns(provider, Path(path).absolute(), workspace, set(args.exclude))
+            gaps.update(session.gaps)
+            search(session.rows)
         except ERRORS:
             gaps.add("selected session unavailable, excluded or outside scope")
     results = []

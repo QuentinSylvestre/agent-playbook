@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).with_name("recall-history.py").resolve()
 RESOLVER = runpy.run_path(str(SCRIPT))["resolver"]
@@ -14,13 +15,14 @@ AUDIT = """
 import os, runpy, sys
 import tempfile
 tempfile.gettempdir()
+audit_log = open('opened.txt', 'w', encoding='utf-8')
 def audit(event, args):
     if event == 'open':
         path, _, flags = args
         if not isinstance(path, int):
             if flags & (os.O_RDWR | os.O_WRONLY | os.O_CREAT | os.O_TRUNC):
                 raise AssertionError('unexpected write')
-            print(os.fsdecode(path), file=sys.stderr)
+            print(os.fsdecode(path), file=audit_log)
     elif event in ('os.remove','os.rename','os.mkdir','os.rmdir'):
         raise AssertionError(event)
 sys.addaudithook(audit)
@@ -33,6 +35,13 @@ def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def response(mid, role, *parts):
+    kind = "output_text" if role == "assistant" else "input_text"
+    content = [dict(type=kind, text=p) if isinstance(p, str) else p for p in parts]
+    return dict(type="response_item", timestamp="2026-12-08T11:20:31Z",
+                payload=dict(type="message", id=mid, role=role, content=content))
 
 
 class History(unittest.TestCase):
@@ -66,14 +75,16 @@ class History(unittest.TestCase):
         project.mkdir(exist_ok=True)
         write(folder / "STORE", RESOLVER.store_text(RESOLVER.identity(str(project)).path))
 
-    def query(self, *opts, code=0):
+    def query(self, *opts, code=0, term="aurora"):
         proc = subprocess.run([sys.executable, "-I", "-c", AUDIT, str(SCRIPT), "--workspace",
-                               str(self.workspace), *map(str, opts), "aurora"],
+                               str(self.workspace), *map(str, opts), term],
                               capture_output=True, text=True, env=self.env, cwd=self.root)
         self.assertEqual(proc.returncode, code, proc.stderr[-600:])
-        self.assertNotIn(str(self.decoy), proc.stderr)
+        self.opened = (self.root / "opened.txt").read_text(encoding="utf-8")
+        self.assertNotIn(str(self.decoy), self.opened)
+        if "--session" in opts:
+            self.assertEqual(proc.stderr, "")
         self.assertNotIn("decoy", proc.stdout)
-        self.opened = proc.stderr
         return proc.stdout
 
     def test_stores(self):
@@ -139,6 +150,104 @@ class History(unittest.TestCase):
         self.assertIn("reversed", data)
         self.assertNotIn("hunter", data)
         self.assertNotIn("aurora raw", data)
+
+    def rollout(self, *records, name="one"):
+        header = dict(type="session_meta", payload=dict(id=name, cwd=str(self.workspace)))
+        return write(self.root / ".codex/sessions" / ("rollout-" + name + ".jsonl"),
+                     "\n".join(r if isinstance(r, str) else json.dumps(r) for r in (header, *records)))
+
+    def codex_hits(self, file, *args, **kwargs):
+        data = json.loads(self.query("--session", "codex", file, *args, **kwargs))
+        self.gaps = data["gaps"]
+        return [h for h in data["hits"] if h["kind"].startswith("codex/")]
+
+    def test_response_only(self):
+        user = response("first", "user", "aurora plain", "second part")
+        answer = response("second", "assistant", dict(type="output_text", text="aurora answer",
+                                                     annotations=[], logprobs=[]))
+        file = self.rollout(user, response("dev", "developer", "aurora decoy"), answer,
+                            response("third", "user", "aurora plain", "second part"),
+                            dict(type="response_item", payload=dict(type="agent_message", message="aurora decoy")),
+                            dict(type="response_item", payload=dict(type="function_call_output", output="aurora decoy")))
+        self.assertEqual(self.codex_hits(file), [
+            dict(source=str(file), line=n, timestamp=user["timestamp"], score=1, kind="codex/" + role,
+                 excerpt=excerpt) for n, role, excerpt in (
+                     (2, "user", "aurora plain second part"), (4, "assistant", "aurora answer"),
+                     (5, "user", "aurora plain second part"))])
+        self.assertEqual(self.codex_hits(file, term="absent"), [])
+        for excluded in ("first", "one"):
+            self.assertEqual(self.codex_hits(file, "--exclude", excluded, code=2), [])
+
+    def test_codex_withheld(self):
+        user = response("u", "user", "aurora plain")
+        answer = response("a", "assistant", "aurora answer")
+        image = response("i", "user", "aurora decoy", dict(type="input_image", image_url="data:"))
+        file = self.rollout(user, image)
+        self.assertEqual([h["line"] for h in self.codex_hits(file, code=2)], [2])
+        messages = [user, image, answer, response("d", "developer", "aurora decoy"),
+                    response("sec", "user", "aurora decoy", "password=hunter"),
+                    response("split", "user", "aurora private", "key material"),
+                    response("other", "assistant", dict(type="input_text", text="aurora decoy")),
+                    response("meta", "assistant", dict(type="output_text", text="aurora decoy",
+                                                       annotations=["uncertain"], logprobs=[])),
+                    response("unknown", "assistant", dict(type="audio"))]
+        for role in ("user", "assistant"):
+            for marker in ("# AGENTS.md instructions for job", "<environment_context>", "<task-notification>",
+                           "<skill>", "<unknown_wrapper>"):
+                for parts in (("  " + marker + " aurora decoy",), ("aurora decoy " + marker,),
+                              ("aurora decoy", marker), ("aurora decoy " + marker[:6], marker[6:])):
+                    messages.append(response(str(len(messages)), role, *parts))
+        self.rollout(*messages)
+        self.assertEqual([h["line"] for h in self.codex_hits(file, code=2)], [2, 4])
+        with patch.dict(os.environ, CODEX_HOME=self.env["CODEX_HOME"]):
+            session = runpy.run_path(str(SCRIPT))["turns"]("codex", file, self.workspace, set())
+        self.assertEqual([r[2] for r in session.rows], [2, 4])
+        self.assertEqual((session.withheld, session.ignored), (46, 2))
+
+    def test_codex_mixed_and_ranking(self):
+        event = dict(type="event_msg", payload=dict(type="agent_message", message="aurora answer"))
+        file = self.rollout(response("a", "assistant", "aurora answer"), event,
+                            response("b", "user", "aurora decoy"))
+        self.assertEqual([h["line"] for h in self.codex_hits(file, code=2)], [3])
+        self.assertIn("Codex response messages omitted in favor of events", self.gaps)
+        event["payload"]["message"] = "<task-notification>aurora decoy"
+        self.assertEqual(self.codex_hits(self.rollout(event, response("b", "user", "aurora decoy")), code=2), [])
+        file = self.rollout(*(response(str(i), "assistant", "aurora") for i in range(6)))
+        other = self.rollout(*(response(str(i), "user", "aurora") for i in range(4)), name="two")
+        args = other, "--session", "codex", file
+        self.assertEqual([h["line"] for h in self.codex_hits(*args, code=2)], [2, 3, 4, 5, 6, 7, 2, 3])
+        self.assertEqual(len(self.codex_hits(*args, "--deep")), 10)
+
+    def test_codex_late_failure(self):
+        first = response("u", "user", "aurora plain")
+        self.assertEqual(len(self.codex_hits(self.rollout(first), "--exclude", "copied")), 1)
+        ignored = dict(type="response_item", payload=dict(type="reasoning"))
+        duplicate = '{"type":"response_item","payload":{"type":"reasoning",%s}}'
+        for late in (
+            dict(ignored, cwd=str(self.root)), dict(ignored, payload=dict(type="reasoning", id="copied")),
+            dict(ignored, turn_id="copied"), dict(ignored, turnId="copied"),
+            dict(ignored, payload=dict(type="reasoning", turn_id="copied")),
+            dict(ignored, payload=dict(type="reasoning", turnId="copied")),
+            dict(ignored, payload={}), dict(ignored, payload=dict(type=" ")),
+            dict(type="event_msg", payload=dict(type=2)), dict(type="event_msg", payload={}),
+            dict(ignored, timestamp=dict(text="aurora decoy")), dict(ignored, timestamp="arbitrary"),
+            dict(ignored, timestamp="2026-02-30T00:00:00Z"),
+            dict(ignored, timestamp="2026-12-08T00:00:00+25:00"),
+            dict(ignored, parentUuid="copied"), dict(ignored, payload=dict(type="reasoning", parent_thread_id="fork")),
+            dict(ignored, sessionId="conflict"), dict(ignored, forked_from_id="fork"),
+            dict(type="session_meta", payload=dict(id="one", cwd=str(self.workspace))),
+            first, response("", "user", "aurora decoy"), response("x", "user", None),
+            response("x", "user", dict(type="input_text", text=2)),
+            dict(first, payload=dict(first["payload"], id="x", content="aurora decoy")),
+            dict(ignored, payload=[]), [], '{"aurora decoy":', duplicate % '"number":NaN',
+            duplicate % ('"cwd":"wrong","cwd":' + json.dumps(str(self.workspace))),
+            duplicate % '"id":"copied","id":"safe"', duplicate % '"nested":{"x":1,"x":2}',
+            '{"type":"response_item","payload":{"id":"copied"},"payload":{"type":"reasoning"}}',
+        ):
+            with self.subTest(late=late):
+                file = self.rollout(first, late)
+                self.assertEqual(self.codex_hits(file, "--exclude", "copied", code=2), [])
+                self.assertEqual(self.gaps, ["selected session unavailable, excluded or outside scope"])
 
     def test_kiro(self):
         folder = self.root / ".kiro/sessions/job/sess_one"
