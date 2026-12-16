@@ -5472,6 +5472,33 @@ def impact_actions(run, queue, preview, initial, refs):
             if r.get("file") and impact_key(r) in actions}
 
 
+def impact_headings(path):
+    """Only a readable, structurally recognizable source can establish absence."""
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        return None
+    if "\x00" in text or "\ufffd" in text:
+        return None
+    parser = dm.memory_entries()
+    sections = [name for name, _ in parser.sections(text)]
+    if not any("## " + name in dm.TYPE_SECTIONS for name in sections):
+        return None
+    fence = None
+    for line in text.splitlines():
+        marker = parser.FENCE_RE.match(line)
+        if marker:
+            if fence is None:
+                fence = marker.group(1)
+            elif fence == marker.group(1):
+                fence = None
+        elif not fence and re.match(r"^#{2,3}(?!#)(?! +\S)", line):
+            return None
+    if fence:
+        return None
+    return [heading for heading, _ in dm.parse_entries(text)]
+
+
 def impact_observed(run, refs):
     """A missing file is indeterminate. Only a checked file with no matching entry proves loss."""
     cache, result = {}, {}
@@ -5480,7 +5507,7 @@ def impact_observed(run, refs):
             continue
         _, path = check_target(run, ref["file"], "memory")
         if path not in cache:
-            cache[path] = file_headings(path)[1]
+            cache[path] = impact_headings(path)
         headings = cache[path]
         if headings is None or headings.count(ref["heading"]) > 1:
             result[pointer] = "indeterminate"
@@ -5498,7 +5525,8 @@ def impact_lines(basis, actions, observed=None, nodes=None):
         if nodes is not None and nodes.get(name) != pointers:
             details.append("%s: node removed or support changed; comparison indeterminate" % name)
             continue
-        resolved = [p for p in pointers if basis["refs"][p]["status"] == "resolved"]
+        # Count distinct evidence even if the original node repeated a pointer.
+        resolved = [p for p in dict.fromkeys(pointers) if basis["refs"][p]["status"] == "resolved"]
         unknown = any(basis["refs"][p]["status"] == "indeterminate" for p in pointers)
         changes, mismatch, count = [], False, len(resolved)
         for p in resolved:
@@ -6985,6 +7013,25 @@ def _unit_prune_and_subsumption(root, home, ctx):
         fails.append("late salvage rename missing from conditional loss")
     if impact_options({"kind": "governance", "variant": "promotes"}) != "Apply":
         fails.append("approved promotion not counted as removal")
+    probe = root / "impact-encoding.md"
+    if impact_headings(probe) is not None:
+        fails.append("missing impact file treated as readable")
+    for raw in (b"## Feedback\n### bad\xff", b"", b"plain text", b"## Feedback\n###bad",
+                b"## Decision\n```\n### hidden", b"## Pattern\n\x00"):
+        probe.write_bytes(raw)
+        if impact_headings(probe) is not None:
+            fails.append("invalid impact file treated as readable: %r" % raw)
+    probe.write_bytes(b"## Feedback\n")
+    if impact_headings(probe) != []:
+        fails.append("empty valid type section should establish absence")
+    repeated = {"nodes": {"N": ["a", "b", "b"]},
+                "refs": {x: {"status": "resolved"} for x in ("a", "b")}}
+    for observed in (None, {"a": "confirmed-absent"}):
+        if "N: 2 → 1 confirmed" not in str(impact_lines(repeated, {"a": ["P01"]}, observed)):
+            fails.append("duplicate pointers inflated remaining support")
+    if "only uncertain support" not in str(impact_lines(
+            repeated, {}, {"a": "confirmed-absent", "b": "indeterminate"})):
+        fails.append("unreadable evidence treated as confirmed absence")
     fixture = {"nodes": {"N": ["a"]}, "refs": {"a": {"status": "resolved"}}}
     if impact_lines(fixture, {}) or "unexpected loss" not in str(impact_lines(fixture, {}, {"a": "confirmed-absent"})):
         fails.append("unchanged and unexpected removal must differ")
