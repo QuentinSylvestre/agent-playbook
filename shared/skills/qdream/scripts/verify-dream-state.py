@@ -115,21 +115,19 @@ def _require_venv(script):
     stdlib only) before any other sibling script is imported, so a broken sibling cannot hide the guard;
     if even that load fails it exits 2 with "venv self-check unavailable". The check itself lives only in
     venv-selfcheck.py. Not called at import: the hook imports some of these files."""
-    import importlib.util
+    import types
     path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "venv-selfcheck.py")
     name = os.path.basename(script or __file__)
-    saved = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
     try:
-        spec = importlib.util.spec_from_file_location("venv_selfcheck", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        with open(path, "rb") as fh:
+            src = fh.read()
+        mod = types.ModuleType("venv_selfcheck")
+        mod.__file__ = path
+        exec(compile(src, path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         sys.stderr.write("%s: guard did not run: venv self-check unavailable (%s: %s)\n"
                          % (name, type(exc).__name__, exc))
         sys.exit(2)
-    finally:
-        sys.dont_write_bytecode = saved
     mod.require(script or __file__)
 # --- end venv guard stub ---
 
@@ -689,10 +687,10 @@ def check(path, baseline=""):
     if sv >= 2:
         allowed_top |= set(V2_ONLY_KEYS)
     if sv >= 3:
-        allowed_top |= set(V3_ONLY_KEYS) | {SINGLETON_KEY, SIMILAR_KEY}
+        allowed_top |= set(V3_ONLY_KEYS) | {SINGLETON_KEY, SIMILAR_KEY, "conflict_edit_receipts"}
     top_ok = True
     for k in sorted(set(data.keys()) - allowed_top):
-        if k in V3_ONLY_KEYS or k in (SINGLETON_KEY, SIMILAR_KEY):
+        if k in V3_ONLY_KEYS or k in (SINGLETON_KEY, SIMILAR_KEY, "conflict_edit_receipts"):
             c.fail('v%d file carries v3 section "%s" (half-migrated write?)' % (sv, k))
         elif k in V2_ONLY_KEYS:
             c.fail('v1 file carries v2 section "%s" (half-migrated write?)' % k)
@@ -701,6 +699,12 @@ def check(path, baseline=""):
         top_ok = False
     if top_ok:
         c.ok("top-level keys")
+    if "conflict_edit_receipts" in data and sv >= 3:
+        rows = data["conflict_edit_receipts"]
+        if not isinstance(rows, dict) or any(
+                not isinstance(x, str) or not re.fullmatch(r"[0-9a-f]{64}", x)
+                for pair in rows.items() for x in pair):
+            c.fail("conflict_edit_receipts requires SHA-256 keys and values")
 
     if SINGLETON_KEY in data and sv >= 3:
         c.check_array(data, SINGLETON_KEY, {"target", "gist", "sessions", "first_seen", "last_seen"},
@@ -901,6 +905,16 @@ def selftest():
     import tempfile
     tmp = tempfile.mkdtemp(prefix="vds-git-")
     try:
+        proof_path = os.path.join(tmp, "private-state.json")
+        with open(vpath, encoding="utf-8") as fp:
+            state = json.load(fp)
+        for label, proof, code in (("exact hashes", {"a" * 64: "b" * 64}, 0),
+                                   ("unbound value", {"a" * 64: "draft"}, 1),
+                                   ("unbound key", {"entry": "b" * 64}, 1)):
+            with open(proof_path, "w", encoding="utf-8") as fp:
+                json.dump(dict(state, conflict_edit_receipts=proof), fp)
+            rc, out, err = check(proof_path)
+            chk("conflict edit receipt: " + label, rc == code, repr(out))
         for label, rel in (("config repo", LIVE_REL_PATH), ("store repo", STORE_REL_PATH),
                            ("other path", "elsewhere/.dream-state.json")):
             repo = os.path.join(tmp, label.replace(" ", "-"))

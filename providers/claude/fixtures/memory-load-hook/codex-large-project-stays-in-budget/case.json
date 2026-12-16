@@ -1,0 +1,19 @@
+{
+  "description": "A project tier larger than Codex's hook budget goes out as a heading index, and the whole text stays under 9,500 characters, inside the about 10 KB Codex keeps (measured on Codex 0.177.1), whatever CODEX_CAP says.",
+  "max_len": 9500,
+  "contains": [
+    "heading index only, the file is over the hook budget; read it in full:",
+    "- Store-side entry",
+    "Codex keeps only about 10 KB of this hook's text: read each memory file listed above as a heading index"
+  ],
+  "absent": [
+    "PROJBODYSENTINEL",
+    "USERBODYSENTINEL",
+    "HOBODYSENTINEL",
+    "delivered in full"
+  ],
+  "cwd": "{{ROOT}}/proj",
+  "config_repo": "{{ROOT}}/cfg",
+  "store_repo": "stores",
+  "harness": "codex"
+}

@@ -33,6 +33,7 @@ boundary line
 | `README.md` | the diff holds Readme.md: case-sensitive | 1 |
 | `guide-été.md` | non-ASCII name | 1 |
 | `extra/first.md`, `extra/second.md` | two files in one row: each is a target | 1 |
+| `tools/Install App.cmd:56` | a path with spaces and a line anchor | 1 |
 | `sub/SKILL.md` | only other/SKILL.md changed: a basename alone is no match | 1 |
 | `wiki/External.md` | external wiki | doc-table-only |
 | Team wiki | no file target | 1 |

@@ -126,6 +126,7 @@ from the repo root.
 | A file of yours changed after setup | `<file>.bak` beside it | Setup moved your version there. Copy back what you need. |
 | `ORPHAN ... foreign` | verify-deployment | A file setup did not write. Delete it yourself if you no longer need it. |
 | Claude sessions start without memory | `providers/claude/settings-entries.py check` | Run setup at a terminal and accept the memory hook entry. |
+| Codex sessions start without memory | `providers/codex/codex-entries.py check` | Run setup at a terminal and accept the memory hook, then start `codex` once and approve the hook. |
 
 **Client load check.** `verify-deployment` proves a skill file is where setup put it.
 `verify-client-load.py` asks each client whether it lists the skill, with a read-only command that
@@ -152,9 +153,9 @@ When the installed version differs from the ledger's, the line says so and the c
 | Memory | `/qdream` (the consolidation sweep), `/qmemory-eval` (memory health metrics), `/qextract` (mine an article or repo for playbook improvements) |
 | Delegation | `/qclaude-delegate`, `/qkiro-delegate` (hand a well-specified task to another agent and verify it), `/qauto-research` (autonomous experiment loop) |
 | Output | `/qexplain-change` (HTML review brief of a diff: brief, optional walkthrough, D2 maps with tours, file summary, diff review with word-level marks, syntax colours, changed functions and their callers; the reader comments on the page, its diagrams and their sources, edits a diagram's source, copies the feedback for any agent or saves the comments into the page file, and replies in threads with the agent), `/qvisualize` (interactive charts and diagrams), `/qdocument-interaction` (Word, PDF, PowerPoint, Excel), `/qicon-design` |
-| Maintenance | `/qconfig-sync` (pull, verify the deployment, push), `/qutilities-disk-cleanup` |
+| Maintenance | `/qconfig-sync` (pull, verify the deployment, push), `/qwire-governance` (make a workspace's governance and memory load the same in Kiro, Claude Code, Codex and Gemini CLI), `/qutilities-disk-cleanup` |
 
-Kiro also gets `/qwire-governance`, `/qrecover-file`, `/qfewer-permission-prompts` and `/qslidedeck` (self-contained HTML slide decks with scripted layout checks).
+Kiro also gets `/qrecover-file`, `/qfewer-permission-prompts` and `/qslidedeck` (self-contained HTML slide decks with scripted layout checks).
 
 ## How it fits together
 
@@ -209,8 +210,8 @@ More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the vocabulary in
 | Provider | Instructions | Skills | Extras |
 |---|---|---|---|
 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | statusline, sounds, SessionStart memory hook (setup offers the `settings.json` entries: [providers/claude/README.md](providers/claude/README.md)) |
-| Codex | `~/.codex/AGENTS.md` | `~/.codex/skills/` | |
-| Gemini CLI | `~/.gemini/GEMINI.md` | `~/.gemini/skills/` | |
+| Codex | `~/.codex/AGENTS.md` | `~/.codex/skills/` | SessionStart memory hook and `CLAUDE.md` fallback (setup offers both: [providers/codex/governance-wiring.md](providers/codex/governance-wiring.md)) |
+| Gemini CLI | `~/.gemini/GEMINI.md` | `~/.gemini/skills/` | setup offers `AGENTS.md` and `CLAUDE.md` as context file names ([providers/gemini/governance-wiring.md](providers/gemini/governance-wiring.md)) |
 | Kiro (CLI and IDE) | steering in `~/.kiro/steering/` | `~/.kiro/skills/` | `kiro_default` agent, settings seeds ([providers/kiro/README.md](providers/kiro/README.md)) |
 
 Windows is the main platform and Linux is supported. The scripts and their selftests run on both in CI, but a full `/qdream` sweep has been exercised on Windows only. macOS is untested: setup should work there, but expect rough edges. Kiro and Windows get the most day-to-day use.

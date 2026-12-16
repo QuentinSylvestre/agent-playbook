@@ -5,7 +5,7 @@ Setup symlinks the Claude Code scripts, but they only run once ~/.claude/setting
 Claude Code rewrites that file itself, so it is not tracked and is never rendered from a template.
 
 Usage:
-  settings-entries.py check [--home DIR]   Report three groups. Read-only. /qconfig-sync Step 3 runs this.
+  settings-entries.py check [--home DIR]   Report four groups. Read-only. /qconfig-sync Step 3 runs this.
   settings-entries.py offer --home DIR     Ask once per missing group, then merge the accepted ones.
                                            Setup runs this at a terminal. Writes nothing without a person.
   settings-entries.py remove --home DIR    Remove the playbook's entries. Setup's uninstall runs this.
@@ -18,7 +18,15 @@ Groups, and what `check` says when one is missing:
   memory-hook  SessionStart runs memory-load-hook   WARN: session memory silently disappears without it
   status-line  statusLine runs statusline-command   INFO: a personal choice
   sounds       Notification or Stop runs notify     INFO: a personal choice
+  agents-md    Project instructions loads AGENTS.md  WARN: Claude Code skips AGENTS.md wherever a CLAUDE.md
+               beside CLAUDE.md (pluginConfigs           is in the folder or above, and every nested AGENTS.md
+               "cc-plugin-agents-md@builtin"             below a root CLAUDE.md (Claude Code 2.1.346 docs and a
+               options.instructionFiles =                headless probe, 2026-12-11)
+               "claude-md-and-agents-md")
 
+An agents-md value other than the playbook's, of any type, is the user's own choice: OK, never replaced.
+remove leaves the agents-md value, the playbook's included, and says so: nothing records whether setup
+added it or the user did.
 An entry counts as present when its command names the script, whatever its form, so an older form or a
 dropped matcher is not flagged. remove is stricter: it takes only a command naming a playbook script by its
 exact filename under a .claude folder, so a similarly named script of the user's survives. Both settings.json
@@ -56,6 +64,8 @@ SOUND_MARK = "notify-command"
 OURS_RE = re.compile(r"\.claude[\\/](memory-load-hook\.(ps1|py)|statusline-command\.sh|notify-command\.ps1)(?=$|[\"'\s])")
 DEPLOYED_FILES = ("memory-load-hook.ps1", "memory-load-hook.py", "statusline-command.sh", "notify-command.ps1")
 MEMORY_MATCHER = "startup|resume|clear|compact"
+AGENTS_PLUGIN = "cc-plugin-agents-md@builtin"
+AGENTS_VALUE = "claude-md-and-agents-md"
 README = "providers/claude/README.md"
 
 
@@ -66,21 +76,19 @@ def _require_venv(script):
     stdlib only) before any other sibling script is imported, so a broken sibling cannot hide the guard;
     if even that load fails it exits 2 with "venv self-check unavailable". The check itself lives only in
     venv-selfcheck.py. Not called at import: the hook imports some of these files."""
-    import importlib.util
+    import types
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "shared", "skills", "qdream", "scripts", "venv-selfcheck.py")
     name = os.path.basename(script or __file__)
-    saved = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
     try:
-        spec = importlib.util.spec_from_file_location("venv_selfcheck", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        with open(path, "rb") as fh:
+            src = fh.read()
+        mod = types.ModuleType("venv_selfcheck")
+        mod.__file__ = path
+        exec(compile(src, path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         sys.stderr.write("%s: guard did not run: venv self-check unavailable (%s: %s)\n"
                          % (name, type(exc).__name__, exc))
         sys.exit(2)
-    finally:
-        sys.dont_write_bytecode = saved
     mod.require(script or __file__)
 # --- end venv guard stub ---
 
@@ -140,8 +148,28 @@ def status_state(data):
     return "ours" if isinstance(entry, dict) and STATUS_MARK in hook_text(entry) else "custom"
 
 
+def agents_value(data):
+    """-> the Project instructions value in parsed settings, of any type, or None when unset."""
+    node = data
+    for key in ("pluginConfigs", AGENTS_PLUGIN, "options", "instructionFiles"):
+        node = node.get(key) if isinstance(node, dict) else None
+    return node
+
+
+def agents_state(files):
+    """-> 'ours', 'custom' or None."""
+    state = None
+    for data in files:
+        value = agents_value(data)
+        if value == AGENTS_VALUE:
+            return "ours"
+        if value is not None:
+            state = "custom"
+    return state
+
+
 def group_states(files):
-    """-> {memory, status, sounds} over the settings files' parsed contents."""
+    """-> {memory, status, sounds, agents} over the settings files' parsed contents."""
     status = None
     for data in files:
         status = status_state(data) or status
@@ -149,6 +177,7 @@ def group_states(files):
         "memory": any(has_hook(d, "SessionStart", MEMORY_MARK) for d in files),
         "status": status,
         "sounds": any(has_hook(d, "Notification", SOUND_MARK) or has_hook(d, "Stop", SOUND_MARK) for d in files),
+        "agents": agents_state(files),
     }
 
 
@@ -179,6 +208,15 @@ def check(home):
     status = {"ours": ("OK", "present"), "custom": ("OK", "your own status line")}.get(states["status"], ("INFO", "not set"))
     print("%s\tstatus-line\t%s" % (status[0], status[1]))
     print("OK\tsounds\tpresent" if states["sounds"] else "INFO\tsounds\tnot set")
+    if states["agents"] == "ours":
+        print("OK\tagents-md\tpresent")
+    elif states["agents"] == "custom":
+        print("OK\tagents-md\tyour own Project instructions setting")
+    elif IS_WINDOWS:
+        print("WARN\tagents-md\tnot set, so Claude Code skips AGENTS.md wherever a CLAUDE.md exists -- run setup "
+              "at a terminal to add it (%s)" % README)
+    else:
+        print("INFO\tagents-md\tnot set; add it by hand (%s)" % README)
     return 0
 
 
@@ -209,6 +247,13 @@ def add_group(data, group, home):
         _add_hook_group(data, "SessionStart", _hook_group(_ps_command(home, "memory-load-hook.ps1"), MEMORY_MATCHER))
     elif group == "status":
         data["statusLine"] = {"type": "command", "command": 'bash "%s/.claude/statusline-command.sh"' % home}
+    elif group == "agents":
+        plugins = data.setdefault("pluginConfigs", {})
+        entry = plugins.setdefault(AGENTS_PLUGIN, {}) if isinstance(plugins, dict) else None
+        options = entry.setdefault("options", {}) if isinstance(entry, dict) else None
+        if not isinstance(options, dict):
+            raise Refused("its pluginConfigs entry is not an object")
+        options["instructionFiles"] = AGENTS_VALUE
     elif group == "sounds":
         _add_hook_group(data, "Notification", _hook_group(
             _ps_command(home, "notify-command.ps1", " -Event permission"), "permission_prompt"))
@@ -319,6 +364,11 @@ def offer(home, ask=None, tty=None):
         questions.append(("status", what, jq))
     if not states["sounds"]:
         questions.append(("sounds", "the notification sounds", False))
+    if states["agents"] == "custom":
+        print("  KEPT: your own Project instructions setting")
+    elif states["agents"] is None:
+        questions.append(("agents", "Project instructions = CLAUDE.md and AGENTS.md, so Claude Code also loads "
+                          "AGENTS.md files beside a CLAUDE.md and below a root CLAUDE.md", True))
     if not questions:
         print("  OK: the Claude Code settings.json entries are present")
         return 0
@@ -369,6 +419,9 @@ def remove(home):
             print("  KEPT: ~/.claude/%s: %s" % (path.name, reason))
             continue
         print("  REMOVED: the playbook's entries from ~/.claude/%s (backup: %s)" % (path.name, backup.name))
+    if agents_state([load(p)[0] or {} for p in settings_paths(home)]) == "ours":
+        print("  NOTE: the Project instructions setting (AGENTS.md beside CLAUDE.md) stays in your Claude Code settings; "
+              "remove it with /config if Claude Code should stop loading AGENTS.md")
     return 0
 
 
@@ -400,13 +453,14 @@ def _read(home, name="settings.json"):
 
 
 def _answers(*replies):
+    """Answers in order; once they run out, every further question is declined."""
     queue = list(replies)
-    return lambda prompt: queue.pop(0)
+    return lambda prompt: queue.pop(0) if queue else "n"
 
 
 def _full_entries(home="C:/Users/alice"):
     data = {}
-    for group in ("memory", "status", "sounds"):
+    for group in ("memory", "status", "sounds", "agents"):
         add_group(data, group, home)
     return data
 
@@ -536,7 +590,7 @@ def _case_offer_never_replaces_status_line(home):
 
 def _case_offer_second_run_changes_nothing(home):
     _write(home, "settings.json", {})
-    _capture(offer, home, ask=_answers("y", "y", "y"), tty=True)
+    _capture(offer, home, ask=_answers("y", "y", "y", "y"), tty=True)
     before = (Path(home) / ".claude" / "settings.json").read_bytes()
     code, out = _capture(offer, home, ask=_answers(), tty=True)
     assert "OK: the Claude Code" in out and (Path(home) / ".claude" / "settings.json").read_bytes() == before, out
@@ -635,6 +689,57 @@ def _case_non_windows_memory_hook_is_not_warned(home):
     assert "WARN" not in out and "memory-hook" in out, out
 
 
+def _case_agents_missing_warns(home):
+    _deployed(home)
+    _write(home, "settings.json", {"model": "m"})
+    out = _capture(check, home)[1]
+    assert ("WARN\tagents-md" if IS_WINDOWS else "INFO\tagents-md") in out, out
+
+
+def _case_agents_present(home):
+    _deployed(home)
+    _write(home, "settings.json", _full_entries())
+    assert "OK\tagents-md\tpresent" in _capture(check, home)[1]
+
+
+def _case_agents_custom_kept(home):
+    _deployed(home)
+    custom = {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": "claude-md"}}}}
+    path = _write(home, "settings.json", custom)
+    out = _capture(check, home)[1]
+    assert "OK\tagents-md\tyour own" in out and "claude-md\n" not in out, out
+    before = path.read_bytes()
+    out = _capture(offer, home, ask=_answers("n", "n", "n"), tty=True)[1]
+    assert "KEPT: your own Project instructions" in out and path.read_bytes() == before, out
+    _capture(remove, home)
+    assert path.read_bytes() == before
+
+
+def _case_offer_adds_agents_beside_other_plugins(home):
+    _write(home, "settings.json", {"pluginConfigs": {"other@x": {"options": {"a": 1}}}})
+    _capture(offer, home, ask=_answers("n", "n", "n", "y"), tty=True)
+    data = _read(home)
+    assert data["pluginConfigs"]["other@x"] == {"options": {"a": 1}}, data
+    assert agents_value(data) == AGENTS_VALUE, data
+
+
+def _case_remove_leaves_agents_with_note(home):
+    _write(home, "settings.json", {"model": "m"})
+    _capture(offer, home, ask=_answers("n", "n", "n", "y"), tty=True)
+    before = _read(home)
+    assert agents_value(before) == AGENTS_VALUE
+    out = _capture(remove, home)[1]
+    assert _read(home) == before and "NOTE: the Project instructions setting" in out, out
+
+
+def _case_agents_non_string_is_users_own(home):
+    _deployed(home)
+    path = _write(home, "settings.json", {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": ["AGENTS.md"]}}}})
+    before = path.read_bytes()
+    out = _capture(offer, home, ask=_answers("n", "n", "n", "y"), tty=True)[1]
+    assert "KEPT: your own Project instructions" in out and path.read_bytes() == before, out
+
+
 def _case_remove_only_ours(home):
     data = _full_entries()
     data["model"] = "m"
@@ -665,7 +770,7 @@ def _case_remove_handles_the_forms_setup_and_readme_write(home):
     data["hooks"]["SessionStart"].append({"hooks": [{"command": "python3", "args": ["/h/.claude/memory-load-hook.py"]}]})
     _write(home, "settings.json", data)
     _capture(remove, home)
-    assert _read(home) == {}, _read(home)
+    assert _read(home) == {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": AGENTS_VALUE}}}}, _read(home)
 
 
 def _case_unencodable_value_changes_nothing(home):
@@ -682,14 +787,14 @@ def _case_unencodable_value_changes_nothing(home):
 def _case_remove_drops_empty_hooks_key_and_backs_up(home):
     _write(home, "settings.json", _full_entries())
     code, out = _capture(remove, home)
-    assert code == 0 and _read(home) == {} and "REMOVED" in out, out
+    assert code == 0 and _read(home) == {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": AGENTS_VALUE}}}} and "REMOVED" in out, out
     assert list((Path(home) / ".claude").glob("settings.json.bak-playbook-*"))
 
 
 def _case_remove_covers_local_settings(home):
     _write(home, "settings.local.json", _full_entries())
     _capture(remove, home)
-    assert _read(home, "settings.local.json") == {}
+    assert _read(home, "settings.local.json") == {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": AGENTS_VALUE}}}}
 
 
 def _case_remove_keeps_custom_status_line(home):

@@ -1,0 +1,18 @@
+{
+  "description": "When even the project tier alone does not fit, every tier is a heading index, and the read line still goes out.",
+  "cap": 2500,
+  "contains": [
+    "heading index only",
+    "- Store-side entry",
+    "Codex keeps only about 10 KB of this hook's text: read each memory file listed above as a heading index"
+  ],
+  "absent": [
+    "USERBODYSENTINEL",
+    "HOBODYSENTINEL",
+    "PROJBODYSENTINEL"
+  ],
+  "cwd": "{{ROOT}}/proj",
+  "config_repo": "{{ROOT}}/cfg",
+  "store_repo": "stores",
+  "harness": "codex"
+}

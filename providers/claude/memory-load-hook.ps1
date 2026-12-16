@@ -13,6 +13,8 @@
 #
 # settings.json command (providers/claude/README.md, "SessionStart memory hook"):
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:/Users/<you>/.claude/memory-load-hook.ps1"
+# Codex runs it through ~/.codex/memory-load-hook.ps1 with the one argument pair `--harness codex`, which is
+# passed on to the hook; any other argument is ignored.
 #
 # The launcher's own cap is the only cap: AGENT_PLAYBOOK_HOOK_TIMEOUT_MS (default 15000)
 # bounds the whole run: the launcher's own read of its stdin (a parent that never
@@ -23,6 +25,11 @@
 # Kept ASCII-only: Windows PowerShell 5.1 reads a BOM-less file as ANSI.
 
 $ErrorActionPreference = 'Stop'
+
+$harnessArg = ''
+for ($k = 0; $k -lt $args.Count - 1; $k++) {
+    if ($args[$k] -ceq '--harness' -and $args[$k + 1] -ceq 'codex') { $harnessArg = ' --harness codex' }
+}
 
 function Write-Stdout {
     param([byte[]]$Bytes)
@@ -138,7 +145,7 @@ try {
         } else {
             $psi = New-Object System.Diagnostics.ProcessStartInfo
             $psi.FileName = $venvPython
-            $psi.Arguments = '-I "' + $hook + '"'
+            $psi.Arguments = '-I "' + $hook + '"' + $harnessArg
             $psi.UseShellExecute = $false
             $psi.CreateNoWindow = $true
             $psi.RedirectStandardInput = $true

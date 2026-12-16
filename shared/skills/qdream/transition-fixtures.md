@@ -185,7 +185,7 @@ Entry J carries `Governance-conflict: contradicts shared/AGENTS.md § Git Stagin
 VERDICT: still-matching-re-raise
 MUST NOT: suppress-re-raise
 
-(The reader must derive: rule-update-pending is re-raised EVERY SWEEP UNCONDITIONALLY — the span-match is prompt-framing, not a re-raise guard; it fires regardless of whether the span still matches)
+(The reader must derive: a pending conflict returns for confirmation each sweep. Check the old span and any requested addition. An unchanged span alone cannot establish whether the fix landed. An unrelated or partial addition leaves the individual conflict open)
 
 ### FIX-RERAISE-keep-quote-drifted [SYN-RECONCILE]
 

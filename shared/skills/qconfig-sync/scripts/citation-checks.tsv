@@ -27,7 +27,7 @@ Exploration depth	Exploration depth	shared/skills/qexplore/shared.md	shared/skil
 Parallel Phase Annotation	Parallel Phase Annotation	shared/skills/qplan/TEMPLATES.md	shared/skills/qplan/SKILL.md
 QA Phase Annotation	QA Phase Annotation	shared/skills/qplan/TEMPLATES.md	shared/skills/qplan/SKILL.md
 Commit Conventions	Commit Conventions	shared/AGENTS.md	shared/skills/qdev/SKILL.md	shared/skills/qplan/SKILL.md	shared/skills/qclose/SKILL.md	shared/skills/qextract/references/playbook-map.md	shared/skills/qexplore/SKILL.md
-Doc & Test Guidelines	Doc & Test Guidelines	shared/skills/qplan/TEMPLATES.md	shared/skills/qplan/SKILL.md	shared/skills/qdev/SKILL.md	shared/skills/qreview/SKILL.md	shared/AGENTS.md	providers/kiro/skills/qwire-governance/SKILL.md	shared/skills/qextract/references/playbook-map.md	providers/kiro/steering/kiro-guidelines.md	shared/skills/qclose/SKILL.md
+Doc & Test Guidelines	Doc & Test Guidelines	shared/skills/qplan/TEMPLATES.md	shared/skills/qplan/SKILL.md	shared/skills/qdev/SKILL.md	shared/skills/qreview/SKILL.md	shared/AGENTS.md	shared/skills/qwire-governance/SKILL.md	shared/skills/qextract/references/playbook-map.md	providers/kiro/steering/kiro-guidelines.md	shared/skills/qclose/SKILL.md
 Structure Requires a Consumer	Structure Requires a Consumer	shared/AGENTS.md	shared/skills/qextract/references/playbook-map.md	shared/skills/qdream/sweep-orient.md	shared/skills/qdream/sweep-recovery.md	shared/skills/qdream/sweep-synthesize.md	shared/skills/qdream/memory-rules.md	shared/skills/qextract/SKILL.md
 Type Taxonomy	Type Taxonomy	shared/skills/qdream/memory-rules.md	shared/AGENTS.md	shared/skills/qdream/sweep-gather.md	shared/skills/qdream/sweep-synthesize.md	shared/skills/qdream/SKILL.md
 Type taxonomy	Type taxonomy	shared/AGENTS.md

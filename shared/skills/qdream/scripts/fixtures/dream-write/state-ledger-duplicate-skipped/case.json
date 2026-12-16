@@ -1,5 +1,5 @@
 {
-  "description": "A record whose episode key (outcome, sorted session ids, where) is already in the ledger is skipped even when its free-text `what` is reworded and its date differs (user decision 2026-10-14, \"1a\"); a resumed run appends nothing more.",
+  "description": "Two entries from one session survive. Rewording the event, adding a plan reference or replaying the batch appends no duplicate.",
   "now": "2026-10-12T12:00:00Z",
   "store_repo": "stores",
   "setup": [
@@ -59,7 +59,7 @@
     },
     {
       "write": {
-        "home/.agent-playbook/dream-work/handoff/ledger-inputs.json": "{\n  \"records\": [\n    {\n      \"what\": \"memory saved after a re-sweep: Keep commits small\",\n      \"where\": \"5e550000-0000-4000-8000-000000000001\",\n      \"when\": \"2026-10-12\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"user memory § Keep commits small\"\n      ]\n    },\n    {\n      \"what\": \"memory written: Alpha only\",\n      \"where\": \"5e550000-0000-4000-8000-000000000002\",\n      \"when\": \"2026-10-12\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"project memory ({ROOT}/proj/alpha) § Alpha only\"\n      ]\n    }\n  ]\n}\n"
+        "home/.agent-playbook/dream-work/handoff/ledger-inputs.json": "{\n  \"records\": [\n    {\n      \"what\": \"memory saved after a re-sweep: Keep commits small\",\n      \"where\": \"5e550000-0000-4000-8000-000000000001\",\n      \"when\": \"2026-10-12\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"user memory § Keep commits small\",\n        \"plan-b § Check\"\n      ]\n    },\n    {\n      \"what\": \"memory written: Alpha only\",\n      \"where\": \"5e550000-0000-4000-8000-000000000002\",\n      \"when\": \"2026-10-12\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"project memory ({ROOT}/proj/alpha) § Alpha only\"\n      ]\n    },\n    {\n      \"what\": \"memory written: Beta only\",\n      \"where\": \"5e550000-0000-4000-8000-000000000002\",\n      \"when\": \"2026-10-12\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"project memory ({ROOT}/proj/alpha) § Beta only\"\n      ]\n    }\n  ]\n}\n"
       }
     }
   ],
@@ -77,11 +77,11 @@
         "repo/memory/.dream-state.json"
       ],
       "stdout_contains": [
-        "1 appended, 1 already present",
+        "2 appended, 1 already present",
         "#1 (present), #2"
       ],
       "root_text": {
-        "repo/memory/.dream-state.json": "{\n  \"schema_version\": 3,\n  \"last_run\": \"2026-10-01T00:00:00Z\",\n  \"projects\": {\n    \"{ROOT}/proj/alpha\": {\n      \"last_analyzed\": \"2026-10-01T00:00:00Z\"\n    },\n    \"{ROOT}/proj/beta\": {\n      \"last_analyzed\": \"2026-10-01T00:00:00Z\"\n    }\n  },\n  \"rejected_lessons\": [],\n  \"outcome_tags\": [],\n  \"episodic_ledger\": [\n    {\n      \"what\": \"memory written: Keep commits small\",\n      \"where\": \"5e550000-0000-4000-8000-000000000001\",\n      \"when\": \"2026-09-01\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"user memory § Keep commits small\"\n      ]\n    },\n    {\n      \"what\": \"memory written: Alpha only\",\n      \"where\": \"5e550000-0000-4000-8000-000000000002\",\n      \"when\": \"2026-10-12\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"project memory ({ROOT}/proj/alpha) § Alpha only\"\n      ]\n    }\n  ],\n  \"cost_records\": [],\n  \"model_routing\": {},\n  \"deferred_sessions\": {},\n  \"quiet_sweeps\": {\n    \"projects\": {\n      \"{ROOT}/proj/alpha\": 1,\n      \"{ROOT}/proj/beta\": 0\n    },\n    \"user_memory\": 2\n  }\n}\n"
+        "repo/memory/.dream-state.json": "{\n  \"schema_version\": 3,\n  \"last_run\": \"2026-10-01T00:00:00Z\",\n  \"projects\": {\n    \"{ROOT}/proj/alpha\": {\n      \"last_analyzed\": \"2026-10-01T00:00:00Z\"\n    },\n    \"{ROOT}/proj/beta\": {\n      \"last_analyzed\": \"2026-10-01T00:00:00Z\"\n    }\n  },\n  \"rejected_lessons\": [],\n  \"outcome_tags\": [],\n  \"episodic_ledger\": [\n    {\n      \"what\": \"memory written: Keep commits small\",\n      \"where\": \"5e550000-0000-4000-8000-000000000001\",\n      \"when\": \"2026-09-01\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"user memory § Keep commits small\"\n      ]\n    },\n    {\n      \"what\": \"memory written: Alpha only\",\n      \"where\": \"5e550000-0000-4000-8000-000000000002\",\n      \"when\": \"2026-10-12\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"project memory ({ROOT}/proj/alpha) § Alpha only\"\n      ]\n    },\n    {\n      \"what\": \"memory written: Beta only\",\n      \"where\": \"5e550000-0000-4000-8000-000000000002\",\n      \"when\": \"2026-10-12\",\n      \"outcome\": \"written\",\n      \"support_set\": [\n        \"project memory ({ROOT}/proj/alpha) § Beta only\"\n      ]\n    }\n  ],\n  \"cost_records\": [],\n  \"model_routing\": {},\n  \"deferred_sessions\": {},\n  \"quiet_sweeps\": {\n    \"projects\": {\n      \"{ROOT}/proj/alpha\": 1,\n      \"{ROOT}/proj/beta\": 0\n    },\n    \"user_memory\": 2\n  }\n}\n"
       }
     },
     {
@@ -96,7 +96,7 @@
       "writes": [],
       "unchanged": true,
       "stdout_contains": [
-        "0 appended, 2 already present"
+        "0 appended, 3 already present"
       ]
     }
   ]

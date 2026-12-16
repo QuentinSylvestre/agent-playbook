@@ -103,7 +103,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import datetime  # noqa: E402
-import importlib.util  # noqa: E402
+import types  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
@@ -117,6 +117,12 @@ from pathlib import Path  # noqa: E402
 
 START = time.monotonic()
 DEFAULT_CAP = 9500
+# Codex (--harness codex) keeps about 2,460 tokens (about 10 KB) of a hook's additionalContext and cuts the
+# middle out of anything longer (Codex 0.177.1, payloads of 4,716, 13,176 and 19,963 tokens, read from its
+# session records, 2026-12-12; one run with -c tool_output_token_limit=30000 was cut the same way). Its
+# count tracks bytes / 4, so the character cap keeps headroom for non-ASCII text. User and higher-order
+# memory go out as indexes, and the text tells Codex to read every file listed as an index.
+CODEX_CAP = 7000
 TIME_CAP = 3.0
 MARK = "⚠"
 HEADER = ("Playbook memory index — a snapshot taken at session start; current files and the "
@@ -131,6 +137,8 @@ DELIVER_RULES = ("User and higher-order memory: delivered in full via ~/.claude/
                  "no read needed.")
 DELIVER_TIER_RULES = "%s memory: delivered in full via ~/.claude/rules (%s) — no read needed."
 DELIVER_TIER_INDEX = "%s memory: heading index only (not delivery — still read that file)."
+CODEX_READ = ("Codex keeps only about 10 KB of this hook's text: read each memory file listed above as a "
+              "heading index before relying on memory, in parts if Codex shortens the output.")
 RULES_LINKS = (("user", "playbook-user-memory.md"), ("higher-order", "playbook-higher-order.md"))
 IS_WINDOWS = os.name == "nt"
 SKIP_SECTIONS = {"topics", "declined"}
@@ -153,9 +161,13 @@ def load_module(path, name):
     if not os.path.isfile(path):
         raise RuntimeError("%s not found (is the hook deployed as a symlink into the config repo?)"
                            % path)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    _path = str(path)
+    with open(_path, "rb") as _fh:
+        _src = _fh.read()
+    mod = types.ModuleType(name)
+    mod.__file__ = _path
+    # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+    exec(compile(_src, _path, "exec", dont_inherit=True), mod.__dict__)
     return mod
 
 
@@ -626,7 +638,9 @@ def rules_delivery(rules_dir, tiers):
     return links, notes
 
 
-def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_dir=None):
+def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_dir=None, rules=True):
+    """The context text. `rules`: False for a harness with no rules folder (Codex), so no tier counts as
+    delivered and none is checked for a rules link."""
     sr, me, dm = helpers if helpers is not None else load_helpers(config_repo)
     deadline = deadline if deadline is not None else START + TIME_CAP
     marks = Marks(None if isinstance(dm, Exception) else dm, deadline)
@@ -684,8 +698,10 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
         for path in conflicted:
             notes.append("Note: %s holds git conflict markers. Resolve them before relying on it." % path)
 
-    rules_links, rules_notes = rules_delivery(rules_dir or default_rules_dir(), tiers)
-    notes += rules_notes
+    rules_links = {}
+    if rules:
+        rules_links, rules_notes = rules_delivery(rules_dir or default_rules_dir(), tiers)
+        notes += rules_notes
     marked = marks.resolve() if marks.checks else set()
     # After the marks: the store repo notice spends what is left of the same deadline.
     if not isinstance(sr, Exception):
@@ -757,8 +773,10 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     proj_reserve = proj_head if proj_head and proj_text is None else \
         proj_head + ident_line + [proj_title_index] + proj_tail
     delivered = [t for t, _n in RULES_LINKS if t in rules_links]
-    if "user" in delivered:
+    if "user" in delivered or not rules:
         # The delivered MEMORY.md carries its own Topics table: repeating the rows here costs cap for nothing.
+        # Without rules (Codex) the text sends the agent to read MEMORY.md, so the same holds within its
+        # small budget: the higher-order index and the project tier come first.
         topics_block = []
     if delivered:
         # A tier its rules link delivers is in context already: only its path and its marked entries, one
@@ -832,6 +850,14 @@ def build(cwd, config_repo, cap=DEFAULT_CAP, deadline=None, helpers=None, rules_
     while _len(out) >= cap and len(out) > 2:
         out = out[:-2] + ["(output cut at the %d-character cap)" % cap]
     return "\n".join(out)
+
+
+def build_codex(cwd, config_repo, cap=CODEX_CAP, deadline=None, helpers=None):
+    """Codex has no rules folder and cuts long hook context: build()'s text with no tier counted as
+    delivered (user and higher-order as heading indexes, the project tier in full only when it fits), then
+    one line telling Codex to read the files, all under `cap`."""
+    head = build(cwd, config_repo, max(cap - len(CODEX_READ) - 1, 1), deadline, helpers, rules=False)
+    return head + "\n" + CODEX_READ
 
 
 def emit(text):
@@ -1008,7 +1034,7 @@ def _run_case(case_dir, helpers):
             if not _git_init(os.path.join(root, rel), "", commit=False):
                 return ["SKIP: git could not create the fixture repository"]
         case = _subst(case, root)
-        cap = case.get("cap", DEFAULT_CAP)
+        cap = case.get("cap", CODEX_CAP if case.get("harness") == "codex" else DEFAULT_CAP)
         if "stdin" in case:
             # The real entry point, as Claude Code runs it: a subprocess fed
             # the case's stdin. The hook finds its config repo from its own
@@ -1074,8 +1100,12 @@ def _run_case(case_dir, helpers):
             try:
                 # The rules folder: the case's own, else the selftest's empty one (never the real ~/.claude).
                 rules_dir = os.path.normpath(case["rules_dir"]) if case.get("rules_dir") else None
-                out = build(os.path.normpath(case["cwd"]), os.path.normpath(case["config_repo"]),
-                            cap, deadline, tuple(use), rules_dir)
+                if case.get("harness") == "codex":
+                    out = build_codex(os.path.normpath(case["cwd"]), os.path.normpath(case["config_repo"]),
+                                      cap, deadline, tuple(use))
+                else:
+                    out = build(os.path.normpath(case["cwd"]), os.path.normpath(case["config_repo"]),
+                                cap, deadline, tuple(use), rules_dir)
             except Exception as e:  # the hook's main() would fail open; a case must not
                 return ["build raised %s: %s" % (type(e).__name__, e)]
             finally:
@@ -1085,6 +1115,9 @@ def _run_case(case_dir, helpers):
         flat = out.replace("\\", "/")
         if len(out) >= cap:
             fails.append("output is %d characters, not under the %d cap" % (len(out), cap))
+        # A fixed ceiling that does not move with the cap constant: a harness's own measured limit.
+        if "max_len" in case and len(out) > case["max_len"]:
+            fails.append("output is %d characters, over the case's max_len %d" % (len(out), case["max_len"]))
         for s in case.get("contains", []):
             if s.replace("\\", "/") not in flat:
                 fails.append("missing: %r" % s)
@@ -1175,10 +1208,12 @@ def _selftest_cases(fixdir, names):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Claude Code SessionStart memory hook.")
+    ap = argparse.ArgumentParser(description="Claude Code and Codex SessionStart memory hook.")
     ap.add_argument("--selftest", action="store_true", help="run the fixtures and exit")
-    ap.add_argument("--cap", type=int, default=DEFAULT_CAP,
-                    help="character cap of the injected context (default %d)" % DEFAULT_CAP)
+    ap.add_argument("--harness", choices=("claude", "codex"), default="claude",
+                    help="codex: every tier as a heading index, under Codex's hook context budget")
+    ap.add_argument("--cap", type=int,
+                    help="character cap of the injected context (default %d, %d for codex)" % (DEFAULT_CAP, CODEX_CAP))
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
@@ -1190,7 +1225,10 @@ def main(argv=None):
         except ValueError:  # unreadable input: still emit the index, for os.getcwd()
             data = {}
         cwd = data.get("cwd") if isinstance(data, dict) else None
-        text = build(cwd or os.getcwd(), config_repo_of_script(), args.cap)
+        if args.harness == "codex":
+            text = build_codex(cwd or os.getcwd(), config_repo_of_script(), args.cap or CODEX_CAP)
+        else:
+            text = build(cwd or os.getcwd(), config_repo_of_script(), args.cap or DEFAULT_CAP)
     except Exception as e:  # fail open: never block or break session start
         text = notice(e)
     emit(text)

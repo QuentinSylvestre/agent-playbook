@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""context-filename.py -- add or remove one name in Gemini CLI's `context.fileName` setting.
+"""context-filename.py -- check, add or remove one name in Gemini CLI's `context.fileName` setting.
 
-Setup calls this when a file of the user's own sits at ~/.gemini/GEMINI.md. The user's file stays,
+Setup calls this when a file of the user's own sits at ~/.gemini/GEMINI.md, and at a terminal to offer
+AGENTS.md and CLAUDE.md, so Gemini CLI loads a project's governance files as well as its own GEMINI.md. The user's file stays,
 setup links ~/.gemini/AGENT-PLAYBOOK.md to shared/AGENTS.md, and this script adds "AGENT-PLAYBOOK.md" to
 `context.fileName` in ~/.gemini/settings.json so Gemini CLI loads both files.
 
@@ -10,6 +11,7 @@ The mechanism is source-read, not runtime-verified: in Gemini CLI 0.28.2, config
 for every name in that list (read 2026-11-12; a non-interactive run could not authenticate).
 
 Usage:
+  context-filename.py check --settings PATH --name NAME
   context-filename.py add --settings PATH --name NAME [--dry-run]
   context-filename.py remove --settings PATH --name NAME [--prior VALUE] [--dry-run]
   context-filename.py --selftest
@@ -18,6 +20,8 @@ The settings path is always given explicitly, so a sandboxed setup can never rea
 passes the prior value in the environment variable CONTEXT_FILENAME_PRIOR instead of --prior, as
 Windows PowerShell 5.1 strips the quotes inside a native argument.
 
+check: prints `present` when NAME is listed (an absent value counts as Gemini's default "GEMINI.md"), else
+`absent`. Writes nothing.
 add: a string value becomes a list that keeps the existing name first; an absent value means Gemini's default
 "GEMINI.md", so the list becomes ["GEMINI.md", NAME]; an absent file is created. An explicit empty list
 (`"fileName": []`, "load no context file") becomes [NAME]: the playbook is still loaded, which is what setup
@@ -225,6 +229,9 @@ def run(action, settings, name, prior, dry_run):
     """-> (line, exit code). The line is computed before anything is written, so a failure to print it
     can never leave a written file unreported."""
     try:
+        if action == "check":
+            _raw, data, _fmt = load(target_of(settings))
+            return ("present" if name in as_list(file_names(data)[1]) else "absent"), 0
         if action == "add":
             line, write = add(settings, name, dry_run)
         else:
@@ -247,7 +254,7 @@ def main(argv=None):
     if argv == ["--selftest"]:
         return selftest()
     ap = argparse.ArgumentParser(description="Add or remove one name in Gemini CLI's context.fileName.")
-    ap.add_argument("action", choices=("add", "remove"))
+    ap.add_argument("action", choices=("check", "add", "remove"))
     ap.add_argument("--settings", required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--prior")
@@ -290,6 +297,16 @@ def selftest():
         def read(p):
             with open(p, "rb") as fh:
                 return fh.read()
+
+        # check: read-only, an absent value is the default GEMINI.md
+        p = fresh("check", b'{"context": {"fileName": ["GEMINI.md", "AGENTS.md"]}}')
+        before = read(p)
+        check(run("check", p, "AGENTS.md", "", False) == ("present", 0), "check finds a listed name")
+        check(run("check", p, "CLAUDE.md", "", False) == ("absent", 0), "check reports a missing name")
+        check(read(p) == before, "check writes nothing")
+        check(run("check", os.path.join(tmp, "nowhere", "settings.json"), "GEMINI.md", "", False) == ("present", 0),
+              "check counts the default name when there is no file")
+        check(run("check", fresh("check-bad", b"{oops"), "AGENTS.md", "", False)[1] == 3, "check on a broken file is unreadable")
 
         # add / remove: a string value, other keys and the indentation kept, the string restored
         p = fresh("string", b'{\n    "context": {"fileName": "GEMINI.md"},\n    "keep": 1\n}\n')

@@ -62,7 +62,15 @@ At session start, Claude Code loads the user and higher-order tiers in full thro
 the Topics index when the user tier's link does not deliver it (the delivered file carries it), the project tier (in full when it fits, else its heading index), and a heading
 index for any tier its rules link does not deliver. Kiro loads the user and higher-order tiers in full
 through links in `~/.kiro/steering/`, which it reads itself at every session start, and a store-backed
-workspace's project tier through a link in that workspace's `.kiro/steering/`.
+workspace's project tier through a link in that workspace's `.kiro/steering/`. Codex runs the same
+hook with `--harness codex`. Codex has no rules folder and keeps only about 10 KB of a hook's context
+(it cuts the middle out of anything longer), so the hook sends the user and higher-order tiers as
+heading indexes, the project tier in full only when it fits, and a line telling Codex to read each
+file listed as an index. Gemini CLI gets no memory at session start.
+
+A workspace's own governance (`AGENTS.md`, `CLAUDE.md`, nested ones) reaches each provider by a
+different route; `/qwire-governance` checks a workspace and follows one procedure file per provider,
+`providers/<name>/governance-wiring.md`.
 
 ## Stores and the resolver
 
@@ -86,7 +94,7 @@ Lookup searches the configured repos before creation. When a new workspace needs
    - Decide and Apply write memory edits and propose governance changes at a gate.
 3. Guard scripts (`dream-sweep.py`, `dream-write.py`) bind every write to the snapshot, allow only
    known targets, refuse credentials, and commit by pathspec:
-   - user and project memory in the store repo;
+   - user and project memory in the owning store repo;
    - governance on the engine's `local-improvements` branch.
 4. You push, and merge `local-improvements` to `main`, or open a pull request upstream, when you
    choose.

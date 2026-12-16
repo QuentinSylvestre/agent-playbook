@@ -17,7 +17,7 @@ Not called at import time: the SessionStart hook imports qmemory-eval.py and dre
 hook's launcher owns the "venv missing" notice for it (it must always exit 0).
 
 Callers (plan 261016 Phases 5-15): every script in STUB_SCRIPTS below (the qdream scripts) and in
-OUTSIDE_STUB_SCRIPTS (the qconfig-sync guards, qvalidate.py, close-plan.py, the Kiro scan.py and Claude's settings-entries.py) carries the
+OUTSIDE_STUB_SCRIPTS (the qconfig-sync guards, qvalidate.py, close-plan.py, qwire-governance's scan.py, Claude's settings-entries.py and Codex's codex-entries.py) carries the
 same small stub, `_require_venv(__file__)`, which loads
 only this file by path. It is each script's first action as a run (dream-sweep.py, dream-write.py and
 dream-check.py call it at module level when run as a script, before they load dream-manifest.py), so a broken
@@ -140,8 +140,9 @@ STUB_END = "# --- end venv guard stub ---"
 OUTSIDE_STUB_SCRIPTS = tuple(("qconfig-sync", "scripts", n) for n in (
     "verify-stores.py", "verify-memory.py", "verify-citations.py", "verify-mass.py", "verify-links.py",
     "verify-deployment.py", "verify-skills.py", "verify-client-load.py")) + (("qvalidate", "scripts", "qvalidate.py"), ("qclose", "scripts", "close-plan.py"),
-    ("..", "..", "providers", "kiro", "skills", "qwire-governance", "scripts", "scan.py"),
-    ("..", "..", "providers", "claude", "settings-entries.py"))
+    ("qwire-governance", "scripts", "scan.py"),
+    ("..", "..", "providers", "claude", "settings-entries.py"),
+    ("..", "..", "providers", "codex", "codex-entries.py"))
 PATH_LINE = "path = os.path.join("
 
 
@@ -238,6 +239,74 @@ def _stub_and_broken_sibling_cases(me, other, venv_py):
     return fails
 
 
+def _source_loader_cases(me, venv_py):
+    """Exercise the guard and sibling loaders with ordinary source files and no bytecode cache."""
+    import importlib.machinery
+    import runpy
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    here = Path(me).parent
+    fails = []
+    with tempfile.TemporaryDirectory(prefix="venv-selfcheck-source-") as tmp:
+        root = Path(tmp).resolve()
+        for name in ("dream-check.py", "dream-manifest.py", "qmemory-eval.py"):
+            (root / name).write_bytes((here / name).read_bytes())
+        with (root / "dream-manifest.py").open("a", encoding="utf-8") as fh:
+            fh.write("\nSOURCE_VALUE = 42\n")
+        (root / "fixture.py").write_text("SOURCE_VALUE = 42\n", encoding="utf-8")
+        (root / "venv-selfcheck.py").write_text(
+            "def require(script):\n    print('source guard loaded')\n", encoding="utf-8")
+
+        # Observe cache reads even on a clean machine where there is no cached file.
+        loader = importlib.machinery.SourceFileLoader
+        get_data = loader.get_data
+
+        def read_data(self, path):
+            if Path(path).suffix == ".pyc" and root in Path(path).parents:
+                fails.append("loader consulted a bytecode cache for %s" % self.name)
+            return get_data(self, path)
+
+        with patch.object(loader, "get_data", read_data):
+            check = runpy.run_path(str(root / "dream-check.py"))
+            if check["dm"].SOURCE_VALUE != 42:
+                fails.append("dream-check did not load the manifest source")
+            check["_require_venv"](me)
+            for name in ("dream-manifest.py", "qmemory-eval.py"):
+                module = runpy.run_path(str(root / name))
+                if module["_load_sibling"]("fixture.py", "fixture").SOURCE_VALUE != 42:
+                    fails.append("%s did not load the sibling source" % name)
+
+        rc, out, err = _run(venv_py, [str(root / "dream-check.py"), "--help"])
+        if rc != 0 or "source guard loaded" not in out.splitlines():
+            fails.append("dream-check --help: expected source guard and exit 0; got exit %s, stderr %r"
+                         % (rc, err[:200]))
+    return fails
+
+
+def _no_import_loader_cases(me):
+    """-> failures. No shipped script under shared/ or providers/ loads a file with the import loader
+    (`.exec_module(`): that loader runs a matching __pycache__/*.pyc in place of the source. Test files
+    (*selftest.py) may. Each shipped loader compiles from source instead."""
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(me)))))
+    fails = []
+    for top in ("shared", "providers"):
+        for cur, dirs, files in os.walk(os.path.join(repo, top)):
+            dirs[:] = [d for d in dirs if d not in ("fixtures", "__pycache__", "node_modules")]
+            for name in files:
+                if not name.endswith(".py") or name.endswith("selftest.py"):
+                    continue
+                path = os.path.join(cur, name)
+                with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+                if ".exec_module(" in text and path != me:
+                    fails.append("%s loads a file with the import loader (exec_module), which runs a "
+                                 "matching .pyc; compile it from source instead"
+                                 % os.path.relpath(path, repo).replace("\\", "/"))
+    return fails
+
+
 def selftest():
     fails = []
     me = os.path.realpath(__file__)
@@ -279,6 +348,8 @@ def selftest():
     if in_venv(prefix, prefix):
         fails.append("a prefix equal to its base_prefix was accepted")
     fails.extend(_stub_and_broken_sibling_cases(me, other, venv_py))
+    fails.extend(_source_loader_cases(me, venv_py))
+    fails.extend(_no_import_loader_cases(me))
     for f in fails:
         print("FAIL: %s" % f)
     print("venv-selfcheck selftest: %d failure(s)" % len(fails))

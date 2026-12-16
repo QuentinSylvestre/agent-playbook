@@ -8,7 +8,7 @@
     "repo/AGENTS.md": "# Repo\n",
     "repo/shared/skills/qconfig-sync/scripts/verify-mass.py": "#!/usr/bin/env python3\nBUDGETS = (\n    (\"shared/AGENTS.md\", 10),\n)\n",
     "repo/.gitignore": "memory/.dream-journal.jsonl\n",
-    "repo/memory/MEMORY.md": "# Memory\n",
+    "repo/memory/MEMORY.md": "# Memory\n\n## Feedback\n\n### Ask during exploration\n\n**Why**: Ask before guessing.\n",
     "repo/memory/.dream-state.json": "{\n  \"schema_version\": 3,\n  \"last_run\": \"2026-10-01T00:00:00Z\",\n  \"projects\": {},\n  \"rejected_lessons\": [],\n  \"outcome_tags\": [],\n  \"episodic_ledger\": [],\n  \"quiet_sweeps\": {},\n  \"cost_records\": [],\n  \"model_routing\": {},\n  \"deferred_sessions\": {}\n}\n"
   },
   "git": [
@@ -101,6 +101,109 @@
       ]
     },
     {
+      "write": {
+        "home/.agent-playbook/dream-work/sweep/prune-preview.json": "{\"rows\": [{\"id\": \"P04\", \"file\": \"{ROOT}/repo/memory/MEMORY.md\", \"heading\": \"Ask during exploration\", \"why\": \"no recorded use, feedback\", \"vetoed\": false, \"approved\": false, \"source_sha256\": \"e0df7709bdccbabf13bffc567b108c9b8b16d2ed9ffc4304d1fd4e1b29738ece\"}]}"
+      }
+    },
+    {
+      "argv": [
+        "gate",
+        "--review",
+        "--item",
+        "P04",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 0,
+      "unchanged": true,
+      "stdout_contains": [
+        "P04 | proposed removal",
+        "**Why**: Ask before guessing."
+      ]
+    },
+    {
+      "write": {
+        "repo/memory/MEMORY.md": "# Memory\n\n## Feedback\n\n### Ask during exploration\n\n**Why**: Ask before guessing. Changed since preview.\n"
+      }
+    },
+    {
+      "argv": [
+        "gate",
+        "--review",
+        "--item",
+        "P04",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "unchanged": true,
+      "stdout_contains": [
+        "prune entry changed"
+      ]
+    },
+    {
+      "argv": [
+        "gate",
+        "--review",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 0,
+      "unchanged": true,
+      "stdout_contains": [
+        "Proposed removals\nP04 | remove Ask during exploration | no recorded use",
+        "Governance changes\ng1 |",
+        "C1 | Old rule | Delete entry",
+        "Conditional changes\ng2 |",
+        "only if C1 chooses Update governance",
+        "Omitted choices stay pending."
+      ],
+      "stdout_not_contains": [
+        "New text:",
+        "Checked by gate:"
+      ]
+    },
+    {
+      "argv": [
+        "gate",
+        "--review",
+        "--item",
+        "g1",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 0,
+      "unchanged": true,
+      "stdout_contains": [
+        "New text:",
+        "Step one, first."
+      ],
+      "stdout_not_contains": [
+        "Options: Save",
+        "Gate item g2:"
+      ]
+    },
+    {
+      "argv": [
+        "gate",
+        "--review",
+        "--gate-sha",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 3,
+      "unchanged": true
+    },
+    {
       "argv": [
         "gate",
         "--index",
@@ -111,7 +214,7 @@
       "unchanged": true,
       "stdout_contains": [
         "gate --index: items 1-4 of 4",
-        "g1\tgovernance\tshared/skills/demo/SKILL.md\t## Steps\tApply\tbulk",
+        "g1\tgovernance\tshared/skills/demo/SKILL.md\t## Steps\tApply\task",
         "C1\tconflict\t{ROOT}/repo/memory/MEMORY.md\tOld rule\tDelete entry",
         "M1\tmemory-proposal\t{ROOT}/repo/memory/MEMORY.md\tNew lesson\tSave",
         "g2\tgovernance\tshared/skills/demo/SKILL.md\t## Other\tno recommendation\task"
@@ -161,6 +264,78 @@
       "unchanged": true,
       "stderr_contains": [
         "--snapshot-sha"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/answers.json": "{\"items\": [{\"id\": \"g1\", \"answer\": \"yes, take the defaults\", \"option\": \"Apply\", \"turn\": \"turn 12\"}, {\"id\": \"C1\", \"answer\": \"delete that one\", \"option\": \"Delete entry\", \"turn\": \"turn 12\"}, {\"id\": \"M1\", \"answer\": \"yes save\", \"option\": \"Save\", \"turn\": \"turn 13\"}], \"track\": [\"{ROOT}/repo/memory/MEMORY.md\"]}"
+      }
+    },
+    {
+      "argv": [
+        "decisions",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "lacks an explicit Apply"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/answers.json": "{\"items\": [{\"id\": \"g1\", \"answer\": \"Apply g2\", \"option\": \"Apply\", \"turn\": \"turn 12\"}, {\"id\": \"C1\", \"answer\": \"delete that one\", \"option\": \"Delete entry\", \"turn\": \"turn 12\"}, {\"id\": \"M1\", \"answer\": \"yes save\", \"option\": \"Save\", \"turn\": \"turn 13\"}], \"track\": [\"{ROOT}/repo/memory/MEMORY.md\"]}"
+      }
+    },
+    {
+      "argv": [
+        "decisions",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "lacks an explicit Apply"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/answers.json": "{\"items\": [{\"id\": \"g1\", \"answer\": \"Apply g1; Skip g1\", \"option\": \"Apply\", \"turn\": \"turn 12\"}, {\"id\": \"C1\", \"answer\": \"delete that one\", \"option\": \"Delete entry\", \"turn\": \"turn 12\"}, {\"id\": \"M1\", \"answer\": \"yes save\", \"option\": \"Save\", \"turn\": \"turn 13\"}], \"track\": [\"{ROOT}/repo/memory/MEMORY.md\"]}"
+      }
+    },
+    {
+      "argv": [
+        "decisions",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "lacks an explicit Apply"
+      ]
+    },
+    {
+      "write": {
+        "home/.agent-playbook/dream-work/handoff/answers.json": "{\"items\": [{\"id\": \"g1\", \"answer\": \"Apply nothing unless g1 is approved\", \"option\": \"Apply\", \"turn\": \"turn 12\"}, {\"id\": \"C1\", \"answer\": \"delete that one\", \"option\": \"Delete entry\", \"turn\": \"turn 12\"}, {\"id\": \"M1\", \"answer\": \"yes save\", \"option\": \"Save\", \"turn\": \"turn 13\"}], \"track\": [\"{ROOT}/repo/memory/MEMORY.md\"]}"
+      }
+    },
+    {
+      "argv": [
+        "decisions",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}"
+      ],
+      "exit": 3,
+      "stdout_contains": [
+        "lacks an explicit Apply"
       ]
     },
     {
@@ -578,6 +753,70 @@
         "Plain entry\tDelete\task\n",
         "Human entry\tDelete\task"
       ]
+    },
+    {
+      "write": {
+        "repo/docs/RULES.md": "# Rules\n\n## Requests\n\nThe original standing rule remains in effect.\n",
+        "repo/memory/MEMORY.md": "# M\n\n## Feedback\n\n### First pending rule\n\n**Governance-conflict**: contradicts docs/RULES.md § Requests — adjudicated 2026-10-02: rule-update-pending\n**Governance-conflict-quote**: \"The original standing rule remains in effect.\"\n\n### Second pending rule\n\n**Governance-conflict**: contradicts docs/RULES.md § Requests — adjudicated 2026-10-02: rule-update-pending\n**Governance-conflict-quote**: \"The original standing rule remains in effect.\"\n\n### Third pending rule\n\n**Governance-conflict**: contradicts docs/RULES.md § Requests — adjudicated 2026-10-02: rule-update-pending\n**Governance-conflict-quote**: \"The original standing rule remains in effect.\"\n"
+      },
+      "commit": [
+        {
+          "dir": "repo",
+          "message": "Original standing rule",
+          "date": "2026-10-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "write": {
+        "repo/docs/RULES.md": "# Rules\n\n## Requests\n\nThe original standing rule remains in effect.\n\nAsk the user before changing the source project.\n\nRecord a timestamp for each completed job.\n",
+        "home/.agent-playbook/dream-work/handoff/gate-items.json": "{\"items\": [{\"id\": \"g1\", \"why\": \"w1\", \"options\": \"Apply (recommended: fixture) / Skip\"}, {\"id\": \"g2\", \"why\": \"w2\", \"options\": \"Apply / Skip\"}, {\"id\": \"C1\", \"kind\": \"conflict\", \"file\": \"{ROOT}/repo/memory/MEMORY.md\", \"heading\": \"First pending rule\", \"text\": \"Gate item C1: entry Old rule contradicts shared/AGENTS.md\\nAsk the user before changing the source project.\\nOptions: Keep entry (recommended: approved wording) / Defer\\n**Governance-conflict**: keep-entry 2026-10-23 (sweep)\\n**Governance-conflict**: rule-update-pending 2026-10-23 (sweep)\\n**Governance-conflict**: deferred 2026-10-23 (sweep)\\n**Governance-conflict**: contradicts docs/RULES.md § Requests — adjudicated 2026-10-04: keep-entry\", \"shown_text_by_option\": {\"Keep entry\": \"**Governance-conflict**: contradicts docs/RULES.md § Requests — adjudicated 2026-10-04: keep-entry\", \"Update governance\": \"**Governance-conflict**: rule-update-pending 2026-10-23 (sweep)\", \"Defer\": \"**Governance-conflict**: deferred 2026-10-23 (sweep)\"}, \"evidence\": {\"file\": \"{ROOT}/repo/docs/RULES.md\", \"quote\": \"Ask the user before changing the source project.\", \"section\": \"## Requests\"}}, {\"id\": \"C2\", \"kind\": \"conflict\", \"file\": \"{ROOT}/repo/memory/MEMORY.md\", \"heading\": \"Second pending rule\", \"text\": \"Gate item C1: entry Old rule contradicts shared/AGENTS.md\\nThe original standing rule remains in effect.\\nOptions: Keep entry (recommended: approved wording) / Defer\\n**Governance-conflict**: keep-entry 2026-10-23 (sweep)\\n**Governance-conflict**: rule-update-pending 2026-10-23 (sweep)\\n**Governance-conflict**: deferred 2026-10-23 (sweep)\\n**Governance-conflict**: contradicts docs/RULES.md § Requests — adjudicated 2026-10-04: keep-entry\", \"shown_text_by_option\": {\"Keep entry\": \"**Governance-conflict**: contradicts docs/RULES.md § Requests — adjudicated 2026-10-04: keep-entry\", \"Update governance\": \"**Governance-conflict**: rule-update-pending 2026-10-23 (sweep)\", \"Defer\": \"**Governance-conflict**: deferred 2026-10-23 (sweep)\"}, \"evidence\": {\"file\": \"{ROOT}/repo/docs/RULES.md\", \"quote\": \"The original standing rule remains in effect.\", \"section\": \"## Requests\"}}, {\"id\": \"C3\", \"kind\": \"conflict\", \"file\": \"{ROOT}/repo/memory/MEMORY.md\", \"heading\": \"Third pending rule\", \"text\": \"Gate item C1: entry Old rule contradicts shared/AGENTS.md\\nAsk the user before changing the source project. Record their answer.\\nOptions: Keep entry (recommended: approved wording) / Defer\\n**Governance-conflict**: keep-entry 2026-10-23 (sweep)\\n**Governance-conflict**: rule-update-pending 2026-10-23 (sweep)\\n**Governance-conflict**: deferred 2026-10-23 (sweep)\\n**Governance-conflict**: contradicts docs/RULES.md § Requests — adjudicated 2026-10-04: keep-entry\", \"shown_text_by_option\": {\"Keep entry\": \"**Governance-conflict**: contradicts docs/RULES.md § Requests — adjudicated 2026-10-04: keep-entry\", \"Update governance\": \"**Governance-conflict**: rule-update-pending 2026-10-23 (sweep)\", \"Defer\": \"**Governance-conflict**: deferred 2026-10-23 (sweep)\"}, \"evidence\": {\"file\": \"{ROOT}/repo/docs/RULES.md\", \"quote\": \"Ask the user before changing the source project. Record their answer.\", \"section\": \"## Requests\"}}]}"
+      },
+      "commit": [
+        {
+          "dir": "repo",
+          "message": "Add the requested wording",
+          "date": "2026-10-03T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "argv": [
+        "gate",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 0,
+      "text_contains": {
+        "handoff/gate.md": [
+          "Possible wording match in",
+          "a matching committed addition could not be verified"
+        ]
+      }
+    },
+    {
+      "argv": [
+        "gate",
+        "--review",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}"
+      ],
+      "exit": 0,
+      "unchanged": true,
+      "stdout_contains": [
+        "Conflicts\nC1 | First pending rule",
+        "possible match; check original approval",
+        "\nC2 | Second pending rule",
+        "\nC3 | Third pending rule"
+      ],
+      "stdout_not_contains": [
+        "Confirm landed changes together"
+      ]
     }
+  ],
+  "units": [
+    "confirmed-conflict-edit"
   ]
 }

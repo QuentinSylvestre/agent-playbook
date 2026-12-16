@@ -126,7 +126,7 @@ found, venv missing, memory/MEMORY.md or inventory.tsv unusable, the store scan 
 """
 import argparse
 import datetime
-import importlib.util
+import types
 import os
 import re
 import shutil
@@ -181,21 +181,19 @@ def _require_venv(script):
     stdlib only) before any other sibling script is imported, so a broken sibling cannot hide the guard;
     if even that load fails it exits 2 with "venv self-check unavailable". The check itself lives only in
     venv-selfcheck.py. Not called at import: the hook imports some of these files."""
-    import importlib.util
+    import types
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "qdream", "scripts", "venv-selfcheck.py")
     name = os.path.basename(script or __file__)
-    saved = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
     try:
-        spec = importlib.util.spec_from_file_location("venv_selfcheck", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        with open(path, "rb") as fh:
+            src = fh.read()
+        mod = types.ModuleType("venv_selfcheck")
+        mod.__file__ = path
+        exec(compile(src, path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         sys.stderr.write("%s: guard did not run: venv self-check unavailable (%s: %s)\n"
                          % (name, type(exc).__name__, exc))
         sys.exit(2)
-    finally:
-        sys.dont_write_bytecode = saved
     mod.require(script or __file__)
 # --- end venv guard stub ---
 
@@ -207,9 +205,13 @@ class CouldNotRun(Exception):
 def _load(name, filename):
     path = QDREAM_SCRIPTS / filename
     try:
-        spec = importlib.util.spec_from_file_location(name, str(path))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        _path = str(str(path))
+        with open(_path, "rb") as _fh:
+            _src = _fh.read()
+        mod = types.ModuleType(name)
+        mod.__file__ = _path
+        # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+        exec(compile(_src, _path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         raise CouldNotRun("cannot load %s (%s: %s)" % (path, type(exc).__name__, exc))
     return mod
@@ -571,9 +573,13 @@ def _deploy_model():
     """deploy_model.py beside this script (the manifest parser setup uses), loaded by path."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deploy_model.py")
     try:
-        spec = importlib.util.spec_from_file_location("deploy_model_for_verify_memory", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        _path = str(path)
+        with open(_path, "rb") as _fh:
+            _src = _fh.read()
+        mod = types.ModuleType("deploy_model_for_verify_memory")
+        mod.__file__ = _path
+        # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+        exec(compile(_src, _path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         raise CouldNotRun("cannot load %s (%s: %s)" % (path, type(exc).__name__, exc))
     return mod

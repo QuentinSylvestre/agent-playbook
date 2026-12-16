@@ -10,21 +10,34 @@ On-demand reference (not deployed): `providers/claude/reference/claude-code-loca
 documents Claude Code's session store, hook payloads and status state machine for
 `/qdream` sweeps and recovery work.
 
-## Claude Code reads CLAUDE.md, not AGENTS.md
+## CLAUDE.md and AGENTS.md
 
-Project-level auto-discovery covers `CLAUDE.md`, `CLAUDE.local.md`, and
-`.claude/rules/*.md` — **not** `AGENTS.md`. There is no setting to change it and
-it does not vary between the CLI, desktop app, and IDE extensions
-([docs](https://code.claude.com/docs/en/memory.md#agentsmd)).
+Claude Code 2.1.346 reads `AGENTS.md` itself, but by default only in a folder
+where no `CLAUDE.md` (or `CLAUDE.local.md`, or `.claude/CLAUDE.md`) exists there
+or above; `~/.claude/CLAUDE.md` does not count. So a repo with a root `CLAUDE.md`
+gets no nested `AGENTS.md` at all, and a subfolder `AGENTS.md` beside its own
+`CLAUDE.md` is skipped ([docs](https://code.claude.com/docs/en/memory.md#agentsmd);
+measured with `claude -p`, 2026-12-11).
 
-So a repo whose project governance lives in `AGENTS.md` needs a `CLAUDE.md` that
-imports it (`@AGENTS.md` on its own line), or that governance is silently absent
-from every Claude Code session in the repo — no warning, no error. This repo's
-root `CLAUDE.md` is exactly that bridge and holds no rules of its own.
+The per-machine setting **Project instructions = CLAUDE.md and AGENTS.md**
+(`pluginConfigs` → `cc-plugin-agents-md@builtin` → `options.instructionFiles` =
+`"claude-md-and-agents-md"`, user settings only; project settings ignore it) loads
+both. A nested `AGENTS.md` then arrives when a file under its folder is read, and an
+`AGENTS.md` that a `CLAUDE.md` already imports is not read twice. Setup offers it as
+the `agents-md` group below.
 
-Kiro has the same gap and a different fix: it needs a `.kiro/steering/` reference
-with `inclusion: always`, written by `/qwire-governance`. Codex and Cursor read
-`AGENTS.md` directly.
+A `CLAUDE.md` that imports `AGENTS.md` (`@AGENTS.md` on its own line) stays useful
+with the setting on: it serves every clone, teammate and cloud session without this
+machine's settings. This repo's root `CLAUDE.md` is that bridge and holds no rules
+of its own.
+
+With the setting on, a repo that holds test fixtures named `AGENTS.md` loads them
+too. `claudeMdExcludes` (any settings layer, `AGENTS.md` included, globs matched
+against absolute paths) keeps them out; this repo's `.claude/settings.json` excludes
+its fixtures and `shared/AGENTS.md`, which `~/.claude/CLAUDE.md` already loads.
+
+`/qwire-governance` (`providers/claude/governance-wiring.md`) checks the setting for
+a workspace and wires the other providers.
 
 ## Your own ~/.claude/CLAUDE.md
 
@@ -41,15 +54,17 @@ links described under § SessionStart memory hook.
 
 ## Store repo on a new machine
 
-Workspace memory, plans and artifacts, and your user memory (`user/memory/`), live in
-a private git repo outside this one: the store repo, at the `stores=` path of
-`~/.agent-playbook/config` (default `~/.agent-playbook/stores`). Setup offers to clone
-yours from a URL or create a fresh one, and records the URL as `stores_url=`. Without
+Workspace memory, plans and artifacts, and your user memory, live in private git repos
+outside this one. Personal, at the `stores=` path of `~/.agent-playbook/config` (default
+`~/.agent-playbook/stores`), holds your user memory (`user/memory/`) and your personal and
+common workspaces. Clone each organization store to its own path and register it with
+setup's `--store` option (see Organization stores in README.md). Setup offers to clone
+Personal from a URL or create a fresh one, and records the URL as `stores_url=`. Without
 it the playbook's store resolver returns status `failed` with the message
 "store repo missing — clone it (see providers/claude/README.md)". To do it by hand:
 
 ```
-git clone <your store repo URL> ~/.agent-playbook/stores
+git clone <your Personal store repo URL> ~/.agent-playbook/stores
 ```
 
 then re-run setup, which links the config repo's `memory` to `user/memory/`.
@@ -66,17 +81,18 @@ interactive toggle and would carry machine-local paths between machines.
 
 The scripts below are symlinked automatically, but they sit inert until
 `settings.json` points at them. `settings-entries.py` handles those entries, in
-three groups:
+four groups:
 
 | Group | Stanzas | Setup's default | `/qconfig-sync` when it is missing |
 |---|---|---|---|
 | Memory hook | `SessionStart` | Yes | `WARN` |
 | Status line | `statusLine` | Yes when `jq` is installed | `INFO` |
 | Sounds | `Notification`, `Stop` | No | `INFO` |
+| AGENTS.md | `pluginConfigs` (§ CLAUDE.md and AGENTS.md) | Yes | `WARN` |
 
 - **Adding them.** On Windows, `setup.ps1` run at a terminal asks once per missing group
   and merges the ones you accept. It keeps everything else in the file, never
-  replaces a `statusLine`, takes a backup (`settings.json.bak-playbook-<time>`) and
+  replaces a `statusLine` or a Project instructions value of your own, takes a backup (`settings.json.bak-playbook-<time>`) and
   refuses a file that does not parse or that changed while it ran. Restart open
   sessions afterwards. Setup records no answer, so it asks again next time.
 - **When nothing is written.** Setup with redirected input or `-Yes` / `--yes`
@@ -85,10 +101,11 @@ three groups:
 - **Checking them.** `/qconfig-sync` reports each group. An entry counts as present
   when its command names the script, whatever its form. It looks at
   `settings.local.json` too, and prints only group names and states. The memory hook
-  warns on Windows only, and a home setup did not deploy to for Claude Code reports `SKIP`.
+  and AGENTS.md groups warn on Windows only, and a home setup did not deploy to for Claude Code reports `SKIP`.
 - **Removing them.** Uninstall removes, without asking and after a backup, every entry
   whose command names a playbook script under a `.claude` folder, and leaves every other
-  entry.
+  entry. The Project instructions value stays, because nothing records whether setup or you
+  set it; uninstall prints a NOTE when it is still `claude-md-and-agents-md`.
 
 ### statusLine
 
@@ -211,7 +228,7 @@ full through two links setup makes (`inventory.tsv`):
 `~/.claude/rules/playbook-higher-order.md` to `memory/HIGHER_ORDER.md`. Claude
 Code loads every `~/.claude/rules/*.md` file whole at session start, links
 included (measured on Claude Code 2.1.322, 2026-11-12, with a 74 KB file). While
-the store repo holds no user memory yet, setup makes no link and says so, and it
+Personal holds no user memory yet, setup makes no link and says so, and it
 removes a link it made earlier that has nothing to point to any more.
 
 At each start, resume, `/clear` and compaction the hook injects:

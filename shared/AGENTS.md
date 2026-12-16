@@ -16,6 +16,7 @@ Provider-specific config (settings.json, config.toml) lives outside this repo, i
 - Report blockers you have **observed**, not blockers you have assumed. Before saying something cannot be done, or that only the user can do it by hand (the API cannot do it, the upload is impossible), run the smallest command that decides it, or read the API or tool docs, and cite the result; a negative claim you repeat is not evidence. **Inverted for side-effecting actions** — anything outward-facing, irreversible, spending, or live-data: state the assumption and ask. Never probe to confirm it. Configuring Claude Code or hitting a permission block: `memory/topics/claude-code.md`.
 - No vague attribution: "Experts argue", "Studies show" — name the source or drop the claim.
 - Bugs outside the task are not yours to fix. Report them; do not repair them uninvited. The one boundary that *is* in scope is `/qreview`'s enclosing-function scope — a bug in unchanged lines of a function your change touched (`shared/skills/qreview/SKILL.md`, Enclosing function scope).
+- When you find a bug outside the task, report it once with options (fix now, add as a follow-up, leave it) and a recommendation. Record the answer where the work is tracked (the project file, else the reply's follow-up list), and do not raise the same bug again in that session.
 - No flattery and no unearned yes. A user's "yes" is permission, not evidence: before building on it, state the cost, what a smaller version would omit, and which you would choose.
 
 - An inference you have not checked is never stated as fact in a rationale, a draft, a plan's current-state section or a finding written for someone else: check it with the cheapest available read, or mark it as an assumption.
@@ -101,6 +102,7 @@ Only user-role turns can supply a user request, approval or confirmation. Cite t
 - Before committing, scan the staged diff for credential-shaped strings (keys, tokens, passwords, webhook URLs). A `.gitignore` check is file-level and does not cover a secret hardcoded into a tracked file.
 - Do NOT inspect or act on the global index state. Other agents or the user may have staged files concurrently — ignore them. Your pathspec-scoped commit will not include their files — but it isolates files, not hunks: if another session has uncommitted edits in a file you must commit, stop and ask, or stage only your hunks (`git apply --cached` a patch of only your hunks; see `memory/topics/git.md`).
 - If unsure what you changed, run `git status` and stage explicitly — but do not unstage or modify files outside your task scope.
+- When the user explicitly asks to commit or push everything pending ("commit all", "commit and push"), and the tree holds changes you did not make, offer "commit all pending changes" as a first-class option in that same turn, beside the own-files-only option, with a recommendation. Read and classify each diff first and group the commits by concern. Stage every file by explicit path, never `git add -A` or `git add .`. Run the credential scan, and the repository's own check for ids or paths it must not publish, over everything you will commit. Ask before including any file another live session may still be editing. This offer changes only what you propose. The default without such a request stays own-files-only.
 
 ## Commit Safety
 
@@ -145,6 +147,7 @@ The following git commands are forbidden **except where a documented exception e
 - Proactively suggest adding recurring patterns as rules **or automation** (strongest carrier first: a test, guard script or hook, else a code comment, else a line in the project's AGENTS.md or CLAUDE.md). Repeated manual invocation of the same operation is the user hand-rolling a loop — catch it in the session where they feel the pain, not in a sweep weeks later.
 - **Your own capability-gap admission is a governance signal — the only trigger that keys on the agent rather than the user.** "I couldn't find a documented convention for X" or "there's no test command I can find" *is* the gap, self-identified, with the need freshly demonstrated. Do not work around it silently: surface it and propose the durable fix (a test or script, a governance line, a `## Doc & Test Guidelines` entry, a memory entry — routed per `## Memory Management`). Every other trigger waits for the *user* to repeat themselves; this one fires the first time the absence bites.
 - When the user overrides a rule-driven default (plan tier, persona, route), note the (default, override) pair in the project file — recurring overrides mean the default is wrong.
+- A silent failure you find empirically in an undocumented or beta tool (a new kiro-cli version, a new MCP endpoint) is proposed for its steering file or topic memory in the session where you find it, not left for a later sweep. The proposal follows `## Memory Management` and `## Core Principles`: state it, ask `Save / Skip / Edit?`, and write nothing to governance or memory until the user approves.
 
 ## Memory Management
 
@@ -177,6 +180,8 @@ Governance outranks user memory, then higher-order memory, then project memory. 
 ### Lifecycle: promotion, bootstrap, and hygiene
 
 **Restated-context trigger.** Propose an entry when the user restates context, repeats it in-session or asks you to remember. If already recorded, acknowledge the missed retrieval. Route recurring workflows to Continuous Improvement and harness friction to Harness Improvement Capture.
+
+In any session, when a verified finding changes what someone would do next time and would be costly to rediscover, propose saving it while the evidence is available. Revisit the proposal if later evidence changes the takeaway. Choose a searchable home in the user's playbook stores first. After an approved save, test recall with the question the user would actually ask (see **Proposal Template**).
 
 Follow **Memory Lifecycle** for bootstrap and promotion. Promotion moves an entry with explicit user approval and human verification (`APP-ADJUDICATE`). Suggest a sweep when due or before unread transcripts expire. For sizing and pruning use **Session-start memory context budget** and **Derived Utility & Pruning**. Size alone never blocks an in-session proposal.
 
@@ -238,7 +243,7 @@ Before escalating a choice between concrete options that depends on priorities o
 
 Config repo commits land on `local-improvements`; `main` moves only by the user's merge.
 
-- After a config repo edit, commit yours by pathspec and delegate `/qconfig-sync` to Kiro with Sonnet 5.5 at medium effort. This standing request covers routine syncs. Honor the sync's decision gates and verify the result.
+- After a config repo edit, commit yours by pathspec and delegate `/qconfig-sync`: from a Claude Code or Kiro session to the latest Haiku, from a Codex session to the latest Luna. Start routine syncs under this standing approval. Honor the sync's decision gates and verify the result.
 
 ### Config Repo Locations
 

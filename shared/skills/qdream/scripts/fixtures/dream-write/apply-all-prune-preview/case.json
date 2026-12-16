@@ -111,6 +111,19 @@
   {
    "argv": [
     "prune",
+    "--approve",
+    "P01",
+    "--snapshot-sha",
+    "{SHA256:sweep/dirty-at-orient.json}"
+   ],
+   "exit": 3,
+   "stdout_contains": [
+    "no prune preview"
+   ]
+  },
+  {
+   "argv": [
+    "prune",
     "--veto",
     "P01",
     "--snapshot-sha",
@@ -161,6 +174,19 @@
   {
    "argv": [
     "prune",
+    "--approve",
+    "P01",
+    "--snapshot-sha",
+    "{SHA256:sweep/dirty-at-orient.json}"
+   ],
+   "exit": 0,
+   "stdout_contains": [
+    "1 row(s) approved: P01"
+   ]
+  },
+  {
+   "argv": [
+    "prune",
     "--veto",
     "P99",
     "--snapshot-sha",
@@ -184,14 +210,83 @@
    "stdout_contains": [
     "prune: 1 entr(ies) over budget not pruned",
     "prune: 1 entr(ies) planned",
-    "apply-all: every write done",
     "the next sweep shows them: Extra 03"
    ],
    "writes": [
-    "stores/beta-000000/memory/MEMORY.md",
     "repo/AGENTS.md",
-    "repo/memory/.dream-state.json",
     "repo/memory/MEMORY.md"
+   ],
+   "ctx": {
+    "crash_after": "prune:planned"
+   },
+   "exit": "crash"
+  },
+  {
+   "replace_text": {
+    "stores/beta-000000/memory/MEMORY.md": [
+     "### Extra 02\n\n**Why**: e.",
+     "### Extra 02\n\n**Why**: revised after approval."
+    ]
+   }
+  },
+  {
+   "argv": [
+    "memedit",
+    "--ops",
+    "handoff/ops/app-prune.json",
+    "--snapshot-sha",
+    "{SHA256:sweep/dirty-at-orient.json}"
+   ],
+   "exit": 3,
+   "writes": [],
+   "stdout_contains": [
+    "prune approval no longer covers this entry"
+   ],
+   "root_contains": {
+    "stores/beta-000000/memory/MEMORY.md": [
+     "### Extra 02\n\n**Why**: revised after approval."
+    ]
+   }
+  },
+  {
+   "replace_text": {
+    "stores/beta-000000/memory/MEMORY.md": [
+     "### Extra 02\n\n**Why**: revised after approval.",
+     "### Extra 02\n\n**Why**: e."
+    ]
+   }
+  },
+  {
+   "argv": [
+    "apply-all",
+    "--decisions",
+    "handoff/decisions.json",
+    "--decisions-sha",
+    "{SHA256:handoff/decisions.json}",
+    "--snapshot-sha",
+    "{SHA256:sweep/dirty-at-orient.json}"
+   ],
+   "stdout_contains": [
+    "apply-all: every write done"
+   ],
+   "writes": [
+    "stores/beta-000000/memory/MEMORY.md",
+    "repo/memory/.dream-state.json"
+   ]
+  },
+  {
+   "argv": [
+    "apply-all",
+    "--decisions",
+    "handoff/decisions.json",
+    "--decisions-sha",
+    "{SHA256:handoff/decisions.json}",
+    "--snapshot-sha",
+    "{SHA256:sweep/dirty-at-orient.json}"
+   ],
+   "writes": [],
+   "stdout_contains": [
+    "apply-all: every write done"
    ]
   }
  ]

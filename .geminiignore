@@ -1,0 +1,5 @@
+# Gemini CLI loads every AGENTS.md and CLAUDE.md it finds below its start folder when
+# setup lists those names in context.fileName. Keep the test fixtures out. shared/AGENTS.md
+# is not listed: Gemini applies this file to its file tools too, and would stop reading it.
+**/fixtures/**/AGENTS.md
+**/fixtures/**/CLAUDE.md

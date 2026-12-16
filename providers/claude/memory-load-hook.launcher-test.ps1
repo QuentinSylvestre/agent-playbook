@@ -123,8 +123,8 @@ function Invoke-Exe {
 }
 
 function Invoke-Launcher {
-    param([string]$Engine, [string]$LauncherPath, [byte[]]$Stdin, [hashtable]$EnvVars = @{}, [switch]$KeepStdinOpen, [int]$WaitMs = 120000)
-    $args1 = '-NoProfile -ExecutionPolicy Bypass -File "' + $LauncherPath + '"'
+    param([string]$Engine, [string]$LauncherPath, [byte[]]$Stdin, [hashtable]$EnvVars = @{}, [switch]$KeepStdinOpen, [int]$WaitMs = 120000, [string]$ExtraArgs = '')
+    $args1 = '-NoProfile -ExecutionPolicy Bypass -File "' + $LauncherPath + '"' + $ExtraArgs
     return Invoke-Exe -Exe $Engine -Arguments $args1 -Stdin $Stdin -EnvVars $EnvVars -KeepStdinOpen:$KeepStdinOpen -WaitMs $WaitMs
 }
 
@@ -292,6 +292,16 @@ try {
         $ctx = Get-Context $r.Out
         $ok = ($r.ExitCode -eq 0) -and (Test-NoBom $r.Out) -and ($null -ne $ctx) -and ($ctx -ceq $echoInput)
         Assert-Case "$tag stdin-and-stdout-passthrough" $ok ("exit $($r.ExitCode), no BOM=$(Test-NoBom $r.Out), context equals input=$($null -ne $ctx -and $ctx -ceq $echoInput), stderr: $($r.Err)")
+
+        # --- --harness codex reaches the hook; any other argument does not --------
+        $argvHook = "import sys, json`nout = json.dumps({'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': ' '.join(sys.argv[1:])}})`nsys.stdin.buffer.read()`nsys.stdout.write(out)`n"
+        $l = New-Sandbox -HookSource $argvHook
+        $r = Invoke-Launcher -Engine $eng.Exe -LauncherPath $l -Stdin ($utf8.GetBytes($echoInput)) -ExtraArgs ' --harness codex'
+        $ctx = Get-Context $r.Out
+        $r2 = Invoke-Launcher -Engine $eng.Exe -LauncherPath $l -Stdin ($utf8.GetBytes($echoInput)) -ExtraArgs ' --harness other --cap 5'
+        $ctx2 = Get-Context $r2.Out
+        $ok = ($r.ExitCode -eq 0) -and ($ctx -ceq '--harness codex') -and ($r2.ExitCode -eq 0) -and ($ctx2 -ceq '')
+        Assert-Case "$tag harness-argument" $ok ("codex: exit $($r.ExitCode), hook argv [$ctx]; other: exit $($r2.ExitCode), hook argv [$ctx2]. stderr: $($r.Err) $($r2.Err)")
 
         # --- venv missing: notice, exit 0, no PATH fallback --------------------
         $l = New-Sandbox -HookSource $echoHook -WithVenv $false

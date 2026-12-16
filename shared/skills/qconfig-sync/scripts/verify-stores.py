@@ -73,7 +73,7 @@ Output: "ok:", "FAIL:", "WARN:", "INFO:", "SKIP:" lines; the last line is "verif
 repo or store repo unusable, the scan failed).
 """
 import argparse
-import importlib.util
+import types
 import json
 import os
 import re
@@ -106,21 +106,19 @@ def _require_venv(script):
     stdlib only) before any other sibling script is imported, so a broken sibling cannot hide the guard;
     if even that load fails it exits 2 with "venv self-check unavailable". The check itself lives only in
     venv-selfcheck.py. Not called at import: the hook imports some of these files."""
-    import importlib.util
+    import types
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "qdream", "scripts", "venv-selfcheck.py")
     name = os.path.basename(script or __file__)
-    saved = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
     try:
-        spec = importlib.util.spec_from_file_location("venv_selfcheck", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        with open(path, "rb") as fh:
+            src = fh.read()
+        mod = types.ModuleType("venv_selfcheck")
+        mod.__file__ = path
+        exec(compile(src, path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         sys.stderr.write("%s: guard did not run: venv self-check unavailable (%s: %s)\n"
                          % (name, type(exc).__name__, exc))
         sys.exit(2)
-    finally:
-        sys.dont_write_bytecode = saved
     mod.require(script or __file__)
 # --- end venv guard stub ---
 
@@ -136,9 +134,13 @@ RESOLVER_TEST: dict = {}
 def load_resolver():
     path = QDREAM_SCRIPTS / "store-resolver.py"
     try:
-        spec = importlib.util.spec_from_file_location("store_resolver", str(path))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        _path = str(str(path))
+        with open(_path, "rb") as _fh:
+            _src = _fh.read()
+        mod = types.ModuleType("store_resolver")
+        mod.__file__ = _path
+        # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+        exec(compile(_src, _path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         raise CouldNotRun("cannot load %s (%s: %s)" % (path, type(exc).__name__, exc))
     mod._TEST.update(RESOLVER_TEST)
@@ -983,8 +985,8 @@ def selftest():
 
 def pointer_template():
     """The `__store__.md` text that /qwire-governance Step 3b.1 writes, `<store-path>` still in it, taken from
-    that SKILL.md (the first fenced block after the Step 3b.1 heading); None when it cannot be found."""
-    path = HERE.parents[3] / "providers" / "kiro" / "skills" / "qwire-governance" / "SKILL.md"
+    providers/kiro/governance-wiring.md (the first fenced block after the Step 3b.1 heading); None when it cannot be found."""
+    path = HERE.parents[3] / "providers" / "kiro" / "governance-wiring.md"
     try:
         text = path.read_text(encoding="utf-8")  # universal newlines: CRLF reads as LF
     except OSError:
@@ -1598,7 +1600,7 @@ def _selftest_stores(R, tmp, chk, skips):
     root = clone()
     sdir = root / "proj-abcdef"
     if template is None:
-        skips.append("missing-link warning: the pointer template was not found in qwire-governance/SKILL.md")
+        skips.append("missing-link warning: the pointer template was not found in providers/kiro/governance-wiring.md")
     else:
         write_pointer(sdir)
         rc, out, _e = go(root, state=[str(proj)])

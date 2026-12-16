@@ -132,21 +132,19 @@ def _require_venv(script):
     stdlib only) before any other sibling script is imported, so a broken sibling cannot hide the guard;
     if even that load fails it exits 2 with "venv self-check unavailable". The check itself lives only in
     venv-selfcheck.py. Not called at import: the hook imports some of these files."""
-    import importlib.util
+    import types
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "qdream", "scripts", "venv-selfcheck.py")
     name = os.path.basename(script or __file__)
-    saved = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
     try:
-        spec = importlib.util.spec_from_file_location("venv_selfcheck", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        with open(path, "rb") as fh:
+            src = fh.read()
+        mod = types.ModuleType("venv_selfcheck")
+        mod.__file__ = path
+        exec(compile(src, path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         sys.stderr.write("%s: guard did not run: venv self-check unavailable (%s: %s)\n"
                          % (name, type(exc).__name__, exc))
         sys.exit(2)
-    finally:
-        sys.dont_write_bytecode = saved
     mod.require(script or __file__)
 # --- end venv guard stub ---
 
@@ -260,11 +258,15 @@ def steering_inclusion(path):
 
 def _load_deploy_model():
     """deploy_model.py beside this script, loaded by path (-I keeps this folder off sys.path)."""
-    import importlib.util
+    import types
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deploy_model.py")
-    spec = importlib.util.spec_from_file_location("deploy_model_for_verify_mass", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    _path = str(path)
+    with open(_path, "rb") as _fh:
+        _src = _fh.read()
+    mod = types.ModuleType("deploy_model_for_verify_mass")
+    mod.__file__ = _path
+    # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+    exec(compile(_src, _path, "exec", dont_inherit=True), mod.__dict__)
     return mod
 
 
@@ -426,15 +428,19 @@ def total_lines(repo):
 
 def _load_dream_sweep():
     """dream-sweep.py loaded by path as a module (its main guard does not run), for mass_rows."""
-    import importlib.util
+    import types
     here = os.path.dirname(os.path.realpath(__file__))
     path = os.path.join(os.path.dirname(os.path.dirname(here)), "qdream", "scripts", "dream-sweep.py")
     saved = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        spec = importlib.util.spec_from_file_location("dream_sweep_for_verify_mass", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        _path = str(path)
+        with open(_path, "rb") as _fh:
+            _src = _fh.read()
+        mod = types.ModuleType("dream_sweep_for_verify_mass")
+        mod.__file__ = _path
+        # Compiled from source: the import loader would run a matching __pycache__/*.pyc.
+        exec(compile(_src, _path, "exec", dont_inherit=True), mod.__dict__)
     finally:
         sys.dont_write_bytecode = saved
     return mod

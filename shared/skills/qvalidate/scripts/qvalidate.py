@@ -173,21 +173,19 @@ def _require_venv(script):
     stdlib only) before any other sibling script is imported, so a broken sibling cannot hide the guard;
     if even that load fails it exits 2 with "venv self-check unavailable". The check itself lives only in
     venv-selfcheck.py. Not called at import: the hook imports some of these files."""
-    import importlib.util
+    import types
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "qdream", "scripts", "venv-selfcheck.py")
     name = os.path.basename(script or __file__)
-    saved = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
     try:
-        spec = importlib.util.spec_from_file_location("venv_selfcheck", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        with open(path, "rb") as fh:
+            src = fh.read()
+        mod = types.ModuleType("venv_selfcheck")
+        mod.__file__ = path
+        exec(compile(src, path, "exec", dont_inherit=True), mod.__dict__)
     except Exception as exc:
         sys.stderr.write("%s: guard did not run: venv self-check unavailable (%s: %s)\n"
                          % (name, type(exc).__name__, exc))
         sys.exit(2)
-    finally:
-        sys.dont_write_bytecode = saved
     mod.require(script or __file__)
 # --- end venv guard stub ---
 
@@ -253,7 +251,16 @@ def _doc_target_hit(target, changed):
     """True when the Documentation Updates path `target` names a file in `changed` (the commits' paths): the
     path, without a trailing annotation or a line anchor, equals a changed path or its trailing path segments
     (`qclose/SKILL.md` matches `shared/skills/qclose/SKILL.md`, never `shared/skills/qdev/SKILL.md`, and
-    `done.md` never matches `notdone.md`). A brace set matches on any of its expansions."""
+    `done.md` never matches `notdone.md`). A brace set matches on any of its expansions. A path holding
+    spaces matches whole before a trailing annotation is cut at the first space."""
+    paths = [c for c in changed.split("\n") if c]
+    # A path with spaces is first tried whole (only its line anchor removed); cutting at the first
+    # whitespace is the fallback that drops a trailing annotation ("AGENTS.md § Section").
+    whole = RE_LINE_ANCHOR.sub("", target, count=1)
+    if whole.startswith("./"):
+        whole = whole[2:]
+    if any(c == whole or c.endswith("/" + whole) for c in paths):
+        return True
     clean = RE_WS_TAIL.sub("", target, count=1)
     clean = RE_LINE_ANCHOR.sub("", clean, count=1)
     if clean.startswith("./"):
@@ -264,7 +271,6 @@ def _doc_target_hit(target, changed):
         head, rest = clean.split("{", 1)
         mid, tail = rest.split("}", 1)
         alts = [head + alt + tail for alt in _ifs_comma_words(mid)]
-    paths = [c for c in changed.split("\n") if c]
     return any(c == a or c.endswith("/" + a) for a in alts for c in paths)
 
 
@@ -644,7 +650,8 @@ def derive_base(root, fallback):
     """-> (base, use_window): origin/HEAD -> local main -> master -> fallback; the window when no base is
     derived, it does not resolve, it is HEAD, or HEAD is on the base branch itself (a plan committed straight
     onto main: origin/main..HEAD would hold only the commits not pushed yet, so every pushed one would read as
-    absent). Every call here is a probe whose failure is an answer."""
+    absent). GitContext also takes the window on the code root when the plan's code commits are already
+    on the base branch (GitContext._merged). Every call here is a probe whose failure is an answer."""
     base = ""
     rc, out, _err = _git(root, "symbolic-ref", "refs/remotes/origin/HEAD")
     if rc == 0:
@@ -673,7 +680,7 @@ def _probe_true(root, *args):
 
 
 class GitContext(object):
-    def __init__(self, r, code_root, plan_root, base_ref):
+    def __init__(self, r, code_root, plan_root, base_ref, slug):
         # Probes: a failing `rev-parse --git-dir` IS the answer "not inside a git repository".
         self.code_in = _git(code_root, "rev-parse", "--git-dir")[0] == 0
         if code_root == plan_root:
@@ -704,12 +711,27 @@ class GitContext(object):
         self.base_code, self.window_code, self.desc_code = "", True, ""
         if self.code_in:
             self.base_code, self.window_code = derive_base(code_root, base_ref)
+            self.window_code = self.window_code or self._merged(code_root, self.base_code, slug)
             self.desc_code = WINDOW_DESC if self.window_code else "%s..HEAD" % self.base_code
         if self.split:
             self.base_plan, self.window_plan = derive_base(plan_root, "")
             self.desc_plan = WINDOW_DESC if self.window_plan else "%s..HEAD" % self.base_plan
         else:
             self.base_plan, self.window_plan, self.desc_plan = self.base_code, self.window_code, self.desc_code
+
+
+    def _merged(self, root, base, slug):
+        """True when the plan's code commits are already on the base branch: base..HEAD holds no
+        <code type>(<slug>) commit and base holds at least one. base..HEAD would then hold only later
+        commits, and a check reading it would pass or fail on work that is not the plan's; the plan-scoped
+        window reads the plan's own commits instead. A repository whose code commits never carry the slug
+        (a foreign convention) has none on base either, so it keeps base..HEAD."""
+        if self.unborn.get(root, False):
+            return False
+        pat = "^(%s)\\(%s\\):" % ("|".join(CODE_TYPES), re.escape(slug))
+        def has(rng):
+            return _cap(_log(self, root, rng, "-n", "1", "-E", "--grep=" + pat, "--format=%h")) != ""
+        return not has("%s..HEAD" % base) and has(base)
 
 
 def _log(g, root, *args, **kw):
@@ -936,8 +958,8 @@ def validate(argv, out, err):
         check_harness(r, lines)
         check_acceptance_evidence(r, lines)
         if o["check_commits"]:
-            g = GitContext(r, code_root, plan_root, o["base"])
             slug = basename[:-3]
+            g = GitContext(r, code_root, plan_root, o["base"], slug)
             check_commit_pairing(r, g, slug, plan_abs, plan_root, code_root)
             check_doc_updates(r, g, lines, state, slug, code_root, o["since"])
         out.write(("SUMMARY\tpass=%d warn=%d fail=%d\n" % (r.n["PASS"], r.n["WARN"], r.n["FAIL"])).encode("ascii"))
@@ -1048,6 +1070,26 @@ def build_case(case, root):
             _sg(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
             _sg(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
             _commit(repo, "docs(%s): phase 1 progress" % slug)
+        elif kind == "pair-merged":
+            # The plan's commits are already on origin/main; HEAD is a later branch whose unrelated commit
+            # touches both Documentation Updates targets. origin/main..HEAD would pass both vacuously.
+            _commit(repo, "docs(%s): add plan" % slug, [rp])
+            _commit(repo, "feat(%s): phase 1 — alpha" % slug, ["done.md"])
+            _commit(repo, "docs(%s): phase 1 progress" % slug)
+            _sg(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+            _sg(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+            _sg(repo, "checkout", "-q", "-b", "later")
+            with open(os.path.join(repo, "done.md"), "a", encoding="utf-8", newline="\n") as fh:
+                fh.write("y\n")
+            _commit(repo, "chore: unrelated later work", ["done.md", "missing.md"])
+        elif kind == "foreign-branch":
+            # Code commits never carry the slug: base..HEAD holds none, but neither does base, so this is
+            # no merged plan and base..HEAD (the branch's own work) stays the range.
+            _commit(repo, "docs(%s): add plan" % slug, [rp])
+            _sg(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+            _sg(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+            _sg(repo, "checkout", "-q", "-b", "feature")
+            _commit(repo, "PSS-1: write docs", ["done.md", "missing.md"])
         elif kind == "pair-branch":
             _commit(repo, "chore: initial commit", ["base.txt"])
             _sg(repo, "checkout", "-q", "-b", "topic")
@@ -1063,7 +1105,7 @@ def build_case(case, root):
             _commit(repo, "docs(%s): add plan" % slug, [rp])
             _commit(repo, "feat(%s): phase 1 docs" % slug, ["done.md", "docs/plain.txt", "api.md",
                     "kiro_default.json", "shared/AGENTS.md", "Readme.md", "guide-été.md", "extra/first.md",
-                    "other/SKILL.md"])
+                    "other/SKILL.md", "tools/Install App.cmd"])
             _commit(repo, "docs(%s): phase 1 done" % slug)
         elif kind == "corrupt":
             # HEAD resolves, but its parent's object is gone: `git log` fails with exit 128.
@@ -1228,6 +1270,14 @@ CASES = [
         "CHECK\tcommit-pairing\tPASS\tevery code phase commit for 260201_QV_CLEAN has a paired docs commit in " + WIN,
         "CHECK\tdoc-updates\tPASS\tall 1 Documentation Updates target(s) appear in the plan's commits (0 skipped)"],
        "pass=8 warn=0 fail=0", "on main with unpushed commits: the window, not origin/main..HEAD"),
+    _c("git-pair-merged", "git:pair-merged:complete", ["--check-commits", "{plan}"], 1, [
+        "CHECK\tcommit-pairing\tPASS\tevery code phase commit for 260204_QV_COMPLETE has a paired docs commit in " + WIN,
+        "CHECK\tdoc-updates\tFAIL\tDocumentation Updates row target(s) absent from the plan's commits: missing.md (2 checked, 0 skipped)"],
+       "pass=7 warn=0 fail=1", "plan commits already on origin/main: the window, not later commits in origin/main..HEAD"),
+    _c("git-foreign-branch", "git:foreign-branch:complete", ["--check-commits", "{plan}"], 0, [
+        "CHECK\tcommit-pairing\tPASS\tno code phase commits for 260204_QV_COMPLETE in origin/main..HEAD",
+        "CHECK\tdoc-updates\tPASS\tall 2 Documentation Updates target(s) appear in the plan's commits (0 skipped)"],
+       "pass=8 warn=0 fail=0", "code commits without the slug: no merge evidence, so origin/main..HEAD stays the range"),
     _c("git-pair-branch-fail", "git:pair-branch:clean", ["--check-commits", "--project-root", "{repo}", "{plan}"], 1, [
         "CHECK\tcommit-pairing\tFAIL\tcode phase(s) 2 for 260201_QV_CLEAN lack a paired docs(260201_QV_CLEAN) commit in main..HEAD",
         "CHECK\tdoc-updates\tPASS\tall 1 Documentation Updates target(s) appear in the plan's commits (0 skipped)"],
@@ -1244,11 +1294,11 @@ CASES = [
         "CHECK\tdoc-updates\tWARN\tnot inside a git repository -- doc-updates skipped"], "pass=6 warn=2 fail=0"),
     _c("d3-d6-doc-updates", "git:docs:docs", ["--check-commits", "{plan}"], 0, [
         "CHECK\tcommit-pairing\tPASS\tevery code phase commit for 260212_QV_DOCS has a paired docs commit in " + WIN,
-        "CHECK\tdoc-updates\tWARN\tDocumentation Updates row target(s) absent from the plan's commits: README.md extra/second.md sub/SKILL.md (10 checked, 2 skipped); State not Complete - absent rows may belong to unimplemented phases"],
+        "CHECK\tdoc-updates\tWARN\tDocumentation Updates row target(s) absent from the plan's commits: README.md extra/second.md sub/SKILL.md (11 checked, 2 skipped); State not Complete - absent rows may belong to unimplemented phases"],
        "pass=7 warn=1 fail=0",
        "decisions 3 and 6 (the .sh also misses guide-été.md; the .ps1 also reads past ### Out of scope and matches README.md case-insensitively)"),
     _c("doc-updates-since", "git:docs:docs", ["--check-commits", "--doc-updates-since", "HEAD", "{plan}"], 0, [
-        "CHECK\tdoc-updates\tWARN\tDocumentation Updates row target(s) absent from the plan's commits: done.md docs/plain.txt api.md:102,148 kiro_default.{json,md} shared/AGENTS.md § Memory locations README.md guide-été.md extra/first.md extra/second.md sub/SKILL.md (10 checked, 2 skipped); State not Complete - absent rows may belong to unimplemented phases"],
+        "CHECK\tdoc-updates\tWARN\tDocumentation Updates row target(s) absent from the plan's commits: done.md docs/plain.txt api.md:102,148 kiro_default.{json,md} shared/AGENTS.md § Memory locations README.md guide-été.md extra/first.md extra/second.md tools/Install App.cmd:56 sub/SKILL.md (11 checked, 2 skipped); State not Complete - absent rows may belong to unimplemented phases"],
        "pass=7 warn=1 fail=0"),
     _c("doc-updates-fail-complete", "git:pair-window:complete", ["--check-commits", "{plan}"], 1, [
         "CHECK\tdoc-updates\tFAIL\tDocumentation Updates row target(s) absent from the plan's commits: missing.md (2 checked, 0 skipped)"],

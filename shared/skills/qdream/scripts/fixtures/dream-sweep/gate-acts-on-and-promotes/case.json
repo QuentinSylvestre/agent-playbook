@@ -102,6 +102,27 @@
     },
     {
       "write": {
+        "home/.agent-playbook/dream-work/sweep/prune-preview.json": "{\"rows\":[]}"
+      }
+    },
+    {
+      "argv": [
+        "gate",
+        "--review",
+        "--snapshot-sha",
+        "{SHA256:sweep/dirty-at-orient.json}",
+        "--gate-sha",
+        "{SHA256:handoff/gate.md}"
+      ],
+      "exit": 0,
+      "unchanged": true,
+      "stdout_contains": [
+        "Proposed removals\ng1 |",
+        "applying also removes Source lesson in "
+      ]
+    },
+    {
+      "write": {
         "home/.agent-playbook/dream-work/handoff/answers.json": "{\n  \"items\": [\n    {\n      \"id\": \"g1\",\n      \"answer\": \"apply it\",\n      \"option\": \"Apply\",\n      \"turn\": \"turn 12\"\n    },\n    {\n      \"id\": \"g3\",\n      \"answer\": \"skip it\",\n      \"option\": \"Skip\",\n      \"turn\": \"turn 12\"\n    },\n    {\n      \"id\": \"S1\",\n      \"answer\": \"delete\",\n      \"option\": \"Delete\",\n      \"turn\": \"turn 12\"\n    }\n  ]\n}\n"
       },
       "stdout_contains": []

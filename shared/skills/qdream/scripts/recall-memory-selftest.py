@@ -201,8 +201,10 @@ class RecallTest(unittest.TestCase):
         config = self.root / "engine"
         self.add_memory(config, "Common startup", "Check type labels")
         def startup():
+            # This test checks content, not the hook's time cap: a 2-second deadline ran out once under the
+            # parallel check runner and added the "time cap was spent" note to only one of two calls.
             return hook.build(str(self.work), str(config), helpers=helpers, rules_dir=str(self.root / "rules"),
-                              deadline=time.monotonic() + 2)
+                              deadline=time.monotonic() + 30)
         two_roots = startup()
         with patch.dict(os.environ, {"AGENT_PLAYBOOK_STORES": str(self.org)}):
             self.assertEqual(two_roots, startup())

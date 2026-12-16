@@ -1,5 +1,5 @@
 {
-  "description": "The guard digest covers tracked *.py, *.ps1 and *.sh at any depth and leaves out fixtures/, __pycache__/ (bytecode included), untracked files and other extensions; a deployed copy without git counts every file with a guarded extension. Expected digests are computed in the unit by hand.",
+  "description": "The guard digest covers the scripts a sweep runs (GUARD_SCRIPTS) and every importable *.py at any depth, tracked, untracked or ignored, and leaves out hyphenated scripts the sweep never runs, *-selftest.py, *.sh, *.ps1, fixtures/, __pycache__/ (bytecode included) and other extensions; a deployed copy without git counts the same set. Expected digests are computed in the unit by hand.",
   "now": "2026-10-12T12:00:00Z",
   "units": [
     "guard-digest-synthetic"
