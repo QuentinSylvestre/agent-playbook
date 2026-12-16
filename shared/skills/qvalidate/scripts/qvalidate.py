@@ -650,7 +650,8 @@ def derive_base(root, fallback):
     """-> (base, use_window): origin/HEAD -> local main -> master -> fallback; the window when no base is
     derived, it does not resolve, it is HEAD, or HEAD is on the base branch itself (a plan committed straight
     onto main: origin/main..HEAD would hold only the commits not pushed yet, so every pushed one would read as
-    absent). Every call here is a probe whose failure is an answer."""
+    absent). GitContext also takes the window on the code root when the plan's code commits are already
+    on the base branch (GitContext._merged). Every call here is a probe whose failure is an answer."""
     base = ""
     rc, out, _err = _git(root, "symbolic-ref", "refs/remotes/origin/HEAD")
     if rc == 0:
@@ -679,7 +680,7 @@ def _probe_true(root, *args):
 
 
 class GitContext(object):
-    def __init__(self, r, code_root, plan_root, base_ref):
+    def __init__(self, r, code_root, plan_root, base_ref, slug):
         # Probes: a failing `rev-parse --git-dir` IS the answer "not inside a git repository".
         self.code_in = _git(code_root, "rev-parse", "--git-dir")[0] == 0
         if code_root == plan_root:
@@ -710,12 +711,27 @@ class GitContext(object):
         self.base_code, self.window_code, self.desc_code = "", True, ""
         if self.code_in:
             self.base_code, self.window_code = derive_base(code_root, base_ref)
+            self.window_code = self.window_code or self._merged(code_root, self.base_code, slug)
             self.desc_code = WINDOW_DESC if self.window_code else "%s..HEAD" % self.base_code
         if self.split:
             self.base_plan, self.window_plan = derive_base(plan_root, "")
             self.desc_plan = WINDOW_DESC if self.window_plan else "%s..HEAD" % self.base_plan
         else:
             self.base_plan, self.window_plan, self.desc_plan = self.base_code, self.window_code, self.desc_code
+
+
+    def _merged(self, root, base, slug):
+        """True when the plan's code commits are already on the base branch: base..HEAD holds no
+        <code type>(<slug>) commit and base holds at least one. base..HEAD would then hold only later
+        commits, and a check reading it would pass or fail on work that is not the plan's; the plan-scoped
+        window reads the plan's own commits instead. A repository whose code commits never carry the slug
+        (a foreign convention) has none on base either, so it keeps base..HEAD."""
+        if self.unborn.get(root, False):
+            return False
+        pat = "^(%s)\\(%s\\):" % ("|".join(CODE_TYPES), re.escape(slug))
+        def has(rng):
+            return _cap(_log(self, root, rng, "-n", "1", "-E", "--grep=" + pat, "--format=%h")) != ""
+        return not has("%s..HEAD" % base) and has(base)
 
 
 def _log(g, root, *args, **kw):
@@ -942,8 +958,8 @@ def validate(argv, out, err):
         check_harness(r, lines)
         check_acceptance_evidence(r, lines)
         if o["check_commits"]:
-            g = GitContext(r, code_root, plan_root, o["base"])
             slug = basename[:-3]
+            g = GitContext(r, code_root, plan_root, o["base"], slug)
             check_commit_pairing(r, g, slug, plan_abs, plan_root, code_root)
             check_doc_updates(r, g, lines, state, slug, code_root, o["since"])
         out.write(("SUMMARY\tpass=%d warn=%d fail=%d\n" % (r.n["PASS"], r.n["WARN"], r.n["FAIL"])).encode("ascii"))
@@ -1054,6 +1070,26 @@ def build_case(case, root):
             _sg(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
             _sg(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
             _commit(repo, "docs(%s): phase 1 progress" % slug)
+        elif kind == "pair-merged":
+            # The plan's commits are already on origin/main; HEAD is a later branch whose unrelated commit
+            # touches both Documentation Updates targets. origin/main..HEAD would pass both vacuously.
+            _commit(repo, "docs(%s): add plan" % slug, [rp])
+            _commit(repo, "feat(%s): phase 1 — alpha" % slug, ["done.md"])
+            _commit(repo, "docs(%s): phase 1 progress" % slug)
+            _sg(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+            _sg(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+            _sg(repo, "checkout", "-q", "-b", "later")
+            with open(os.path.join(repo, "done.md"), "a", encoding="utf-8", newline="\n") as fh:
+                fh.write("y\n")
+            _commit(repo, "chore: unrelated later work", ["done.md", "missing.md"])
+        elif kind == "foreign-branch":
+            # Code commits never carry the slug: base..HEAD holds none, but neither does base, so this is
+            # no merged plan and base..HEAD (the branch's own work) stays the range.
+            _commit(repo, "docs(%s): add plan" % slug, [rp])
+            _sg(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+            _sg(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+            _sg(repo, "checkout", "-q", "-b", "feature")
+            _commit(repo, "PSS-1: write docs", ["done.md", "missing.md"])
         elif kind == "pair-branch":
             _commit(repo, "chore: initial commit", ["base.txt"])
             _sg(repo, "checkout", "-q", "-b", "topic")
@@ -1234,6 +1270,14 @@ CASES = [
         "CHECK\tcommit-pairing\tPASS\tevery code phase commit for 260201_QV_CLEAN has a paired docs commit in " + WIN,
         "CHECK\tdoc-updates\tPASS\tall 1 Documentation Updates target(s) appear in the plan's commits (0 skipped)"],
        "pass=8 warn=0 fail=0", "on main with unpushed commits: the window, not origin/main..HEAD"),
+    _c("git-pair-merged", "git:pair-merged:complete", ["--check-commits", "{plan}"], 1, [
+        "CHECK\tcommit-pairing\tPASS\tevery code phase commit for 260204_QV_COMPLETE has a paired docs commit in " + WIN,
+        "CHECK\tdoc-updates\tFAIL\tDocumentation Updates row target(s) absent from the plan's commits: missing.md (2 checked, 0 skipped)"],
+       "pass=7 warn=0 fail=1", "plan commits already on origin/main: the window, not later commits in origin/main..HEAD"),
+    _c("git-foreign-branch", "git:foreign-branch:complete", ["--check-commits", "{plan}"], 0, [
+        "CHECK\tcommit-pairing\tPASS\tno code phase commits for 260204_QV_COMPLETE in origin/main..HEAD",
+        "CHECK\tdoc-updates\tPASS\tall 2 Documentation Updates target(s) appear in the plan's commits (0 skipped)"],
+       "pass=8 warn=0 fail=0", "code commits without the slug: no merge evidence, so origin/main..HEAD stays the range"),
     _c("git-pair-branch-fail", "git:pair-branch:clean", ["--check-commits", "--project-root", "{repo}", "{plan}"], 1, [
         "CHECK\tcommit-pairing\tFAIL\tcode phase(s) 2 for 260201_QV_CLEAN lack a paired docs(260201_QV_CLEAN) commit in main..HEAD",
         "CHECK\tdoc-updates\tPASS\tall 1 Documentation Updates target(s) appear in the plan's commits (0 skipped)"],
