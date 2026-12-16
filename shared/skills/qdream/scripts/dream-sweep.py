@@ -686,7 +686,7 @@ OUTPUT_CLASSES = {
                    "sweep/guard-hashes.json", "sweep/gate-check.json",
                    "sweep/gate-decisions.json", "sweep/write-queue.json", "sweep/planned-map.json",
                    "sweep/shadow/", "sweep/singletons.json", "sweep/similar.json",
-                   "sweep/prune-preview.json", "sweep/legacy-queue-review.json", "sweep/standing.json",
+                   "sweep/removal-impact.json", "sweep/prune-preview.json", "sweep/legacy-queue-review.json", "sweep/standing.json",
                    "handoff/gate.md", "handoff/orient.json",
                    "handoff/decisions.json", "handoff/gather.json", "handoff/synthesize.json",
                    "handoff/ops/"),

@@ -91,6 +91,9 @@ Subcommands:
   queue --ops <handoff/ops/<f>.json> [--decisions <file> --decisions-sha <sha256>]
       Validates an ops file against the file as earlier queued ops leave it and records it.
       Writes no memory file. Phase agents use this, never memedit.
+  impact preview|final|verify [--decisions handoff/decisions.json --decisions-sha <sha256>]
+      Advisory dependency losses before voting, before apply-all (final needs the decisions
+      binding) and after writes. Reads Phase 3 support evidence, saves work files only.
   apply-all --decisions <handoff/decisions.json> --decisions-sha <sha256>
       Preflights governance targets, decision bindings and queued memory ops before writing
       the ledger, memory, governance, prune, state and commit. A re-run skips completed writes.
@@ -5262,10 +5265,17 @@ def entry_value(e):
             0 if e.get("section") == "Feedback" else 1)
 
 
-def prune_candidates(run, path, cands, fresh):
+def impact_bytes(run, path):
+    _, path = check_target(run, str(path), "memory")
+    if ds._link_on_path(run.work, shadow_file(run, path)):
+        raise Precond("linked memory shadow")
+    return read_planned(run, path) or b""
+
+
+def prune_candidates(run, path, cands, fresh, planned=False):
     """The entries of one file a prune may select."""
     out = []
-    data = open(path, "rb").read()
+    data = impact_bytes(run, path) if planned else open(path, "rb").read()
     doc = Doc(data)
     c = doc.contents()
     entries, _sections = walk(c)
@@ -5282,7 +5292,7 @@ def prune_candidates(run, path, cands, fresh):
     return out, len(entries)
 
 
-def prune_plan(run):
+def prune_plan(run, planned=False):
     """Delete ops for every tier over its budget, lowest utility first, only the over-budget amount.
     User tier: MEMORY_BUDGET_WORDS over the config repo's MEMORY.md and HIGHER_ORDER.md. A project or
     topic file: ENTRY_PIN entries, signals and excluded entries not counted."""
@@ -5296,10 +5306,16 @@ def prune_plan(run):
     fresh = queued_new_headings(run, load_rec(run, QUEUE, {"version": 1, "entries": []}))
     ops, lines = [], []
     user_md = home_memory(run) / "MEMORY.md"
-    words, pin, _note = dm.memory_budget(home_memory(run).parent)
+    if planned:
+        # Same word count as compute_memory_tax but over the preflight shadows.
+        pin = dm.MEMORY_BUDGET_WORDS
+        words = sum(len(impact_bytes(run, p).decode("utf-8").split())
+                    for p in (user_md, node_file(run)))
+    else:
+        words, pin, _note = dm.memory_budget(home_memory(run).parent)
     if words > pin and user_md.is_file():
         over = words - pin
-        pool, _n = prune_candidates(run, str(user_md), cands, fresh)
+        pool, _n = prune_candidates(run, str(user_md), cands, fresh, planned)
         for e in sorted(pool, key=entry_value):
             if over <= 0:
                 break
@@ -5317,7 +5333,7 @@ def prune_plan(run):
         seen.add(ds.nk(mf))
         if os.path.basename(mf) == "improvement-signals.md":
             continue
-        pool, _n = prune_candidates(run, mf, cands, fresh)
+        pool, _n = prune_candidates(run, mf, cands, fresh, planned)
         excess = len(pool) - ENTRY_PIN
         for e in sorted(pool, key=entry_value)[:max(excess, 0)]:
             ops.append({"file": mf, "heading": e["heading"], "source_sha256": ds.sha256_bytes(e["body"].encode("utf-8")),
@@ -5346,6 +5362,243 @@ def previewed_ops(ops, preview):
         identity = (ds.nk(o["file"]), o["heading"], o.get("source_sha256"))
         (run_ops if identity in shown else held).append(o)
     return run_ops, held
+
+
+# Advisory only. These records never become authorization for a memory operation.
+IMPACT = "sweep/removal-impact.json"
+IMPACT_SOURCE = "handoff/steps/SYN-HIGHERORDER.json"
+
+
+def impact_options(item):
+    """D28 delete options and rewrites that would strand the old heading."""
+    kind = item.get("kind")
+    variant = D28_VARIANTS.get((kind, item.get("variant")), {})
+    choices = []
+    for name, default in _D28.get(kind, {}).items():
+        slots = variant.get(norm_opt(name), default)
+        shown = (item.get("shown_text_by_option") or {}).get(name, item.get("shown_text"))
+        if any("delete" in slot for slot in slots) and kind != "node":
+            choices.append(name)
+        elif any("replace" in slot for slot in slots) and text_heading(shown) \
+                and text_heading(shown) != item.get("heading"):
+            choices.append(name + " (rename)")
+    return " or ".join(choices)
+
+
+def impact_nodes(run, planned):
+    """Read the actual Support-sets, including Phase 3 re-points in the queued shadow."""
+    _, path = check_target(run, str(node_file(run)), "memory")
+    data = impact_bytes(run, path) if planned else current_bytes(path)
+    # Only reuse the parser. A standalone reachability check has different sweep coverage.
+    parser = dm._load_qmemory_eval()
+    nodes = {}
+    for row in parser.parse_higher_order_nodes((data or b"").decode("utf-8-sig")):
+        if row["heading"] in nodes:
+            raise Precond("ambiguous higher-order heading")
+        nodes[row["heading"]] = parser.split_support_set(row["support_set_raw"] or "")
+    return nodes
+
+
+def impact_basis(run):
+    nodes = impact_nodes(run, True)
+    evidence = load_rec(run, IMPACT_SOURCE, {}).get("outputs", {}).get("support_baseline", {})
+    refs = {}
+    for pointer in {p for pointers in nodes.values() for p in pointers}:
+        record = evidence.get(pointer, {})
+        status = record.get("status")
+        if status not in ("resolved", "indeterminate", "confirmed-absent"):
+            raise Precond("incomplete Phase 3 evidence")
+        ref = {"status": status}
+        if pointer.startswith("session "):
+            ref["status"] = "indeterminate"
+        if status == "resolved" and pointer.startswith(("user memory § ", "project memory (")):
+            _, path = check_target(run, record.get("file"), "memory")
+            heading = record["heading"]
+            if fq_target(run, path, heading) != pointer:
+                raise Precond("source identity does not match pointer")
+            if ds._link_on_path(run.work, shadow_file(run, path)):
+                raise Precond("linked support shadow")
+            headings = file_headings(path, run)[1]
+            if headings is None or headings.count(heading) != 1:
+                raise Precond("missing or ambiguous source")
+            ref.update(file=path, heading=heading)
+        refs[pointer] = ref
+    return {"nodes": nodes, "refs": refs}
+
+
+def impact_key(o):
+    return fkey(o["file"]), o["heading"]
+
+
+def impact_actions(run, queue, preview, initial, refs):
+    """Key actions by the source entry. Conditional alternatives on one entry count once."""
+    actions = {}
+    if initial:
+        for g in load_rec(run, "handoff/gate-items.json", {}).get("items", []):
+            option = "Apply" if g.get("variant") == "promotes" else impact_options(g)
+            if option:
+                rec = ds.recommended(g.get("options") or ds.text_options(g.get("text", "")))
+                if rec:
+                    option += " (recommended: %s)" % rec
+                for suffix in ("", "2"):
+                    if g.get("file" + suffix) and g.get("heading" + suffix):
+                        key = fkey(repo_path(run, g["file" + suffix])), g["heading" + suffix]
+                        actions.setdefault(key, []).append("%s if %s" % (g["id"], option))
+    else:
+        for entry in queue:
+            if not entry["decisions"]:
+                continue  # already reflected in Phase 3's planned map
+            if ds._link_on_path(run.work, run.work / entry["ops"]):
+                raise Precond("linked queued ops")
+            ops = load_ops(run, entry["ops"])
+            for o in ops:
+                _, o["file"] = check_target(run, o["file"], "memory")
+            check_batch(entry, {o["id"]: op_digest(o) for o in ops})
+            for op in ops:
+                if op["op"] == "delete" and op["class"] != NODE_CLASS:
+                    actions.setdefault(impact_key(op), []).append(op["decision_id"])
+                elif op["op"] == "replace" and text_heading(op["text"]) != op["heading"]:
+                    actions.setdefault(impact_key(op), []).append(op["decision_id"] + " (rename)")
+    approved = set()
+    if not initial:
+        proposed, _lines = prune_plan(run, planned=True)
+        eligible, _held = previewed_ops(proposed, preview)
+        approved = {impact_key(row) for row in eligible}
+    for row in preview["rows"]:
+        if row.get("vetoed") or (not initial and impact_key(row) not in approved):
+            continue
+        actions.setdefault(impact_key(row), []).append(row["id"] + (" if approved" if initial else ""))
+    return {p: actions[impact_key(r)] for p, r in refs.items()
+            if r.get("file") and impact_key(r) in actions}
+
+
+def impact_observed(run, refs):
+    """A missing file is indeterminate. Only a checked file with no matching entry proves loss."""
+    cache, result = {}, {}
+    for pointer, ref in refs.items():
+        if "file" not in ref:
+            continue
+        _, path = check_target(run, ref["file"], "memory")
+        if path not in cache:
+            cache[path] = file_headings(path)[1]
+        headings = cache[path]
+        if headings is None or headings.count(ref["heading"]) > 1:
+            result[pointer] = "indeterminate"
+        elif ref["heading"] not in headings:
+            result[pointer] = "confirmed-absent"
+    return result
+
+
+def impact_lines(basis, actions, observed=None, nodes=None):
+    """Compare by pointer (even when aggregate counts coincide)."""
+    details, ordinary = [], 0
+    for name, pointers in basis["nodes"].items():
+        if not pointers:
+            continue
+        if nodes is not None and nodes.get(name) != pointers:
+            details.append("%s: node removed or support changed; comparison indeterminate" % name)
+            continue
+        resolved = [p for p in pointers if basis["refs"][p]["status"] == "resolved"]
+        unknown = any(basis["refs"][p]["status"] == "indeterminate" for p in pointers)
+        changes, mismatch, count = [], False, len(resolved)
+        for p in resolved:
+            ids = ", ".join(actions.get(p, []))
+            actual = observed.get(p) if observed is not None else None
+            if not ids and not actual:
+                continue
+            if observed is None or actual:
+                count -= 1
+            label = ids or "unexpected loss"
+            if actual == "indeterminate":
+                label += " (unverified)"
+                unknown = mismatch = True
+            elif observed is not None and not actual:
+                label += " (retained, check skipped writes)"
+                mismatch = True
+            elif not ids:
+                mismatch = True
+            changes.append("%s [%s]" % (p, label))
+        if not changes:
+            continue
+        if count > 1 and not mismatch:
+            ordinary += 1
+            continue
+        status = ("%d confirmed" % count if count else
+                  "only uncertain support" if unknown else "all confirmed absent")
+        if observed is None and any(" if " in x for p in resolved for x in actions.get(p, [])):
+            status += " (range %d–%d)" % (count, len(resolved))
+        details.append("%s: %d → %s%s: %s" % (
+            name, len(resolved), status, " (discrepancy)" if mismatch else "", "; ".join(changes)))
+    if ordinary:
+        details.insert(0, "%d reduced nodes retain multiple confirmed sources" % ordinary)
+    return details
+
+
+def cmd_impact(args, ctx):
+    run = Run(ctx, args)
+    guard_check(run)
+    try:
+        with write_lock(run):
+            lines = removal_impact(run, args)
+    except (Precond, OSError, TypeError, ValueError, KeyError, AttributeError) as exc:
+        print("Dependency impact indeterminate (%s). Report the gap and continue the normal sweep."
+              % type(exc).__name__)
+        return EXIT_OK
+    if lines:
+        phase = "conditional, if listed removals proceed" if args.stage == "preview" else args.stage
+        print("Dependency impact (%s):" % phase)
+        for line in lines:
+            print(json.dumps(line, ensure_ascii=False))
+    return EXIT_OK
+
+
+def removal_impact(run, args):
+    for rel in (IMPACT, QUEUE, APPLIED, PRUNE_PREVIEW, "handoff/gate-items.json",
+                IMPACT_SOURCE):
+        if ds._link_on_path(run.work, run.work / rel):
+            raise Precond("linked evidence")
+    rec = load_rec(run, IMPACT, {})
+    if args.stage == "verify":
+        if rec.get("stale"):
+            raise Precond("changed decisions during recovery")
+        decisions = run.work / "handoff" / "decisions.json"
+        if ds._link_on_path(run.work, decisions):
+            raise Precond("linked decisions")
+        identity = op_digest([ds.sha256_file(decisions), load_rec(run, QUEUE, {}).get("entries", []),
+                              load_rec(run, PRUNE_PREVIEW, {})])
+        if rec.get("identity") != identity:
+            raise Precond("changed actions since projection")
+        return impact_lines(rec, rec["final"], impact_observed(run, rec["refs"]), impact_nodes(run, False))
+    initial = args.stage == "preview"
+    # Invalidate an earlier estimate even if reading the replacement queue fails.
+    if not initial and rec:
+        rec["stale"] = True
+        save_rec(run, IMPACT, rec)
+    queue = load_rec(run, QUEUE, {}).get("entries", [])
+    preview = load_rec(run, PRUNE_PREVIEW, {})
+    if initial and not rec:
+        if any(e["decisions"] for e in queue):
+            raise Precond("missing pre-decision snapshot")
+        rec = impact_basis(run)
+    if not initial:
+        if "refs" not in rec:
+            raise Precond("missing baseline")
+        _, digest = load_decisions(run, args.decisions, args.decisions_sha)
+        if any(e["decisions"] and e.get("decisions_sha") != digest for e in queue):
+            raise Precond("stale decisions")
+        identity = op_digest([digest, queue, preview])
+        if rec.get("identity") == identity:
+            rec.pop("stale")
+            save_rec(run, IMPACT, rec)
+            return impact_lines(rec, rec["final"])
+        if load_rec(run, APPLIED, {}).get("ops"):
+            raise Precond("partial application with changed decisions")
+        rec["identity"] = identity
+        rec.pop("stale", None)
+    actions = impact_actions(run, queue, preview, initial, rec["refs"])
+    rec[args.stage] = actions
+    save_rec(run, IMPACT, rec)
+    return impact_lines(rec, actions)
 
 
 def cmd_prune(args, ctx):
@@ -5621,13 +5874,17 @@ def parse_args(argv):
     p = sp.add_parser("apply-all")
     p.add_argument("--decisions", required=True)
     p.add_argument("--decisions-sha", required=True)
+    p = sp.add_parser("impact")
+    p.add_argument("stage", choices=("preview", "final", "verify"))
+    p.add_argument("--decisions")
+    p.add_argument("--decisions-sha")
     p = sp.add_parser("prune")
     p.add_argument("--preview", action="store_true")
     p.add_argument("--veto")
     p.add_argument("--approve")
     # Every write-side subcommand: the Orient snapshot's sha (required, D27;
     # missing is exit 3) and, after a guard --rebaseline, the new digest.
-    for name in ("memedit", "hash", "state", "commit", "push", "ops", "queue", "apply-all", "prune"):
+    for name in ("memedit", "hash", "state", "commit", "push", "ops", "queue", "apply-all", "prune", "impact"):
         sp.choices[name].add_argument("--snapshot-sha")
         sp.choices[name].add_argument("--guard-digest")
     args = ap.parse_args(argv)
@@ -5641,7 +5898,7 @@ def parse_args(argv):
 
 COMMANDS = {"memedit": cmd_memedit, "hash": cmd_hash, "state": cmd_state,
             "commit": cmd_commit, "push": cmd_push, "ops": cmd_ops, "queue": cmd_queue,
-            "apply-all": cmd_apply_all, "prune": cmd_prune}
+            "apply-all": cmd_apply_all, "prune": cmd_prune, "impact": cmd_impact}
 
 
 def main(argv=None, ctx=None):
@@ -6723,6 +6980,14 @@ def _unit_prune_and_subsumption(root, home, ctx):
     go, held = previewed_ops(ops, prev)
     if [o["heading"] for o in go] != ["recurs"] or [o["heading"] for o in held] != ["plain", "late", "changed"]:
         fails.append("previewed_ops: ran %r, held %r" % (go, held))
+    if impact_options({"kind": "stale-salvage", "heading": "old", "shown_text": "### new"}) != (
+            "Rewrite (rename) or Delete"):
+        fails.append("late salvage rename missing from conditional loss")
+    if impact_options({"kind": "governance", "variant": "promotes"}) != "Apply":
+        fails.append("approved promotion not counted as removal")
+    fixture = {"nodes": {"N": ["a"]}, "refs": {"a": {"status": "resolved"}}}
+    if impact_lines(fixture, {}) or "unexpected loss" not in str(impact_lines(fixture, {}, {"a": "confirmed-absent"})):
+        fails.append("unchanged and unexpected removal must differ")
     if "Usage 9" not in value_words(sorted(pool, key=entry_value)[0]):
         fails.append("value_words: %r" % value_words(sorted(pool, key=entry_value)[0]))
     a, b = str(root / "a.md"), str(root / "b.md")

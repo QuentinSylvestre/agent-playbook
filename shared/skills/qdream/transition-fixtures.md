@@ -286,6 +286,15 @@ MUST NOT: new-conflict
 
 (The reader must derive: containment-based matching — the recorded Governance-conflict-quote IS contained within the fresh governance_span, so they match; the entry already carries a terminal keep-entry record for this same section; it is removed from the fresh set and routed ONLY by the re-raise predicate — which for keep-entry with a still-matching span stays silent)
 
+### FIX-SUPPORTSET-two-sources [SYN-HIGHERORDER]
+
+Two resolved memory references support a node. One is a proposed budget prune. The other is a possible promotion. Both removals together would leave no source. The destination draft is visible but its wording has not been verified on disk.
+
+VERDICT: not-ungrounded
+MUST NOT: ungrounded
+
+(The reader must derive: show both conditional IDs and the combined loss before voting. The Phase 3 tally stays resolved. Never infer verified relocation from the proposal or remove the node automatically.)
+
 ### FIX-SUPPORTSET-indeterminate-blocks [SYN-HIGHERORDER]
 
 A higher-order node has Support-set: ["project memory (~/work/api) § Pattern X", "session abc123"]. The sweep analyzed project ~/work/api this run and confirmed "Pattern X" is absent from its memory file. The session pointer is always indeterminate (session transcripts are not verified during reconciliation). The trigger check runs.
