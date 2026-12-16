@@ -17,6 +17,19 @@ Full sends every note. Project indexes only project notes. Hybrid indexes projec
 
 Use repeated `--case NAME` flags to select cases, or omit for all. Vary noise with `--distractors N` (default 10). Mark handpicked regressions with `--diagnostic`. For private replay use `--fixtures FILE` with the reviewed JSON mapping in [loading_tasks.py](loading_tasks.py). Verify sanitization manually. Use only evidence available before the task, withhold later outcomes and keep raw transcripts off this path. Review task and note text for disclosure to the chosen provider.
 
+## Direct Responses with Sign in with ChatGPT is blocked
+
+The 2026-12-16 review stopped at public documentation and synthetic checks. Keep this route offline. Do not register an app, sign in, access credentials, fetch models or send tasks. The laptop stages below apply only to existing CLI routes. A manual allowance, launcher pin or call limit cannot unlock direct Responses.
+
+| Control | Public evidence | Evidence still required before sending |
+| --- | --- | --- |
+| Request | [Inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) uses an account-specific model slug and `POST https://api.openai.com/v1/responses`. | An independent client must verify the exact model, effort and tool-free body before attaching authentication. Forbid redirects, retries and fallback. Require provider evidence of the effective route and settings. |
+| Identity | [Sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) binds a registration to a workspace. The [session guide](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) describes shared usage across apps. | Verify which workspace and shared pool the actual credential charges across registrations. Neither a subject nor a client ID alone proves this. |
+| Spending | [Plan controls](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites) allow credits under some settings. Weekly app caps reserve no balance. The [preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) excludes `max_output_tokens`. | Require enforced credit exclusion, trusted balances and reset times for every window, and a worst-case charge reserved before each send. Another app can consume headroom during a request. The reviewed sources establish no such reservation. |
+| Isolation | The request contract provides no host confinement. | Independently enforce Windows restrictions on profile and file access, child processes and network destinations. Reconcile prior spending and outstanding grants. Prove exclusive control of the study pool and checkpoint across all routes, including older senders. |
+
+Only after these controls are established, seek separate consent to verify account eligibility, workspace policy, credit settings, app cap, models, effort and applicable windows. Account checks grant no trial approval.
+
 ## Laptop stages
 
 1. Verify installed CLI versions, exact model IDs, effort, subscription route and isolation on the laptop. Sol and Astra are operator labels. Confirm the chosen ID actually matches the label. Codex requires an independently audited isolating launcher and a pinned digest as specified in [loading_provider.py](loading_provider.py). Set the reviewed launcher pin before planning. Changing the pin or the Kiro driver invalidates the corresponding approval. Stock read-only access is insufficient. Separately probe native injection with unique markers per tier, an isolated store and restricted fixture tools. Log markers delivered and actual reads separately. Keep native probes outside these mediated comparisons.
