@@ -252,6 +252,12 @@ python -I evals/playbook-eval.py compare --memory-at HEAD --config claude:claude
 python -I evals/playbook-eval.py report memory.jsonl
 ```
 
+To compare five memory-loading strategies on synthetic tasks, run
+`python -I evals/loading_eval.py offline --output <private-folder>`.
+This checks retrieval and grading without contacting providers. See the
+[loading experiment guide](evals/loading-guide.md) for interpretation and
+separately approved laptop trials.
+
 The offline episode experiment compares the latest 50 records with a selector
 that reserves up to five places for older relevant records under the same word
 budget. Run `python -I evals/episode_trial.py --sensitivity` to see how changes
