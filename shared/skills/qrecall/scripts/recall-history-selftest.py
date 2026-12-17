@@ -204,14 +204,34 @@ class History(unittest.TestCase):
         self.assertEqual([r[2] for r in session.rows], [2, 4])
         self.assertEqual((session.withheld, session.ignored), (46, 2))
 
+    def test_codex_incomplete_wrappers_and_line_breaks(self):
+        file = self.rollout(response("a", "user", "aurora <environment_context"),
+                            response("b", "assistant", "<task-notification aurora"),
+                            response("c", "user", "aurora pri\nvate key"),
+                            response("d", "user", "aurora plain"))
+        self.assertEqual([h["line"] for h in self.codex_hits(file, code=2)], [5])
+
+    def test_codex_output_metadata(self):
+        part = dict(type="output_text", text="aurora answer", annotations=[], logprobs=[])
+        file = self.rollout(response("a", "assistant", part))
+        self.assertEqual([h["excerpt"] for h in self.codex_hits(file)], ["aurora answer"])
+        self.rollout(response("a", "assistant", part),
+                     response("b", "assistant", dict(part, annotations=["aurora decoy"])),
+                     response("c", "assistant", dict(part, logprobs=[1])),
+                     response("d", "assistant", dict(part, unknown=True)),
+                     response("e", "user", dict(part, type="input_text")))
+        self.assertEqual([h["line"] for h in self.codex_hits(file, code=2)], [2])
+
     def test_codex_mixed_and_ranking(self):
         event = dict(type="event_msg", payload=dict(type="agent_message", message="aurora answer"))
         file = self.rollout(response("a", "assistant", "aurora answer"), event,
                             response("b", "user", "aurora decoy"))
         self.assertEqual([h["line"] for h in self.codex_hits(file, code=2)], [3])
         self.assertIn("Codex response messages omitted in favor of events", self.gaps)
+        self.assertIn("Codex messages withheld", self.gaps)
         event["payload"]["message"] = "<task-notification>aurora decoy"
         self.assertEqual(self.codex_hits(self.rollout(event, response("b", "user", "aurora decoy")), code=2), [])
+        self.assertIn("Codex response messages omitted in favor of events", self.gaps)
         file = self.rollout(*(response(str(i), "assistant", "aurora") for i in range(6)))
         other = self.rollout(*(response(str(i), "user", "aurora") for i in range(4)), name="two")
         args = other, "--session", "codex", file

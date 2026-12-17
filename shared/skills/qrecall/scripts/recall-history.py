@@ -11,8 +11,8 @@ from pathlib import Path
 import re
 import sys
 import types
-import unicodedata
 from typing import NamedTuple
+import unicodedata
 
 
 def sibling(name):
@@ -106,8 +106,8 @@ def unique_object(items):
     return obj
 
 
-def invalid_number(value):
-    raise ValueError("invalid JSON number")
+def invalid_constant(value):
+    raise ValueError("invalid JSON constant")
 
 
 def nonempty(value):
@@ -126,8 +126,10 @@ def check_timestamp(value):
 
 def wrapped(text):
     normalized = "".join(unicodedata.normalize("NFKC", text).casefold().split())
-    # Speaker labels cannot authenticate instructions embedded by a harness.
-    return "agents.mdinstructions" in normalized or bool(re.search(r"</?[a-z][^<>]*>", normalized))
+    # Unknown XML-like wrappers have no reliable attribution either.
+    return any(s in normalized for s in ("agents.mdinstructions", "<environment_context",
+                                         "<task-notification", "<skill>")) or bool(
+        re.search(r"</?[a-z][^<>]*>", normalized))
 
 
 def response_text(payload):
@@ -141,12 +143,10 @@ def response_text(payload):
         require(isinstance(part, dict) and nonempty(part.get("type")))
         if part["type"] in ("input_text", "output_text", "text") or "text" in part:
             require(isinstance(part["text"], str))
-        extras = set(part) - {"type", "text"}
-        # Local assistant output carries two empty metadata arrays.
-        if extras and not (role == "assistant" and extras == {"annotations", "logprobs"}
-                           and part["annotations"] == [] and part["logprobs"] == []):
-            plain = False
-        if part["type"] != expected:
+        extra = set(part) - {"type", "text"}
+        known = (expected == "output_text" and extra == {"annotations", "logprobs"}
+                 and part["annotations"] == part["logprobs"] == [])
+        if part["type"] != expected or (extra and not known):
             plain = False
         else:
             texts.append(part["text"])
@@ -155,6 +155,30 @@ def response_text(payload):
     if plain and content.strip() and not SENSITIVE.search("".join(texts)):
         return content
     return None
+
+
+def codex_session(events, responses, withheld, ignored):
+    # Choose once before filtering. Even a withheld event rules out fallback.
+    gaps = set()
+    if events and responses:
+        withheld += len(responses)
+        gaps.add("Codex response messages omitted in favor of events")
+    if withheld:
+        gaps.add("Codex messages withheld")
+    safe = []
+    for row in events or responses:
+        _, source, _, stamp, text = row
+        if wrapped(text):
+            withheld += 1
+            gaps.add("Codex messages withheld")
+        elif any(SENSITIVE.search(value) for value in (
+                text, " ".join(text.split()), text.replace("\n", ""), stamp, source.name)):
+            withheld += 1
+            gaps.add("sensitive match withheld")
+        else:
+            safe.append(row)
+    require(safe or withheld)
+    return Session(safe, withheld, ignored, gaps)
 
 
 def turns(provider, source, workspace, exclude):
@@ -184,11 +208,12 @@ def turns(provider, source, workspace, exclude):
     rows = []
     responses, message_ids = [], set()
     ignored = withheld = 0
-    gaps = set()
     with regular(root, source).open(encoding="utf-8-sig") as stream:
         for line, raw in enumerate(stream, 1):
-            rec = (json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_number)
-                   if provider == "codex" else json.loads(raw))
+            if provider == "codex":
+                rec = json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+            else:
+                rec = json.loads(raw)
             check_location(rec, workspace)
             payload = rec.get("payload", {})
             if isinstance(payload, dict):
@@ -243,7 +268,7 @@ def turns(provider, source, workspace, exclude):
                     else:
                         responses.append(("codex/" + role, source, line, rec["timestamp"], content))
                     continue
-                if rec.get("type") != "event_msg" or payload.get("type") not in ("user_message", "agent_message"):
+                if rec["type"] != "event_msg" or payload.get("type") not in ("user_message", "agent_message"):
                     ignored += 1
                     continue
                 role = "user" if payload["type"] == "user_message" else "assistant"
@@ -257,27 +282,9 @@ def turns(provider, source, workspace, exclude):
             if content.strip():
                 rows.append((provider + "/" + role, source, line, str(rec.get("timestamp", "")), content))
     if provider == "codex":
-        # Select before filtering: an unsafe event must not enable a second
-        # representation of the same conversation.
-        if rows and responses:
-            withheld += len(responses)
-            gaps.add("Codex response messages omitted in favor of events")
-        if withheld:
-            gaps.add("Codex messages withheld")
-        safe = []
-        for row in rows or responses:
-            if wrapped(row[4]):
-                withheld += 1
-                gaps.add("Codex messages withheld")
-            # Excerpts collapse whitespace, including boundaries between text parts.
-            elif any(SENSITIVE.search(value) for value in (row[4], " ".join(row[4].split()), row[3], source.name)):
-                withheld += 1
-                gaps.add("sensitive match withheld")
-            else:
-                safe.append(row)
-        rows = safe
-    require(rows or withheld)
-    return Session(rows, withheld, ignored, gaps)
+        return codex_session(rows, responses, withheld, ignored)
+    require(rows)
+    return Session(rows, 0, 0, set())
 
 
 def collect(args):
