@@ -67,7 +67,7 @@ ALWAYS = [
     ("signed token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,2048}\.eyJ[A-Za-z0-9_-]{10,2048}\.[A-Za-z0-9_-]{5,2048}")),
     ("bearer token", re.compile(r"\bbearer\s{1,4}[A-Za-z0-9._~+/-]{20,512}", re.I)),
 ]
-MASK = "<hidden-by-qexplain-change>"  # placeholder-shaped, so a masked line is not flagged again
+MASK = "<hidden-by-qexplain>"  # placeholder-shaped, so a masked line is not flagged again
 PLACEHOLDER_WORDS = {"changeme", "change_me", "password", "placeholder", "example", "redacted", "none", "null", "undefined"}
 PLACEHOLDER_FORMS = re.compile(r"\$\{[^}]*\}|\$\([^)]*\)|\$[A-Za-z_]\w*|%[A-Za-z_]\w*%|<[^<>]*>|\{\{.*\}\}|[A-Z][A-Z0-9_]*|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+|[A-Za-z_][\w.]*\(.*\)")
 MADE_UP = re.compile(r"test|fake|dummy|mock|sample|wrong|invalid|foo|bar|baz|example", re.I)
@@ -114,7 +114,7 @@ def capture(repo, diff_args, label=None):
             raise ValueError(f"diff option {tok} is not allowed here; pass only revisions, --cached, --merge-base, -U<n> and paths")
     prefix = f"{label}/" if label else ""
     # -M -C keep a rename's two names in one block, so the filter sees where the content came from.
-    forced = ["--no-color", "--no-ext-diff", "--no-textconv", "-M", "-C", f"--src-prefix=a/{prefix}", f"--dst-prefix=b/{prefix}"]
+    forced = ["--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "-M", "-C", f"--src-prefix=a/{prefix}", f"--dst-prefix=b/{prefix}"]
     # Git's own per-language rules for the text after the second @@ (see FUNCNAME_DRIVERS).
     fd, attrs = tempfile.mkstemp(suffix=".gitattributes")
     try:
@@ -570,11 +570,19 @@ def hunk_kinds(files):
     return out
 
 
+# Distinct from every git revision string and from None (the working tree).
+INDEX = object()
+
+
 def _grep_word(repo, rev, word):
     """Every line of the tracked files that holds a whole word: [(path from the top of the repository, line number,
-    text)], at rev or in the working tree when rev is None. The whole repository is searched, also when repo names a
+    text)], at rev, in the index for INDEX or in the working tree for None. The whole repository is searched, also when repo names a
     folder inside it. None when git could not search."""
-    cmd = ["git", "-C", repo, "-c", "core.quotepath=off", "grep", "--full-name", "-z", "-n", "-I", "-w", "-F", "-e", word] + ([rev] if rev else []) + ["--", ":/"]
+    cmd = ["git", "-C", repo, "-c", "core.quotepath=off", "grep", "--full-name", "-z", "-n", "-I", "-w", "-F"]
+    if rev is INDEX:
+        cmd.append("--cached")
+        rev = None  # no revision prefix on the result paths
+    cmd.extend(["-e", word] + ([rev] if rev else []) + ["--", ":/"])
     proc = subprocess.run(cmd, capture_output=True)
     if proc.returncode not in (0, 1):
         return None
@@ -587,7 +595,7 @@ def _grep_word(repo, rev, word):
 
 
 def find_callers(repo, rev, call, limit=8, skip=()):
-    """Places where a name is called, by name alone: the tracked files of the repo (at rev, or the working tree when
+    """Places where a name is called, by name alone: the tracked files of the repo (at rev, the index for INDEX or the working tree when
     rev is None) are searched for the name as a whole word followed by an opening parenthesis. Declarations of that
     name, generated files and files with secret-looking names are left out. Returns ([(path, line)], total found);
     the total is None when the search itself failed, which is not the same as finding nothing.
@@ -607,7 +615,7 @@ def find_callers(repo, rev, call, limit=8, skip=()):
 
 
 def used_outside_tests(repo, rev, call):
-    """Whether a name stands anywhere in the tracked files (at rev, or the working tree when rev is None) other than
+    """Whether a name stands anywhere in the tracked files (at rev, the index for INDEX or the working tree when rev is None) other than
     on its own declaration, in a test file, in a document or on a comment line. Any other mention counts, with or
     without a parenthesis: a function passed as a value is used. None when the search itself failed.
     A text search, like find_callers: a mention inside the function's own body counts too."""
@@ -824,21 +832,6 @@ def flagged_values(files):
             if sign != "-":
                 new_line += 1
     return out
-
-
-# The tier of a change, from the lines to read outside tests and generated files. One definition: the measuring script
-# prints it and the build holds each map's tour to its lowest number of steps.
-TOUR_MIN = {"Tiny": 1, "Small": 2, "Medium": 3, "Large": 4}
-
-
-def tier(lines):
-    if lines < 75:
-        return "Tiny"
-    if lines < 250:
-        return "Small"
-    if lines <= 800:
-        return "Medium"
-    return "Large"
 
 
 def reading_lines(files):

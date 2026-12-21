@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Visual check for a /qexplain-change artifact built from assets/template.html.
+ * Visual check for a /qexplain artifact built from assets/template.html.
  *
  * The static validator cannot see whether a D2 or Mermaid diagram drew, a tour step lit
  * anything, or the diff review behaves. This script opens the artifact in a real browser,
@@ -144,6 +144,97 @@ async function routeLibs(target) {
     files: (QX.rawDiff.match(/^diff --git /gm) || []).length,
   }));
   const has = p => info.parts.includes(p);
+  if (has('explorer')) {
+    const explorer = await browser.newPage({viewport: {width: 1360, height: 850}});
+    watch(explorer);
+    await routeLibs(explorer);
+    await explorer.goto(url + '#explorer');
+    await explorer.waitForSelector('.xe-node');
+    await explorer.screenshot({path: path.join(out, 'explorer.png')});
+    const issues = await explorer.evaluate(() => {
+      const failures = [];
+      const el = s => document.querySelector('#explorer ' + s);
+      const select = el('select');
+      const registry = [...QX.model.nodes, ...QX.model.edges];
+      const buttons = el('.xe-modes').querySelectorAll('button');
+      el('.xe-expand').click();
+      if (!el('.xe-items').clientWidth) failures.push('index in full screen');
+      QX.model.views.forEach((view, i) => {
+        select.selectedIndex = i;
+        select.dispatchEvent(new Event('change'));
+        const elements = registry.filter(x => view.nodes.includes(x.id) || view.edges.includes(x.id));
+        const comparing = elements.some(x => x.status !== 'unchanged');
+        if (el('.xe-modes').hidden === comparing) failures.push(view.id + ' comparison controls');
+        const coords = new Map();
+        for (const mode of comparing ? buttons : [null]) {
+          mode?.click();
+          for (const x of elements) {
+            const expected = !(mode?.textContent === 'Before' && x.status === 'added' ||
+                               mode?.textContent === 'After' && x.status === 'removed');
+            const g = el('[data-entity="' + x.id + '"]');
+            const link = el('.xe-items [data-go="' + x.id + '"]');
+            if (!!g !== expected || !!link !== expected) failures.push(view.id + '/' + x.id + ' visibility');
+            if (!g || !link) continue;
+            const geom = x.source ? g.querySelector('path').getAttribute('d') :
+              ['x', 'y'].map(a => g.querySelector('rect').getAttribute(a)).join(',');
+            if (coords.has(x.id) && coords.get(x.id) !== geom) failures.push(x.id + ' moved');
+            coords.set(x.id, geom);
+            link.click();
+            if (el('.xe-info [data-note="entity"]')?.dataset.key !== x.id) failures.push(x.id + ' inspector');
+          }
+        }
+      });
+      for (const step of QX.model.tour) {
+        if (!window.qxReveal('tour', step.id) || el('.xe-info [data-note="entity"]')?.dataset.key !== step.target)
+          failures.push(step.id + ' tour target');
+      }
+      el('.xe-expand').click();
+      return failures;
+    });
+    log(!issues.length, 'Explorer index, projections, geometry, inspectors and tour targets ' + issues.join(', '));
+    await explorer.click('.xe-items [data-go]');
+    await explorer.click('.xe-edit');
+    await explorer.fill('.xe-form input', 'Check <suggestion>');
+    await explorer.click('.xe-apply');
+    await explorer.click('.xe-revisions button:first-of-type');
+    log(await explorer.evaluate(() => !CM.edits['@explorer']), 'Undo clears the only explorer edit');
+    await explorer.click('.xe-revisions button:nth-of-type(2)');
+    await explorer.click('.xe-info [data-note="entity"]');
+    await explorer.fill('.cm-card textarea', 'Check explorer comment');
+    await explorer.click('.cm-card .cm-save');
+    const saved = await explorer.evaluate(src => cmFileText(src), fs.readFileSync(file, 'utf8'));
+    const fresh = await browser.newPage();
+    watch(fresh);
+    await routeLibs(fresh);
+    const copy = path.join(out, 'explorer-export.html');
+    if (saved) {
+      fs.writeFileSync(copy, saved);
+      await fresh.goto(require('url').pathToFileURL(copy).href);
+    }
+    log(!!saved && await fresh.evaluate(() => {
+      const c = CM.items.find(x => x.text === 'Check explorer comment');
+      if (!c || c._state !== 'anchored') return false;
+      cmJump(c);
+      return cmFeedback().includes('Check <suggestion>') && document.querySelector('.xe-info h3').textContent === 'Check <suggestion>';
+    }), 'Self-contained explorer export restores an anchored comment and a proposed correction');
+    if (saved) {
+      const both = await fresh.evaluate(html => {
+        const prior = CM.edits['@explorer'];
+        const incoming = { ...prior, version: 'other-copy', parents: [], m: prior.m + 1,
+          text: JSON.stringify({ positions: {}, corrections: { alternate: { label: 'Second proposal', description: 'Independent review' } } }) };
+        cmMerge({ items: [], gone: {}, edits: { '@explorer': incoming } });
+        const copy = cmFileText(html);
+        if (!copy) return false;
+        const [a, b] = cmRegion(copy);
+        const data = JSON.parse(copy.slice(a, b).replace(/^<script[^>]*>/, '').replace(/<\/script>$/, ''));
+        return data.feedback.includes('Check <suggestion>') && data.feedback.includes('Second proposal') &&
+          Object.values(data.edits).some(ed => ed.text === prior.text);
+      }, saved);
+      log(both, 'Independent explorer suggestions from two copies both survive export');
+    }
+    await fresh.context().close();
+    await explorer.context().close();
+  }
   storeKey = await page.evaluate(() => STORE_KEY);
   log(await page.evaluate(() => typeof QX.id === 'string' && QX.id.length > 0 && STORE_KEY === 'qexplain-change-diff-' + QX.id), 'state is stored under the explanation id: ' + storeKey);
   // The page path, and the copy chain down to the manual box
@@ -840,14 +931,14 @@ async function routeLibs(target) {
   await page.evaluate(() => { const c = CM.items.find(x => x.id === 'vcok'); c.state = 'resolved'; cmChanged(); }); await wait(300);
   // while this tab holds a half-written comment in its list, the other tab marks a file reviewed and saves a diagram edit
   await page.evaluate(() => { cmPanel(true); cmPanelAct('edit', 'vcpic'); document.querySelector('#cm-panel .cm-it-ta').value = 'vc half written'; });
-  await other.evaluate(() => { switchPart('diff'); toggleR(ordered[0]); CM.edits['vc-no-such-diagram'] = { text: 'graph TD; a-->b', base: 'x' }; cmSave(); });
+  await other.evaluate(() => { switchPart('diff'); if (ordered.length) toggleR(ordered[0]); CM.edits['vc-no-such-diagram'] = { text: 'graph TD; a-->b', base: 'x' }; cmSave(); });
   await wait(500);
-  const live = await page.evaluate(() => ({ draft: (document.querySelector('#cm-panel .cm-it-ta') || {}).value, edit: !!CM.edits['vc-no-such-diagram'], told: /another tab/.test(document.getElementById('toast').textContent), rv: isRv(ordered[0]) }));
+  const live = await page.evaluate(() => ({ draft: (document.querySelector('#cm-panel .cm-it-ta') || {}).value, edit: !!CM.edits['vc-no-such-diagram'], told: /another tab/.test(document.getElementById('toast').textContent), rv: !ordered.length || isRv(ordered[0]) }));
   await page.evaluate(() => { switchPart('diff'); }); await wait(300);
   live.card = await page.evaluate(() => { const c = document.querySelector('.fc'); return !c || (c.classList.contains('rv') && c.querySelector('.rbtn').textContent === 'Reviewed'); });
-  await other.evaluate(() => { toggleR(ordered[0]); delete CM.edits['vc-no-such-diagram']; cmSave(); }); await wait(300);
+  await other.evaluate(() => { if (ordered.length) toggleR(ordered[0]); delete CM.edits['vc-no-such-diagram']; cmSave(); }); await wait(300);
   await page.evaluate(() => { cmPanelAct('cancel', 'vcpic'); switchPart('brief'); });
-  log(live.draft === 'vc half written' && live.edit && live.told && live.rv && live.card, `a save in another tab keeps this tab's half-written comment, shows the file it marked reviewed, and says that a diagram edit needs a reload (${Object.entries(live).filter(e => !e[1]).map(e => e[0]).join(', ') || 'all'})`);
+  log(live.draft === 'vc half written' && live.edit && live.told && live.rv && live.card, `a save in another tab keeps this tab's half-written comment, shows the file it marked reviewed when a diff exists, and says that a diagram edit needs a reload (${Object.entries(live).filter(e => !e[1]).map(e => e[0]).join(', ') || 'all'})`);
   const tabs = await other.evaluate(() => ({ kept: CM.items.some(x => x.id === 'vctab'), seen: (CM.items.find(x => x.id === 'vcok') || {}).state, stored: JSON.parse(localStorage.getItem(CM_KEY)).items.map(x => x.id).join(',') }));
   await other.close();
   log(tabs.kept && tabs.seen === 'resolved' && /vctab/.test(tabs.stored), `two tabs of one explanation do not write over each other: a comment made in one survives a change made in the other (${tabs.stored})`);
@@ -1850,6 +1941,62 @@ async function routeLibs(target) {
         'an edit of a diagram source comes with the file, and a recorded drop of it removes it here; a reviewed mark the reader took off is not put back by the file');
       await p.context().close();
     }
+  }
+  // A partial import or an over-limit merged result must never replace a complete review.
+  {
+    const { src, setInner, put, fresh, open } = CMF;
+    const p = await fresh();
+    await open(p, put('cm-limits.html', setInner(src, '')));
+    const checks = await p.evaluate(async source => {
+      const item = (id, extra) => ({ id, text: 'Please clarify', part: 'page', kind: 'page', t: 10, ...extra });
+      const block = fields => JSON.stringify({ v: 1, id: PAGE_ID, items: [], ...fields });
+      const edits = n => Object.fromEntries(Array.from({ length: n }, (_, i) => ['map' + i, { text: 'A -> B' }]));
+      const items = n => Array.from({ length: n }, (_, i) => item('c' + i));
+      const tested = [];
+      function probe(data, expected) {
+        cmPartial = false;
+        cmBlocks(data);
+        tested.push(cmPartial === expected);
+      }
+      probe(Array(200).fill(block({})), false);
+      probe(Array(201).fill(block({})), true);
+      probe([block({ edits: edits(100), items: items(2000) })], false);
+      probe([block({ edits: edits(101) })], true);
+      probe([block({ items: items(2001) })], true);
+      probe([block({ items: [item('a', { text: 'x'.repeat(20001) })] })], true);
+      probe([block({ edits: { invalid: null } })], true);
+      probe([block({ v: 2 })], true);
+      cmPartial = false;
+      const pic = 'data:image/png;base64,' + 'A'.repeat(240000);
+      CM.items = [item('review', { by: 'Ada', pic }), item('reply', { re: 'review', by: 'Sam', text: 'Updated' }),
+        item('done', { state: 'resolved', text: 'Resolved point' })];
+      CM.gone.removed = 9;
+      const real = Storage.prototype.setItem;
+      try {
+        Storage.prototype.setItem = function (key, value) {
+          if (value.includes(pic)) throw new DOMException('Full', 'QuotaExceededError');
+          real.call(this, key, value);
+        };
+        cmChanged();
+      } finally { Storage.prototype.setItem = real; }
+      const cache = JSON.parse(localStorage.getItem(CM_KEY));
+      const limited = !cache.items[0].pic && !document.getElementById('save-warn').hidden;
+      window.dispatchEvent(new StorageEvent('storage', { key: CM_KEY, newValue: JSON.stringify(cache) }));
+      const saved = cmFileText(source);
+      const [a, b] = cmRegion(saved), json = saved.slice(a, b);
+      const [loaded] = cmBlocks([json.slice(json.indexOf('>') + 1, json.lastIndexOf('<'))]);
+      const roundTrip = loaded.items[0].pic === pic && loaded.items[1].re === 'review' && loaded.gone.removed === 9
+        && loaded.feedback.includes('Ada') && loaded.feedback.includes('Sam') && !loaded.feedback.includes('Resolved point');
+      let writes = 0;
+      const other = source.replace(CM_SHUT, '<script type="application/json" class="qx-comments">' + block({ v: 2 }) + '</script>' + CM_SHUT);
+      try {
+        await cmWriteTo({ getFile: async () => ({ text: async () => other }), createWritable: async () => { writes++; } });
+      } catch (e) { /* expected refusal before opening a writable stream */ }
+      return { limits: tested.every(Boolean), limited, roundTrip, refused: cmPartial && !writes && !document.getElementById('save-warn').hidden };
+    }, setInner(src, ''));
+    log(checks.limits && checks.refused, 'feedback at the import limits is accepted, incomplete feedback blocks file replacement with a visible warning');
+    log(checks.limited && checks.roundTrip, 'a text-only browser cache preserves the file export with its boxed picture, reviewers, reply, resolved item and deletion');
+    await p.context().close();
   }
   // Every way a reader changes a comment records when: the merge between two copies depends on it.
   {

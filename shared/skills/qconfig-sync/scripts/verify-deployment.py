@@ -586,7 +586,8 @@ class Verifier(object):
                 low = name.lower()
                 if low in (".system", ".trash", "synced") or low.startswith(".bucket-"):
                     continue
-                names.append(name)
+                if os.path.isfile(os.path.join(root, name, "SKILL.md")):
+                    names.append(name)
             return names
         names = []
         for name in sorted((e.name for e in _entries(root)), key=_c_key):
@@ -596,7 +597,8 @@ class Verifier(object):
                 continue
             if name in ("synced",) or name.startswith(".bucket-"):
                 continue
-            names.append(name)
+            if os.path.isfile(os.path.join(root, name, "SKILL.md")):
+                names.append(name)
         return names
 
     # --- --list ---
@@ -1164,8 +1166,9 @@ def _st_cases(tmp, links, skip_reason):
     def bad(out):
         return [l for l in out if l.split("\t")[0] in FAILING]
 
-    # OK: a clean deploy verifies clean.
+    # OK: a clean deploy verifies clean even with caches from a retired skill.
     repo, home, env = fresh()
+    os.makedirs(os.path.join(repo, "shared", "skills", "retired-cache", "scripts", "__pycache__"))
     rc, out, err = _st_run(repo, env)
     check(rc == 0 and not bad(out), "clean deploy exits 0 with no failing line (rc=%d, %r)" % (rc, bad(out)))
     check(has(out, "OK", ".kiro/AUTHORING.md"), "copy-file verifies OK")

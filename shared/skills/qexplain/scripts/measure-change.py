@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Measure a change for /qexplain-change before anything is read or written.
+"""Measure a change for /qexplain before anything is read or written.
 
 Prints each file shown, the files left out and the setting names their change touches,
-any credential-shaped match (path and line only, never the value), the size tier, the
+any credential-shaped match (path and line only, never the value), the
 plans named by commit scopes, the production subsystems, a HEAVY warning when the one page
 will be long, and whether D2 is installed (D2 line). It prints no file content.
 
@@ -31,9 +31,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the 
 import qexplain_change_diff as qd  # noqa: E402
 
 HEAVY_READING_LINES = 2500
-
-
-tier = qd.tier  # one definition, shared with the build
 
 
 def heavy_reasons(reading, plan_count):
@@ -337,7 +334,6 @@ def main():
     print(f"FILES\t{len(kept)} shown, {len(left_out)} left out")
     print(f"LINES\t{total} changed; {reading} to read, {not_read} in tests, fixtures and generated files")
     print("TYPES\t" + ", ".join(f"{k} {v}" for k, v in sorted(by_type.items())))
-    print(f"TIER\t{tier(reading)}")
     for label, slug in plans:
         print(f"PLAN\t{slug}" + (f"\t{label}" if label else ""))
     for why in skipped:

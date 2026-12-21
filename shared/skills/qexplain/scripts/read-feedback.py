@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the reader's feedback that a /qexplain-change page holds in its own file.
+"""Print the reader's feedback that a /qexplain page holds in its own file.
 
 When a reader uses "Save to file" on the page, the page writes its comments into the file, with the feedback text
 exactly as "Copy feedback" would have copied it at that moment. This script prints that text, so that a reader
@@ -43,7 +43,7 @@ def fail(msg):
     return 2
 
 
-def blocks_of(text):
+def blocks_of(text, skipped=None):
     """Every comments block of a page text that can be read and is of that page, in the order written. None when the
     page has no place for them."""
     a = text.rfind(CM_OPEN)
@@ -58,21 +58,27 @@ def blocks_of(text):
     except ValueError:
         page_id = None
     found = []
-    for m in CM_BLOCK.finditer(text[a + len(CM_OPEN):b]):
+    body = text[a + len(CM_OPEN):b]
+    if skipped is not None and CM_BLOCK.sub("", body).strip():
+        skipped.append("incomplete")
+    for m in CM_BLOCK.finditer(body):
         try:
             data = json.loads(m.group(1))
         except (ValueError, RecursionError):
-            continue
-        if isinstance(data, dict) and page_id is not None and data.get("id") == page_id:
+            data = None
+        if isinstance(data, dict) and data.get("v") == 1 and page_id is not None and data.get("id") == page_id:
             found.append(data)
+        elif skipped is not None:
+            skipped.append("unreadable")
     return found
 
 
 def feedback_of(text):
     """(exit code, text to print, note). The feedback of the block a reader saved last."""
-    blocks = blocks_of(text)
+    skipped = []
+    blocks = blocks_of(text, skipped)
     if blocks is None:
-        return 2, "", ("this file has no place for comments: it is not a /qexplain-change page, or it was built before comments "
+        return 2, "", ("this file has no place for comments: it is not a /qexplain page, or it was built before comments "
                        "were kept in the file. Ask the reader to paste the feedback")
     now = time.time() * 1000
 
@@ -89,12 +95,16 @@ def feedback_of(text):
 
     saved = sorted((b for b in blocks if isinstance(b.get("feedback"), str)), key=stamp, reverse=True)
     if not saved:
+        if skipped:
+            return 2, "", "cannot read all feedback blocks. Keep the original and ask the reader for a copy of their feedback"
         return 2, "", ('the reader has not saved comments into this file. Ask them to use "Save to file" in the comments panel, '
                        "or to paste the feedback")
     later = sum(1 for b in blocks if stamp(b) > stamp(saved[0]) and "feedback" not in b
                 for c in (b.get("items") if isinstance(b.get("items"), list) else []) if isinstance(c, dict) and c.get("re"))
     note = f"saved by a reader on {when(saved[0])}" + (f"; {len(saved)} saves are in this file, each printed under its date, the latest first" if len(saved) > 1 else "") \
         + (f"; {later} agent repl{'y was' if later == 1 else 'ies were'} added to the file after the latest save and are not in this text" if later else "")
+    if skipped:
+        note += ". Partial feedback. Keep the original. Some blocks are unreadable, unsupported or for another explanation"
     texts = []
     for b in saved:
         body = CONTROL.sub("", b["feedback"])
@@ -143,7 +153,12 @@ def selftest():
     rc, out, note = feedback_of(page(blk({"v": 1, "id": "a", "saved": 5, "feedback": "", "items": []})))
     case("a save with no open comment says so", rc == 0 and out == "No open comments in this save.\n", out)
     rc, out, note = feedback_of(page('<script type="application/json" class="qx-comments">not json</script>' + old))
-    case("a block that cannot be read is passed over", rc == 0 and "1. old" in out, out)
+    case("a block that cannot be read is reported", rc == 0 and "1. old" in out and "Partial feedback" in note, out)
+    future = blk({"v": 2, "id": "a", "items": [], "feedback": "future"})
+    rc, out, note = feedback_of(page(old + future))
+    case("unknown versions never masquerade as a full v1 save", rc == 0 and "future" not in out and "Partial feedback" in note, note)
+    rc, out, note = feedback_of(page(future))
+    case("an unknown version alone produces no misleading feedback", rc == 2 and not out and "Keep the original" in note, note)
     with tempfile.TemporaryDirectory() as root:
         f = os.path.join(root, "p.html")
         open(f, "w", encoding="utf-8", newline="\n").write(page(old))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a /qexplain-change artifact from the shared template and the agent's content files.
+"""Build a /qexplain artifact from the shared template and the agent's content files.
 
 The agent writes the parts that need judgement (brief, walkthrough, maps, diagram sources,
 per-file rationales and roles). This script does the mechanical rest: captures the diff as
@@ -7,9 +7,10 @@ UTF-8, renders D2 diagrams, works out the provenance from git, builds the change
 inlines every piece of data safely, wires the tabs, drops the parts that were not selected,
 then runs the validator on the result.
 
-Standard library only; nothing to install. <python> is the interpreter the SKILL.md names, run with -I.
+Python standard library. Interactive models use Node and the ELK bundle installed by setup. <python> is the interpreter the SKILL.md names, run with -I.
 
 Usage:
+    <python> build-explanation.py --out <path.html> --title <text> --brief <brief.html> --snapshot label=repo::rev [--model model.json] [--full-files]
     <python> build-explanation.py --out <path.html> --title <text> \
         (--diff-args "<git diff arguments>" [--repo <dir>] | --diff-file <unified.diff> --base <text> --head <text> \
          | --target "<label>=<repo>::<git diff arguments>" ...) \
@@ -22,8 +23,7 @@ Usage:
     <python> build-explanation.py --comments-only --out <page.html> --replies <dir>/replies.json [--comments-from <page copy>]
 
 --parts lists the parts to emit. Brief is always emitted. Walkthrough needs --walkthrough, Maps needs
---maps, Change summary needs --rationales (always given), Diff review needs nothing more. The default is
-"brief,diff". A part that is not listed has neither its button nor its panel in the page.
+--maps, Change summary needs --rationales. By default include all supplied parts and, for changes, summary and diff. A part that is not listed has neither its button nor its panel in the page.
 
 --target may repeat, one per repo. Each repo's paths then start with <label>/, and rationales.json and
 roles.json use those labelled paths. --base and --head are optional with --diff-args and --target: the
@@ -51,7 +51,9 @@ else: the page's own labels stay in English.
 Comments live in the page file, in blocks of data placed before the page's script. The page writes one block when
 a reader saves; this script adds one when you reply. Only the page merges them, each time it opens. A rebuild
 keeps the blocks of the page it replaces (the file at --out), and those of --comments-from <page> when the reader
-gives you the page under another name.
+gives you the page under another name. Existing pages carry their original id across renames and scope
+changes. Use a new path for a separate review. A conflicting id, unreadable block or failed validation leaves
+the original file untouched.
 
 --replies is replies.json, your answers to comments: {"by": "<name of the person you work for>", "replies":
 [{"to": "<comment id>", "text": "Addressed: ..."}, ...]}. "by" is optional. The id of a comment is in the feedback
@@ -91,7 +93,7 @@ connections new-edge, changed-edge, removed-edge. A Mermaid source is drawn by t
 
 Exit codes:
     0  built, and every validator check passed (or the selftest passed)
-    1  built, but a validator check FAILed (or the selftest failed)
+    1  a validator check failed and the output was left untouched (or the selftest failed)
     2  bad input; nothing written
 """
 
@@ -111,16 +113,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
+import uuid
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # -I leaves the script's folder off the path
+import explain_model
 import qexplain_change_diff as qd  # noqa: E402
 
 TEMPLATE = os.path.join(HERE, "..", "assets", "template.html")
 VALIDATOR = os.path.join(HERE, "validate-explanation.py")
 VIEW_ORDER = ["system", "dataflow", "deps", "actions", "sequence"]
-PART_ORDER = ["brief", "walkthrough", "maps", "summary", "diff"]
+PART_ORDER = ["brief", "explorer", "walkthrough", "maps", "summary", "diff"]
 MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js"
 # The page's content security policy (assets/template.html) allows scripts from the host of these two addresses and
 # from no other. A script from another host needs that policy changed too; the self-test checks the two agree.
@@ -209,23 +214,64 @@ def comments_region(text):
     return None if a < 0 or b < 0 else (a + len(CM_OPEN), b)
 
 
+def saved_id(text):
+    """The page id follows the comments. A quoted id elsewhere cannot change the lineage."""
+    region = comments_region(text)
+    at = text.find("const QX = ", region[1]) if region else -1
+    if at >= 0:
+        match = re.match(r'\s*\{\s*"id":\s*"([a-z0-9-]+)"', text[at + len("const QX = "):])
+        if match:
+            return match.group(1)
+    return None
+
+
+def rebuild_id(args, repo_names, scope=None):
+    """An existing file or an explicit import carries its exact id across renames and changes of scope."""
+    expected = explanation_id(args.out, repo_names, args.id) if args.id else None
+    for path in (args.out if os.path.isfile(args.out) else None, args.comments_from):
+        if path is None:
+            continue
+        original = read(path)
+        existing = saved_id(original)
+        if scope and not args.id and not args.comments_from and existing:
+            region = comments_region(original)
+            start = original.find("const QX = ", region[1])
+            try:
+                prior = json.JSONDecoder().raw_decode(original, start + len("const QX = "))[0]
+            except (ValueError, RecursionError):
+                fail("cannot verify existing output, use a new path")
+            if not isinstance(prior, dict) or prior.get("scope") != scope:
+                fail("output scope differs or predates scope checks. For a confirmed continuation pass --id " + existing + " or use a new path")
+        if not existing:
+            fail(f"{path} has no readable explanation id. Keep the original and use a new output path")
+        if expected and existing != expected:
+            fail(f"{path} belongs to another explanation. Use copies with the same id or a new output path")
+        expected = existing
+    if not expected and (args.snapshot or args.model):
+        return "qx-" + uuid.uuid4().hex
+    return expected or explanation_id(args.out, repo_names)
+
+
 def page_blocks(path, page_id):
-    """The comments blocks of the page at path, as written, with their data. A block that cannot be read, or that
-    belongs to another explanation, is left out and said."""
-    if not path or not os.path.isfile(path):
+    """Keep the original block text. Never overwrite a file after a partial import."""
+    if path is None:
         return []
     text = read(path)
     region = comments_region(text)
+    if not region or saved_id(text) != page_id:
+        fail(f"{path} has no readable id or belongs to another explanation. Nothing written")
+    body = text[region[0]:region[1]]
+    if CM_BLOCK.sub("", body).strip():
+        fail(f"{path} contains an incomplete comments block. Nothing written")
     kept = []
-    for m in CM_BLOCK.finditer(text[region[0]:region[1]] if region else ""):
+    for m in CM_BLOCK.finditer(body):
         try:
             data = json.loads(m.group(1))
         except (ValueError, RecursionError):
             data = None
-        if isinstance(data, dict) and data.get("id") == page_id and isinstance(data.get("items"), list):
-            kept.append((m.group(0), data))
-        else:
-            print(f"WARN\ta comments block of {path} cannot be read or belongs to another explanation; it is not in the page this build writes")
+        if not isinstance(data, dict) or data.get("v") != 1 or data.get("id") != page_id or not isinstance(data.get("items"), list):
+            fail(f"a comments block of {path} cannot be read or belongs to another explanation. Nothing written")
+        kept.append((m.group(0), data))
     return kept
 
 
@@ -303,24 +349,60 @@ def scan_replies(path):
         fail("credential-shaped text found in replies.json; nothing written. Reword the reply: say what kind of value it is, never quote it")
 
 
+def output_stamp(path):
+    """Detect a save made by a reviewer while we were copying their comments or validating the result."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if os.path.islink(path) or not os.path.isfile(path):
+        fail(f"{path} must be a regular file. For a symlink, use the target path directly")
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def publish_page(path, text, expected):
+    """Only replace a review after a complete, validated write to a sibling file."""
+    region = comments_region(text)
+    if region and sum(1 for _ in CM_BLOCK.finditer(text, *region)) > 200:
+        fail("more than 200 feedback blocks would exceed the browser import limit. Keep the originals and consolidate smaller batches in the browser")
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    handle, tmp = tempfile.mkstemp(dir=folder, suffix=".html")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        step("checking the page with the validator")
+        rc = subprocess.run([sys.executable, "-I", VALIDATOR, tmp]).returncode
+        if rc:
+            print(f"ERROR\tvalidation failed. Left {path} untouched", file=sys.stderr)
+            return rc
+        if output_stamp(path) != expected:
+            fail(f"{path} changed during the build. Run again to include the latest feedback")
+        if expected:
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+        return 0
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def comments_only(args):
     """Adds replies to an existing page and changes nothing else in it."""
     if not args.out or not args.replies:
         fail("--comments-only needs --out <the page> and --replies <replies.json>")
+    stamp = output_stamp(args.out)
     try:
         with open(args.out, "r", encoding="utf-8", newline="") as fh:       # line ends as they are: nothing else in the page may change
             text = fh.read()
     except (OSError, UnicodeError) as exc:
         fail(f"cannot read {args.out} as UTF-8: {exc}. Check the path")
     region = comments_region(text)
-    at = text.find("const QX = ", region[1]) if region else -1             # the page's own data follows the place of the blocks
-    try:
-        page_id = json.JSONDecoder().raw_decode(text, at + len("const QX = "))[0]["id"] if at >= 0 else None
-    except (ValueError, KeyError, TypeError, RecursionError):
-        page_id = None
+    page_id = saved_id(text)
     if not isinstance(page_id, str):
         fail(f"{args.out} has no place for comments: it was built before comments were kept in the file, or it is not a page "
              "of this skill. Rebuild it in full, without --comments-only")
+    rebuild_id(args, [])
     scan_replies(args.replies)
     here = page_blocks(args.out, page_id)
     extra = [b for b in page_blocks(args.comments_from, page_id) if b[0] not in {x[0] for x in here}]
@@ -329,18 +411,11 @@ def comments_only(args):
     if not add:
         print(f"NOTE\tnothing to add: {args.out} is unchanged")
         return 0
-    handle, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(args.out)), suffix=".tmp")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="") as fh:
-            fh.write(text[:region[1]] + add + text[region[1]:])
-        shutil.copymode(args.out, tmp)          # the page keeps who may read it
-        os.replace(tmp, args.out)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+    rc = publish_page(args.out, text[:region[1]] + add + text[region[1]:], stamp)
+    if rc:
+        return rc
     print(f"WROTE\t{args.out}\t{count} repl{'y' if count == 1 else 'ies'} added, {len(extra)} comments block(s) taken from --comments-from; nothing else changed")
-    step("checking the page with the validator")
-    return subprocess.run([sys.executable, "-I", VALIDATOR, args.out]).returncode
+    return 0
 
 
 def read_json(path):
@@ -458,14 +533,21 @@ def image_versions(kept, args, selected):
                 continue
             proc = subprocess.run(["git", "-C", repo, "cat-file", "blob", blob], capture_output=True)
             data = proc.stdout if proc.returncode == 0 else None
-            if data is None and side == "after" and head is None:  # an uncommitted version is only in the working tree
+            if data is None and side == "after" and head is None:  # never substitute dirty bytes for staged ones
                 try:
                     # Only a file that really stands inside the repo: a link that points out of it is not followed.
-                    target = os.path.join(repo, inner)
-                    if os.path.islink(target) or os.path.commonpath([os.path.realpath(target), os.path.realpath(repo)]) != os.path.realpath(repo):
+                    root = os.path.realpath(git_out(repo, "rev-parse", "--show-toplevel") or repo)
+                    target = os.path.join(root, inner)
+                    if os.path.islink(target) or os.path.commonpath([os.path.realpath(target), root]) != root:
                         raise OSError("outside the repo")
                     with open(target, "rb") as fh:
                         data = fh.read()
+                    # A working file may have moved on since capture. Require the full Git blob id.
+                    digest = hashlib.new("sha256" if len(blob) == 64 else "sha1")
+                    digest.update(f"blob {len(data)}\0".encode("ascii"))
+                    digest.update(data)
+                    if digest.hexdigest() != blob:
+                        data = None
                 except (OSError, ValueError):  # ValueError: a path on another drive
                     data = None
             if data is None:
@@ -709,18 +791,21 @@ def git_out(repo, *args):
 
 
 def range_ends(repo, diff_args):
-    """Return (base revision, head revision or None for the working tree or index), as git reads the diff arguments."""
+    """Return (base, head) as revisions, qd.INDEX for the staging area or None for the working tree."""
     tokens = shlex.split(diff_args)
     cut = tokens.index("--") if "--" in tokens else len(tokens)
     flags = [t for t in tokens[:cut] if t.startswith("-")]
     revs = [t for t in tokens[:cut] if not t.startswith("-")]
     if "--cached" in flags or "--staged" in flags:
-        return (revs[0] if revs else "HEAD"), None
+        base = revs[0] if revs else "HEAD"
+        if "--merge-base" in flags:
+            base = git_out(repo, "merge-base", base, "HEAD") or base
+        return base, qd.INDEX
     if "--merge-base" in flags:  # git diff --merge-base A [B] compares merge-base(A, B or HEAD) with B or the working tree
         a, b = (revs[0] if revs else "HEAD"), (revs[1] if len(revs) > 1 else None)
         return (git_out(repo, "merge-base", a, b or "HEAD") or a), b
     if not revs:
-        return "HEAD", None
+        return qd.INDEX, None
     if len(revs) == 1:
         rev = revs[0]
         if rev.endswith(("^!", "^-")):  # X^! is X against its first parent
@@ -750,13 +835,17 @@ def branch_at(repo, head):
 def repo_provenance(label, repo, diff_args):
     base, head = range_ends(repo, diff_args)
     short = lambda rev: git_out(repo, "rev-parse", "--short=8", rev + "^{commit}") if rev else None
-    base_sha, head_sha = short(base), short(head or "HEAD")
-    branch = branch_at(repo, head) if head_sha else None
+    base_sha = "index" if base is qd.INDEX else short(base)
+    tip = "HEAD" if head is qd.INDEX or head is None else head
+    head_sha = short(tip)
+    branch = branch_at(repo, tip)
     log_args, _ = qd.log_range(diff_args)
     count = git_out(repo, "rev-list", "--count", *log_args) if log_args else None
     head_text = head_sha or "not recorded"
-    if head is None and head_sha:
-        head_text += " plus uncommitted changes"
+    if head is qd.INDEX:
+        head_text = f"{head_sha} plus staged changes (index)" if head_sha else "index (initial staging)"
+    elif head is None:
+        head_text = f"{head_sha} plus uncommitted changes (working tree)" if head_sha else "working tree"
     return {
         "label": label or os.path.basename(os.path.abspath(repo)),
         "branch": branch or "not recorded",
@@ -773,7 +862,7 @@ def explanation_id(out, repo_names, override=None):
     date prefix and a _vN suffix are dropped from the file name, so a rebuild on another day or as _v2 keeps the id.
     """
     if override and override.strip():
-        return slug(override)
+        return override if re.fullmatch(r"[a-z0-9-]+", override) else slug(override)
     stem = re.sub(r"\.html?$", "", os.path.basename(out), flags=re.I)
     stem = re.sub(r"^\d{6}(?:-\d{4})?[_-]+", "", stem)
     stem = re.sub(r"[_-]+v\d+$", "", stem, flags=re.I)
@@ -1180,6 +1269,9 @@ def main(argv=None):
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--selftest", action="store_true", help="run the built-in fixtures and exit")
+    ap.add_argument("--model", help="interactive map model, see references/model.md")
+    ap.add_argument("--snapshot", action="append", default=[], help="label=repository::revision for source excerpts")
+    ap.add_argument("--full-files", action="store_true", help="include whole cited files instead of excerpts")
     ap.add_argument("--out")
     ap.add_argument("--title")
     ap.add_argument("--base", help="base text for the page; read from git when omitted, required with --diff-file")
@@ -1197,8 +1289,8 @@ def main(argv=None):
                     help="<path>:<side>:<line> of one match the user has said is not a live credential")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--id", help="explanation id that keeps the reader's comments and review state across rebuilds; "
-                                 "default: the repo name plus the --out file name without its date and _vN")
-    ap.add_argument("--parts", default="brief,diff", help="comma list of brief, walkthrough, maps, summary, diff (brief is always emitted)")
+                                 "existing pages preserve their id. New snapshot pages get a unique id. Diff-only pages use repo and output stem")
+    ap.add_argument("--parts", default=None, help="comma list of brief, walkthrough, maps, summary, diff (brief is always emitted)")
     ap.add_argument("--brief")
     ap.add_argument("--walkthrough")
     ap.add_argument("--maps")
@@ -1220,17 +1312,50 @@ def main(argv=None):
         return comments_only(args)
     if not LANG_CODE.match(args.lang):
         fail(f"--lang {args.lang!r} is not a language code. Pass the code of the language the prose is written in, such as en, fr or pt-BR")
-    for need in ("out", "title", "brief", "rationales"):
+    change = bool(args.diff_args or args.diff_file or args.target)
+    for need in (["out", "title", "brief"] + (["rationales"] if change else [])):
         if not getattr(args, need):
             ap.error(f"--{need} is required")
-    if not (args.diff_args or args.diff_file or args.target):
-        ap.error("one of --diff-args, --diff-file or --target is required")
+    if not change and not args.snapshot:
+        ap.error("one of --diff-args, --diff-file, --target or --snapshot is required")
     if args.diff_file and not (args.base and args.head):
         fail("--diff-file carries no git history, so --base and --head are required with it")
     if (args.base or args.head) and not args.diff_file:
         fail("--base and --head are only for --diff-file. With --diff-args or --target the build reads them from git")
 
+    if not args.model and args.full_files:
+        ap.error("--full-files requires --model")
+    if args.parts is None:
+        args.parts = "brief,summary,diff" if change else "brief"
+        if args.maps:
+            args.parts += ",maps"
+        if args.walkthrough:
+            args.parts += ",walkthrough"
     selected = {p.strip() for p in args.parts.split(",") if p.strip()} | {"brief"}
+    if not change and (selected & {"diff", "summary"} or args.notes or args.roles or args.rationales):
+        ap.error("diff and summary inputs require a change")
+    if "explorer" in selected and not args.model:
+        ap.error("explorer requires --model")
+    model = None
+    targets = [qd.parse_target(t) for t in args.target] if args.target else ([(None, args.repo, args.diff_args)] if args.diff_args else [])
+    if args.model:
+        selected.add("explorer")
+        try:
+            bindings = []
+            for label, repo, diff_args in targets:
+                ends = ["INDEX" if rev is qd.INDEX else "WORKTREE" if rev is None else
+                        git_out(repo, "rev-parse", "--verify", "--end-of-options", rev + "^{commit}")
+                        for rev in range_ends(repo, diff_args)]
+                bindings.append((label + "/" if label else "", Path(repo).resolve(), ends))
+            model = explain_model.prepare(read_json(args.model), args.snapshot, args.full_files, args.exclude, bindings)
+        except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as exc:
+            fail(f"cannot build explorer: {exc}")
+    elif args.snapshot:
+        try:
+            sources = explain_model.snapshots(args.snapshot)
+            model = {"snapshots": {key: rev for key, (_, rev) in sources.items()}, "evidence": []}
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            fail(f"cannot resolve snapshots: {exc}")
     unknown = selected - set(PART_ORDER)
     if unknown:
         fail(f"unknown part {', '.join(sorted(unknown))}; the parts are {', '.join(PART_ORDER)}")
@@ -1241,28 +1366,30 @@ def main(argv=None):
             print(f"WARN\t--{part} was given but the {part} part is not in --parts; it is ignored")
     tickets, links = [t.strip() for t in args.ticket if t.strip()], parse_links(args.link)
 
-    step("reading the diff")
-    raw = capture_diff(args)
-    if not raw.strip():
-        fail("the diff is empty: nothing differs between the two ends of the range. Check the revisions with git rev-parse, "
-             "and the path filter if you gave one. If the range is right, tell the user there is nothing to explain")
-    kept, left_out, unused = qd.filter_files(qd.split_files(raw), args.exclude)
-    if not kept:
-        fail("no file can be shown: every file was left out, or the input holds no diff. "
-             "Check the LEFT-OUT lines from measure-change.py and tell the user this change has no page")
-    secret_values = qd.flagged_values(kept)  # read before the masking; compared below, never printed
-    kept, unmatched = qd.mask_files(kept, args.mask_credential)
-    if unmatched:
-        fail("--mask-credential matched nothing: " + ", ".join(qd.safe_path(k) for k in unmatched)
-             + ". Copy each <path>:<side>:<line> exactly as measure-change.py printed it")
-    for key in args.mask_credential:
-        print(f"MASKED\t{qd.safe_path(key)}")
-    raw = "\n".join(block for _, block in kept) + "\n"
-    if unused:
-        fail("--exclude matched nothing, so a file meant to stay out may be on the page: " + ", ".join(unused)
-             + ". Write the glob against the path as the diff shows it, or drop the flag if the file is no longer in the change")
+    kept, left_out, secret_values, raw = [], [], [], ""
+    if change:
+        step("reading the diff")
+        raw = capture_diff(args)
+        if not raw.strip():
+            fail("the diff is empty: nothing differs between the two ends of the range. Check the revisions with git rev-parse, "
+                 "and the path filter if you gave one. If the range is right, tell the user there is nothing to explain")
+        kept, left_out, unused = qd.filter_files(qd.split_files(raw), args.exclude)
+        if not kept:
+            fail("no file can be shown: every file was left out, or the input holds no diff. "
+                 "Check the LEFT-OUT lines from measure-change.py and tell the user this change has no page")
+        secret_values = qd.flagged_values(kept)  # read before the masking; compared below, never printed
+        kept, unmatched = qd.mask_files(kept, args.mask_credential)
+        if unmatched:
+            fail("--mask-credential matched nothing: " + ", ".join(qd.safe_path(k) for k in unmatched)
+                 + ". Copy each <path>:<side>:<line> exactly as measure-change.py printed it")
+        for key in args.mask_credential:
+            print(f"MASKED\t{qd.safe_path(key)}")
+        raw = "\n".join(block for _, block in kept) + "\n"
+        if unused:
+            fail("--exclude matched nothing, so a file meant to stay out may be on the page: " + ", ".join(unused)
+                 + ". Write the glob against the path as the diff shows it, or drop the flag if the file is no longer in the change")
     step(f"reading your content files ({len(kept)} files on the page, {len(left_out)} left out)")
-    rationales = read_json(args.rationales)
+    rationales = read_json(args.rationales) if change else {}
     if not isinstance(rationales, dict):
         fail('rationales.json must map file paths to sentences. Write it as {"path/as/in/the/diff": "One sentence on why it changed."}')
     roles = read_json(args.roles) if args.roles else {}
@@ -1288,19 +1415,16 @@ def main(argv=None):
     for m in PLACEHOLDER.finditer(walkthrough):
         diagrams.need(m.group(1), "walkthrough.html")
     views = check_views(maps, diagrams) if maps is not None else []
-    tier_name = qd.tier(qd.reading_lines(kept))
-    short = [f"{v['key']} ({len(v.get('tour') or [])})" for v in views if len(v.get("tour") or []) < qd.TOUR_MIN[tier_name]]
-    if short and "maps" in selected:
-        fail(f"a map view has fewer tour steps than this change's tier asks ({tier_name}: at least {qd.TOUR_MIN[tier_name]}): "
-             + ", ".join(short) + ". Add steps that each show one thing the reader must see, or leave the view out "
-               "if it has nothing more to show")
     for name in diagrams.sources:
         if name not in diagrams.used:
             print(f"WARN\tdiagram {name} is not used by the brief, the walkthrough or a map view")
     diagrams.check_sources()
 
     # Provenance
-    if args.diff_file:
+    if not change:
+        repos, plans, repo_names = [], [], []
+        base_text = head_text = ""
+    elif args.diff_file:
         repos, plans = [{"label": "diff file", "branch": "not recorded", "base": args.base, "head": args.head, "commits": "not recorded"}], []
         base_text, head_text = args.base, args.head
         repo_names = ["diff-file"]
@@ -1313,6 +1437,8 @@ def main(argv=None):
             plans += [s for s in qd.plans_in_range(repo, diff_args)[0] if s not in plans]
         base_text = "; ".join((f"{r['label']}: " if len(repos) > 1 else "") + r["base"] for r in repos)
         head_text = "; ".join((f"{r['label']}: " if len(repos) > 1 else "") + r["head"] for r in repos)
+    if model:
+        repo_names.extend(k for k in model["snapshots"] if k not in repo_names)
     prov = provenance_html(repos, plans, diagrams.d2_version or "not used", tickets, links, left_out, "diff" not in selected)
 
     # Credential scan: the diff, then everything the agent wrote.
@@ -1327,10 +1453,13 @@ def main(argv=None):
         n = sum(1 for h in diff_hits if qd.hit_key(h) == key)
         print(f"ALLOWED\t{qd.safe_path(key)}\t{n} match(es)" if n else f"WARN\tallowed match {qd.safe_path(key)} is not in the diff")
     hits = [h for h in diff_hits if qd.hit_key(h) not in allowed]
-    written = [("brief", brief), ("walkthrough", walkthrough), ("maps.json", maps_text), ("rationales.json", read(args.rationales)),
+    written = [("brief", brief), ("walkthrough", walkthrough), ("maps.json", maps_text), ("rationales.json", read(args.rationales) if change else ""),
                ("roles.json", read(args.roles) if args.roles else ""), ("notes.json", notes_text), ("title and refs", f"{args.title}\n{args.base}\n{args.head}"),
                ("tickets and links", "\n".join(tickets + [f"{a} {b}" for a, b in links])),
                ("provenance", "\n".join(f"{r['label']} {r['branch']} {r['base']} {r['head']}" for r in repos))]
+    if model:
+        written.append(("model.json", json.dumps(model)))
+        written.extend(("excerpts", row["text"]) for row in model["evidence"])
     written += diagrams.source_texts(diagrams.used)
     if args.replies:        # the file as written, for the scan, and what it says, for a value quoted from the diff
         written += [("replies.json", read(args.replies)), ("replies.json (its texts)", replies_said(args.replies))]
@@ -1370,6 +1499,16 @@ def main(argv=None):
     shots = Shots(args.shots)
     brief, walkthrough = shots.rewrite(brief, "brief.html"), shots.rewrite(walkthrough, "walkthrough.html")
     shots.report()
+    if model:
+        inventory = [f"{k} @ {v}" for k, v in model["snapshots"].items()]
+        inventory += [f"{e['repo']}/{e['path']} L{e['start']}–{e['end']}" for e in model["evidence"]]
+        inventory += [f"{shots.pictures} screenshots, {len(args.mask_credential)} masked lines, {len(left_out)} omitted changes"]
+        for row in inventory:
+            print("EMBEDDED\t" + row)
+        brief += '<details><summary>Included sources and omissions</summary><ul>' + "".join(
+            "<li>" + html.escape(row) + "</li>" for row in inventory) + "</ul></details>"
+    if not change:
+        brief = "<h1>" + html.escape(args.title) + "</h1>" + brief
     brief_out = fill_placeholders(brief, diagrams, "brief.html")
     walk_out = walkthrough_html(fill_placeholders(walkthrough, diagrams, "walkthrough.html")) if "walkthrough" in selected else ""
     maps_out, view_data = ("", [])
@@ -1385,8 +1524,13 @@ def main(argv=None):
         print(uncalled_line(uncalled))
     page = strip_parts(read(TEMPLATE), selected)
     # Comments: the blocks of the page this build replaces are kept as written, then the agent's replies are added.
-    page_id = explanation_id(args.out, repo_names, args.id)
-    carried = page_blocks(args.out, page_id)
+    stamp = output_stamp(args.out)
+    # Do not carry a different project's private feedback into a reused output path.
+    roots = {os.path.realpath(repo) for _, repo, _ in targets}
+    roots.update(os.path.realpath(spec.partition("=")[2].rpartition("::")[0]) for spec in args.snapshot)
+    scope = hashlib.sha256(json.dumps([args.title, sorted(roots), bool(args.diff_file)]).encode()).hexdigest()
+    page_id = rebuild_id(args, repo_names, scope)
+    carried = page_blocks(args.out, page_id) if os.path.isfile(args.out) else []
     carried += [b for b in page_blocks(args.comments_from, page_id) if b[0] not in {x[0] for x in carried}]
     if not os.path.isfile(args.out) and not args.comments_from:
         print(f"NOTE\tno page at {args.out} yet, so no comments to keep. If this explanation was built before under another name "
@@ -1394,7 +1538,12 @@ def main(argv=None):
     reply_text, reply_count = reply_block(args.replies, page_id, known_ids(carried)) if args.replies else ("", 0)
     if carried or reply_count:
         print(f"NOTE\t{len(carried)} comments block(s) kept from the page this build replaces, {reply_count} repl{'y' if reply_count == 1 else 'ies'} added")
+    def asset(name):
+        return read(os.path.join(os.path.dirname(TEMPLATE), name)) if args.model else ""
+
     slots = {
+        "/*@EXPLORER_STYLE*/": asset("explorer.css"),
+        "/*@EXPLORER_SCRIPT*/": asset("explorer.js"),
         "<!--@COMMENTS-->": "".join(b for b, _ in carried) + reply_text,
         "{{TITLE}}": html.escape(args.title),
         "{{LANG}}": args.lang,
@@ -1408,7 +1557,7 @@ def main(argv=None):
         "<!--@MAPS-->": maps_out,
         "<!--@SUMMARY-->": summary_out,
         "/*@DATA*/": "const QX = " + script_json({
-            "id": page_id, "base": base_text, "head": head_text, "views": view_data, "mermaid": diagrams.mermaid,
+            "id": page_id, "scope": scope, "repository": not change, "model": model if args.model else None, "base": base_text, "head": head_text, "views": view_data, "mermaid": diagrams.mermaid,
             "hasD2": any(r["kind"] == "d2" for r in diagrams.rendered.values()),
             # Per diagram name: its kind, and for D2 the id of every object with its class token, and the source.
             "dg": {n: ({"kind": "d2", "ids": r["ids"], "src": diagrams.sources[n][1]} if r["kind"] == "d2" else {"kind": "mermaid", "mid": r["mid"]})
@@ -1448,14 +1597,13 @@ def main(argv=None):
     if changed > 2000 and "diff" in selected:
         print("NOTE\tThis diff is large; the artifact may take a few seconds to parse on first load.")
 
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(page)
+    rc = publish_page(args.out, page, stamp)
+    if rc:
+        return rc
     print(f"WROTE\t{args.out}\t{len(paths)} files, {changed} changed lines, parts: {', '.join(p for p in PART_ORDER if p in selected)}, "
-          f"{len(diagrams.rendered)} diagrams, {os.path.getsize(args.out) // 1024} KiB")
+          f"{len(diagrams.rendered) + len((model or {}).get('views', []))} diagrams, {os.path.getsize(args.out) // 1024} KiB")
 
-    step("checking the page with the validator")
-    return subprocess.run([sys.executable, "-I", VALIDATOR, args.out]).returncode
+    return 0
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1624,6 +1772,27 @@ def selftest():
         case("the capture uses git's per-language rule: a change in a method is headed by the method, not by its class",
              bool(re.search(r"^@@ [^@]+ @@ def run\(self\):$", qd.capture(fnrepo, "HEAD~1..HEAD"), re.M)), qd.capture(fnrepo, "HEAD~1..HEAD")[-300:])
 
+        # Same paths, different staged and unstaged callers. Exercise each source through the page helpers.
+        fw("stage.py", "def staged_only():\n    pass\n\ndef dirty_only():\n    pass\n")
+        fw("b.py", "staged_only()\n")
+        fgit("add", "stage.py", "b.py")
+        fw("b.py", "dirty_only()\n")
+        for form, called, absent, source in (("--cached", "staged_only", "dirty_only", "index"),
+                                             ("--staged", "staged_only", "dirty_only", "index"),
+                                             ("HEAD", "dirty_only", "staged_only", "working tree")):
+            captured = qd.capture(fnrepo, form)
+            unused = []
+            functions, _ = changed_functions(qd.split_files(captured), space(diff_args=form), {"diff"}, unused)
+            callers = {f["name"]: f.get("callers") for f in functions["stage.py"]["list"]}
+            provenance = repo_provenance(None, fnrepo, form)
+            case(f"{form} uses the same source for diff, callers, unused functions and provenance",
+                 "+" + called + "()" in captured and callers == {called: [["b.py", 1]], absent: []}
+                 and unused == [("stage.py", absent)] and source in provenance["head"],
+                 str((callers, unused, provenance)))
+        case("an unstaged diff starts at the index", repo_provenance(None, fnrepo, "-- b.py")["base"] == "index")
+        case("a staged merge-base comparison uses the common ancestor", prov("--cached --merge-base side")["base"] == first)
+        case("a committed search ignores staged and dirty callers", qd.find_callers(fnrepo, "HEAD", "helper")[0] == [("a.py", 9), ("b.py", 2)])
+
         # A changed picture, before and after
         import struct
         import zlib
@@ -1678,6 +1847,21 @@ def selftest():
         loose = image_versions(qd.split_files(qd.capture(imrepo, "HEAD -- a.png")), ins(diff_args="HEAD -- a.png"), {"diff"})
         case("a picture changed and not committed is read from the working file", shown(loose.get("a.png", {}).get("after"))
              and base64.b64decode(loose["a.png"]["after"]["uri"].split(",", 1)[1]) == png(20, (1, 200, 3)), str(loose)[:200])
+
+        igit("add", "a.png")
+        iw("a.png", png(24, (3, 4, 5)))
+        staged_diff = qd.capture(imrepo, "--cached")
+        staged_args = ins(diff_args="--cached")
+        staged_picture = image_versions(qd.split_files(staged_diff), staged_args, {"diff"})["a.png"]["after"]
+        case("a staged picture uses the indexed blob despite later edits",
+             base64.b64decode(staged_picture["uri"].split(",", 1)[1]) == png(20, (1, 200, 3)))
+        missing = re.sub(r"(?m)^(index [a-f0-9]+\.\.)[a-f0-9]+", r"\g<1>" + "a" * 40, staged_diff)
+        case("a missing index blob cannot fall back to the working tree",
+             "note" in image_versions(qd.split_files(missing), staged_args, {"diff"})["a.png"]["after"])
+        dirty_diff = qd.capture(imrepo, "HEAD -- a.png")
+        iw("a.png", png(25, (5, 6, 7)))
+        case("a working picture modified after capture is omitted",
+             "note" in image_versions(qd.split_files(dirty_diff), ins(diff_args="HEAD -- a.png"), {"diff"})["a.png"]["after"])
 
         content = os.path.join(root, "content")
         diag = os.path.join(content, "diagrams")
@@ -1792,7 +1976,7 @@ def selftest():
              f_rc == 0 and '<p class="sec-files"><span>Files:</span> <a href="#part-diff" data-file="src/api/handler.py"' in f_page and f_page.count('class="sec-files"') == 1, f_log[-300:])
         rest_at, verified_at = f_page.find('class="sec-files sec-rest"'), f_page.find('<h2 id="verified"')
         case("files that no section names are listed once, where the change sections end, and the build says so",
-             0 < rest_at < verified_at and all(f_page.count(f'data-file="{p}"') == 1 for p in SELF_FILES) and "NOTE\t3 changed files are named by no Brief section and listed" in f_log, f_log[-400:])
+             0 < rest_at < verified_at and all(f_page[:verified_at].count(f'data-file="{p}"') == 1 for p in SELF_FILES) and "NOTE\t3 changed files are named by no Brief section and listed" in f_log, f_log[-400:])
         f_rc, f_log, f_page = filed("src/api/handler.py, src/api/missing.py")
         case("a Brief section that names a file not on the page stops the build and lists the files of the page",
              f_rc != 0 and "src/api/missing.py, which is not a file of this page" in f_log and "docs/guide.md" in f_log, f_log[-400:])
@@ -1843,10 +2027,17 @@ def selftest():
         case("a page has one place for comments, empty at first", rc == 0 and page.count(CM_OPEN) == 1 and page.count(CM_SHUT) == 1 and region(page) == "", log[-200:])
         blk = lambda pid, cid: '<script type="application/json" class="qx-comments">' + script_json({"v": 1, "id": pid, "items": [{"id": cid, "text": "a </script> typed by a reader", "part": "page"}], "gone": {"cgone": 5}, "edits": {}}) + "</script>"
         mine, other = blk(cm_id, "c1"), blk("another--page", "c2")
-        open(cm_out, "w", encoding="utf-8", newline="\n").write(page.replace(CM_OPEN + CM_SHUT, CM_OPEN + mine + other + CM_SHUT))
+        clean_page = page
+        for bad in (other, other[:30], re.sub(r'"v":\s*1', '"v": 2', mine), mine * 200,
+                    CM_BLOCK.sub('<script type="application/json" class="qx-comments">?</script>', other)):
+            damaged = clean_page.replace(CM_OPEN + CM_SHUT, CM_OPEN + mine + bad + CM_SHUT)
+            open(cm_out, "w", encoding="utf-8", newline="\n").write(damaged)
+            rc, log, page = run("cm", std)
+            case("a foreign, incomplete or unreadable block prevents replacement", rc == 2 and page == damaged, log[-300:])
+        open(cm_out, "w", encoding="utf-8", newline="\n").write(clean_page.replace(CM_OPEN + CM_SHUT, CM_OPEN + mine + CM_SHUT))
         rc, log, page = run("cm", std)
-        case("a rebuild keeps the comments blocks of the page it replaces as written, and leaves out one of another explanation",
-             rc == 0 and region(page) == mine and "belongs to another explanation" in log and "1 comments block(s) kept" in log, log[-300:])
+        case("a rebuild keeps the comments blocks of the page it replaces as written",
+             rc == 0 and region(page) == mine and "1 comments block(s) kept" in log, log[-300:])
         w("replies.json", json.dumps({"by": "  Ada   L ", "replies": [{"to": "c1", "text": "Addressed: <b>done</b> </script><script>x"}, {"to": "c1", "text": "Addressed: <b>done</b> </script><script>x"}]}))
         rep_arg = ["--replies", os.path.join(content, "replies.json")]
         rc, log, page = run("cm", std + rep_arg)
@@ -1897,8 +2088,15 @@ def selftest():
         open(old_page, "w", encoding="utf-8", newline="\n").write(after.replace(CM_OPEN, "<!--gone-->").replace(CM_SHUT, "<!--/gone-->"))
         proc = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--comments-only", "--out", old_page] + rep_arg, capture_output=True)
         case("--comments-only refuses a page with no place for comments", proc.returncode == 2 and "has no place for comments" in text_of(proc), text_of(proc)[-200:])
-        rc, log, page = run("cm_v2", std + ["--comments-from", cm_out])      # the same explanation, under another file name
-        case("--comments-from keeps the blocks of another copy of the page", rc == 0 and region(page) == region(after), log[-300:])
+        rc, log, page = run("renamed", std + ["--comments-from", cm_out])
+        case("a renamed copy inherits the original id and feedback", rc == 0 and saved_id(page) == cm_id and region(page) == region(after), log[-300:])
+        rc, log, page = run("renamed", std + ["--id", cm_id])
+        case("an exact legacy id retains its separator on rebuild", rc == 0 and saved_id(page) == cm_id and region(page) == region(after), log[-300:])
+        rc, log, page = run("renamed", std)
+        case("a rebuild after a rename retains lineage", rc == 0 and saved_id(page) == cm_id and region(page) == region(after), log[-300:])
+        for flags in (["--id", "foreign"], ["--comments-from", os.path.join(root, "brief-only.html")], ["--comments-from", old_page], ["--comments-from", old_page + ".missing"]):
+            rc, log, page = run("cm", std + flags)
+            case("a conflict or unreadable import leaves the output alone", rc == 2 and page == after, log[-300:])
         rc, log, page = run("with-id", std + ["--id", "Chosen ID"])
         case("--id reaches the page", rc == 0 and '"id": "chosen-id"' in page, log[-200:])
         case("provenance shows branch, both SHAs, plan and commit count", "260101_DEMO_PLAN" in page and "branch main" in page and f"base {first}" in page
@@ -2084,8 +2282,8 @@ def selftest():
             w("maps-short.json", json.dumps({"views": [{"key": "system", "label": "S", "diagram": "arch", "tour": []}]}))
             rc, log, page = run("short-tour", ["--brief", os.path.join(content, "brief.html"), "--rationales", os.path.join(content, "rationales.json"), "--parts", "brief,maps",
                                                "--maps", os.path.join(content, "maps-short.json"), "--diagrams", good])
-            case("a map view with fewer tour steps than the tier's lowest number stops the build, which says how many it asks",
-                 rc == 2 and page == "" and "fewer tour steps" in log and "Tiny: at least 1" in log and "system (0)" in log, log[-300:], d2=True)
+            case("a map may stand alone without a tour", rc == 0 and "<svg" in page and 'class="tour-box"' not in page,
+                 log[-300:], d2=True)
             w("broken.d2", "a -> {\n", good)
             w("brief-broken.html", SELF_BRIEF.replace("{DIAGRAM}", '<div data-diagram="broken"></div>'), content)
             rc, log, page = run("broken", ["--brief", os.path.join(content, "brief-broken.html"), "--rationales", os.path.join(content, "rationales.json"), "--diagrams", good])

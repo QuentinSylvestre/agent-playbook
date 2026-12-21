@@ -1,0 +1,112 @@
+/* A single diagram surface, including when expanded. */
+#explorer {
+  --xe-new: #117552; --xe-gone: #bb3a35; --xe-change: #945500;
+  --xe-line: #657993; --xe-panel: clamp(240px, 24vw, 390px);
+  margin: 1rem auto; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+}
+[data-theme="dark"] #explorer {
+  --xe-new: #71e4ad; --xe-gone: #ff9a92; --xe-change: #ffc369; --xe-line: #9caec8;
+}
+#explorer [hidden], body.cm-off #explorer [data-note] { display: none !important; }
+#explorer [data-status="added"] { --xe-line: var(--xe-new); }
+#explorer [data-status="removed"] { --xe-line: var(--xe-gone); }
+#explorer [data-status="changed"] { --xe-line: var(--xe-change); }
+#explorer.xe-full {
+  position: fixed; inset: 0; z-index: 320; margin: 0; border: 0; border-radius: 0;
+  display: flex; flex-direction: column; overflow: auto;
+}
+body:has(#explorer.xe-full) { overflow: hidden; }
+#explorer :is(button,select,input,textarea) {
+  border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface);
+  min-width: 0; max-width: 100%; font: inherit; font-size: 13px; color: inherit; padding: 6px 10px;
+}
+#explorer :is(button,select,summary) { cursor: pointer; }
+#explorer :is(button:hover,button[aria-pressed=true]) {
+  color: var(--link); background: var(--callout-bg); border-color: var(--link);
+}
+#explorer button:disabled { opacity: .5; cursor: default; }
+#explorer button.xe-link {
+  color: var(--link); text-decoration: underline; text-underline-offset: 2px;
+  border: none; background: transparent; font: inherit; padding: 0; text-align: left;
+}
+#explorer .xe-tools, #explorer .xe-revisions, #explorer .xe-controls, #explorer .xe-modes, #explorer .xe-tour {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+#explorer :is(.xe-tools,.xe-revisions,.xe-tour) { padding: 10px 14px; }
+#explorer select { flex: 1; min-width: min(12em, 100%); font-weight: 600; }
+#explorer .xe-revisions { background: var(--callout-bg); font-size: 13px; }
+#explorer .xe-revisions span { flex: 1 1 16em; }
+#explorer .xe-grid {
+  display: flex; position: relative; height: clamp(450px, 66vh, 870px); min-height: 320px;
+  border-block: 1px solid var(--border); background: var(--surface);
+}
+#explorer.xe-full .xe-grid { flex: 1 0 320px; }
+#explorer .xe-index, #explorer .xe-info {
+  padding: 14px; overflow: auto; overscroll-behavior: contain; flex: 0 0 var(--xe-panel);
+  background: var(--surface); min-width: 0; border-left: 1px solid var(--border);
+}
+#explorer .xe-index { display: none; flex-basis: clamp(180px, 16vw, 260px); border: none; border-right: 1px solid var(--border); }
+#explorer.xe-show-index .xe-index { display: block; }
+#explorer .xe-index input, #explorer .xe-form :is(input,textarea) { display: block; width: 100%; margin: 4px 0 8px; }
+#explorer .xe-items h3 { margin: 18px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
+#explorer .xe-items button { display: block; width: 100%; border: none; text-align: left; margin-block: 2px; font-weight: 550; }
+#explorer .xe-items small, #explorer .xe-form small { display: block; color: var(--text-light); font-weight: 400; }
+#explorer .xe-badge { color: var(--xe-line); font-size: 11px; font-weight: 600; }
+#explorer .xe-info h3 { margin: 6px 0; color: var(--text); font-size: 18px; line-height: 1.2; }
+#explorer .xe-close { float: right; padding: 2px 10px; font-size: 18px; }
+#explorer .xe-form { background: var(--callout-bg); padding: 10px; margin-top: 12px; }
+#explorer .xe-info ul { padding-left: 1rem; }
+#explorer .xe-info li { margin-block: 4px; }
+#explorer details { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 12px; }
+#explorer summary { font-size: 13px; font-weight: 600; }
+#explorer pre { display: flex; white-space: pre; max-height: 45vh; padding: 8px; font-size: 12px; }
+#explorer pre code { white-space: pre; font: inherit; padding: 0; background: none; }
+#explorer pre span { text-align: right; user-select: none; color: var(--text-light); padding-right: 12px; }
+#explorer .xe-stage {
+  position: relative; min-width: 0; flex: 1; overflow: hidden; background-color: var(--cy-bg);
+  background-image: radial-gradient(var(--cy-border) 1px, transparent 1px); background-size: 18px 18px;
+}
+#explorer svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
+#explorer svg:active { cursor: grabbing; }
+#explorer [data-entity] { cursor: pointer; }
+#explorer.xe-editing .xe-node { cursor: move; }
+#explorer .xe-dim { opacity: .35; }
+#explorer text { fill: var(--text); dominant-baseline: central; text-anchor: middle; font-family: system-ui, sans-serif; font-weight: 600; }
+#explorer marker path, #explorer .xe-tag { fill: var(--xe-line); }
+#explorer .xe-route { fill: none; stroke: var(--xe-line); stroke-width: 2; }
+#explorer .xe-hit { fill: none; stroke: transparent; stroke-width: 16; vector-effect: non-scaling-stroke; }
+#explorer rect { fill: var(--surface); stroke: var(--xe-line); stroke-width: 1.6; }
+#explorer .xe-edge rect { stroke-width: .85; }
+#explorer [data-status="removed"] :is(.xe-route,rect) { stroke-dasharray: 5 3; }
+#explorer .xe-hot rect { fill: var(--callout-bg); stroke-width: 3; filter: drop-shadow(0 2px 4px #2675c333); }
+#explorer .xe-hot .xe-route { stroke-width: 3.5; }
+#explorer .xe-hot[data-status="unchanged"] { --xe-line: var(--link); }
+#explorer .xe-zoom, #explorer .xe-legend {
+  position: absolute; display: flex; align-items: center; gap: 6px; left: 8px; background: var(--surface);
+  padding: 4px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px;
+}
+#explorer .xe-zoom { bottom: 8px; }
+#explorer .xe-zoom label { display: flex; align-items: center; padding-right: 6px; }
+#explorer .xe-legend { top: 8px; padding-inline: 8px; pointer-events: none; }
+#explorer .xe-legend span { color: var(--xe-line); font-weight: 600; }
+#explorer .xe-tour { gap: 16px; }
+#explorer .xe-story { flex: 1 1 280px; max-height: 24vh; overflow: auto; }
+#explorer .xe-story [data-note] { padding: 2px 6px; font-size: 11px; }
+@media (max-width: 1099px) {
+  #explorer .xe-index { position: absolute; inset: 0 auto 0 0; width: min(280px, 80%); z-index: 1; box-shadow: 2px 0 12px #0002; }
+}
+@media (max-width: 800px) {
+  #explorer :is(.xe-tools,.xe-revisions,.xe-tour) { padding: 8px; gap: 5px; }
+  #explorer .xe-tools button { padding: 5px 7px; }
+  #explorer .xe-grid { flex-direction: column; height: 65vh; min-height: 415px; }
+  #explorer .xe-info { display: none; }
+  #explorer.xe-selected .xe-info {
+    display: block; border: 0; border-top: 1px solid var(--border); flex: 0 0 40%; padding: 10px;
+  }
+  #explorer .xe-info h3 { font-size: 16px; }
+}
+@media print {
+  #explorer .xe-controls, #explorer .xe-zoom, #explorer .xe-index, #explorer .xe-tools button, #explorer [data-note] { display: none !important; }
+  #explorer .xe-grid { break-inside: avoid; }
+}
