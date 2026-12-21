@@ -22,7 +22,9 @@ memory system that learns from past sessions turns what went wrong into better r
 ## Quickstart
 
 Requirements: git, Python 3.8+, and permission to create symlinks (on Windows, Developer Mode
-or an elevated shell). Node is optional.
+or an elevated shell). For `/qexplain` interactive maps, install Node and npm before running
+setup. Setup installs the pinned ELK layout library once for all providers. Readers need only
+a browser.
 
 ```bash
 git clone https://github.com/QuentinSylvestre/agent-playbook.git ~/src/agent-playbook
@@ -152,10 +154,20 @@ When the installed version differs from the ledger's, the line says so and the c
 | Verification | `/qqa` (verify a specific claim, PASS/FAIL/BLOCKED/SKIP), `/qtest` (test planning and runs), `/qbrowser-test` (drive a browser with Playwright) |
 | Memory | `/qrecall` (trace past decisions in scoped memory and plans, with optional laptop-only transcript lookup), `/qdream` (the consolidation sweep), `/qmemory-eval` (memory health metrics), `/qextract` (mine an article or repo for playbook improvements) |
 | Delegation | `/qclaude-delegate`, `/qkiro-delegate` (hand a well-specified task to another agent and verify it), `/qauto-research` (autonomous experiment loop) |
-| Output | `/qexplain-change` (HTML review brief of a diff: brief, optional walkthrough, D2 maps with tours, file summary, diff review with word-level marks, syntax colours, changed functions and their callers; the reader comments on the page, its diagrams and their sources, edits a diagram's source, copies the feedback for any agent or saves the comments into the page file, and replies in threads with the agent), `/qvisualize` (interactive charts and diagrams), `/qdocument-interaction` (Word, PDF, PowerPoint, Excel), `/qicon-design` |
+| Output | `/qexplain` (interactive HTML walkthrough of a repository, a change or both), `/qvisualize` (interactive charts and diagrams), `/qdocument-interaction` (Word, PDF, PowerPoint, Excel), `/qicon-design` |
 | Maintenance | `/qconfig-sync` (pull, verify the deployment, push), `/qwire-governance` (make a workspace's governance and memory load the same in Kiro, Claude Code, Codex and Gemini CLI), `/qutilities-disk-cleanup` |
 
 Kiro also gets `/qrecover-file`, `/qfewer-permission-prompts` and `/qslidedeck` (self-contained HTML slide decks with scripted layout checks).
+
+### Explain a codebase or a change
+
+Invoke `/qexplain` explicitly. Try `/qexplain trace checkout from the web app to the worker`,
+`/qexplain my staged changes` or `/qexplain MR 482 and how existing clients use that endpoint`.
+It confirms where to save a single HTML file that you can open from disk or attach to a review.
+It can follow a scenario across local and remote repositories, show supporting excerpts and compare
+Before, After and Changes on one diagram. Change pages can include a file inventory, a navigable
+diff, callers and review marks. Readers can save comments and replies into the page or copy feedback
+to an agent. Review the embedded material before sharing. Some display libraries load from a CDN.
 
 ## How it fits together
 

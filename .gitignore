@@ -42,3 +42,6 @@ providers/kiro/tab-title-probe.log
 
 # Per-workspace review scratch directories (temporary workflow artifacts)
 **/.review_scratch/
+
+# Local ELK layout engine installed by setup.
+shared/skills/qexplain/node_modules/

@@ -231,7 +231,7 @@ When a skill's trigger matches, invoke it. At handoff, read the target's complet
 
 ### Standalone skills
 
-Every other skill is standalone; its description says when to use it. `/qexplain-change` and `/qwait-what` run only when the user types them, never on the model's own initiative.
+Every other skill is standalone; its description says when to use it. `/qexplain` and `/qwait-what` run only when the user types them, never on the model's own initiative.
 
 ## Harness Improvement Capture
 

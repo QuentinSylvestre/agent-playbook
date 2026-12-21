@@ -1,0 +1,5 @@
+<h2 id="overview">How does setup turn inventory rows into links?</h2>
+<p>Setup reads the manifest once. Each row identifies a source, destination, deployment mode and operation. The installer filters entries by mode before expanding destinations and dispatching each operation.</p>
+<p>Follow the two steps in Explore to see where an invalid row stops and what happens to a valid directory link.</p>
+<h2 id="verified">What was checked</h2>
+<p>This example traces the parser and link dispatch at the pinned revision. It covers neither provider-specific rewriting nor the operating system's response to a failed link.</p>

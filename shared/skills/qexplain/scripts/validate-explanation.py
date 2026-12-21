@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a /qexplain-change explanation artifact.
+"""Validate a /qexplain explanation artifact.
 
 Checks the generated HTML against the guarantees the skill promises: external
 libraries are version-pinned and from a known CDN, nothing depends on an API
@@ -284,7 +284,7 @@ def strip_raw_diff(source):
 
 def strip_data(source):
     """Remove the inlined data object (const QX = {...};): it is the repo's own text and the agent's data, not page code."""
-    at = source.find("const QX = ")
+    at = source.find("const QX = ", max(0, source.rfind("<!--/qx-comments-->")))
     if at < 0:
         return source
     try:
@@ -382,9 +382,25 @@ def run_source(source):
     check("parts-wired", not pdetail, "; ".join(pdetail))
 
     problem = check_brief(doc)
+    marker = source.find("const QX = ", max(0, source.rfind("<!--/qx-comments-->")))
+    if marker >= 0:
+        start = marker + len("const QX = ")
+        try:
+            data, end = json.JSONDecoder().raw_decode(source, start)
+            if data.get("repository") is True:
+                sections = doc.brief_sections
+                valid = (sections and sections[0][0] == "overview" and sections[-1][0] == "verified"
+                         and len(sections[0][1]) > 1 and len(sections[-1][1]) > 1 and "diff" not in panels)
+                problem = "" if valid else "Repository brief requires overview first and verified last"
+            # Apply the prose rules only to authored text. Git excerpts and patches are verbatim.
+            if "explorer" in panels:
+                for row in data["model"]["evidence"]:
+                    row["text"] = ""
+                source = source[:start] + json.dumps(data, ensure_ascii=False) + source[end:]
+        except (TypeError, KeyError, ValueError, AttributeError):
+            problem = "Invalid page data"
     check("brief-sections", not problem, problem)
 
-    # The rule covers what the agent writes. The diff is the repo's own text, shown as it is.
     found = EMOJI.findall(strip_raw_diff(source))
     check("no-emoji", not found, "emoji present: " + " ".join(sorted(set(found))[:8]))
 
