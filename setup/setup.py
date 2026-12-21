@@ -9,7 +9,7 @@ checks a deployment against.
 
 It links each provider's config to this repo, and prepares what the playbook needs around it: the
 Python venv (.venv-agent-playbook, built here, never under --dry-run or --uninstall), the store repo,
-the pointer file and the engine branch.
+the pointer file, the engine branch and the optional qexplain layout dependency.
 
 Modes:
   interactive -- a console and no --yes: detects installed providers, asks before replacing a file of
@@ -876,7 +876,9 @@ def list_dirs(root, skip_cache=False):
 
 
 def shared_skills():
-    return list_dirs(pj(SHARED_DIR, "skills"), skip_cache=True)
+    # A removed skill can leave an ignored scripts/__pycache__ behind.
+    return [(name, path) for name, path in list_dirs(pj(SHARED_DIR, "skills"), skip_cache=True)
+            if os.path.isfile(pj(path, "SKILL.md"))]
 
 
 def link_skills(d):
@@ -904,8 +906,14 @@ def link_skills(d):
             names = []
         for n in names:
             full = pj(d, n)
-            if is_reparse(full) and not os.path.exists(full) and engine_link(full):
+            if not engine_link(full):
+                continue
+            old = pj(SHARED_DIR, "skills/" + n)
+            if not os.path.exists(full):
                 say("  REMOVE: %s (dangling)" % full)
+                remove_link(full)
+            elif F(long_path(link_target(full))) == F(long_path(old)) and not os.path.exists(pj(old, "SKILL.md")):
+                say("  REMOVE: %s (retired skill)" % full)
                 remove_dir_link(full)
 
 
@@ -1584,14 +1592,63 @@ def check_prereqs():
                                stderr=subprocess.DEVNULL).stdout.decode("utf-8", "replace").strip()
         except OSError:
             v = "?"
-        say("  OK: Node %s (optional: qdocument-interaction, Playwright)" % v)
+        say("  OK: Node %s (optional: qexplain interactive maps, qdocument-interaction, Playwright)" % v)
     else:
-        say("  NOTE: Node not found (optional: only qdocument-interaction's creation libraries and the Playwright MCP need it)")
+        say("  NOTE: Node not found (install Node and npm for qexplain interactive maps, qdocument-interaction creation libraries or Playwright)")
     if missing:
         if O.dry_run:
             say("  (dry run: continuing to show the plan)")
         else:
             stop(2, "ERROR: a required prerequisite is missing (above); nothing was deployed.")
+
+
+# Hash of lib/elk.bundled.js from the locked tarball. A partial install or a
+# version change should trigger a repair even when npm's metadata survived.
+ELK_SHA = "f17e0d78eb2b7262907c4503376399f75a4c6e78cfbc6ad677c94a3def5cd54c"
+
+
+def qexplain_step():
+    """The shared skill link exposes one build-time dependency to all providers."""
+    if not shutil.which("node"):
+        return
+    override = os.environ.get("QEXPLAIN_ELK")
+    if override:
+        if os.path.isabs(override) and os.path.isfile(override):
+            say("  OK: qexplain uses QEXPLAIN_ELK")
+        else:
+            say("  WARN: set QEXPLAIN_ELK to an existing absolute elk.bundled.js path or unset it and rerun setup")
+        return
+    root = pj(SHARED_DIR, "skills/qexplain")
+    modules = pj(root, "node_modules")
+    bundle = pj(modules, "elkjs/lib/elk.bundled.js")
+    try:
+        if is_regular_file(bundle) and file_sha(bundle) == ELK_SHA:
+            say("  OK: qexplain interactive map layout installed")
+            return
+        npm = shutil.which("npm")
+        if not npm:
+            say("  WARN: install npm and rerun setup to enable qexplain interactive maps")
+            return
+        if O.dry_run:
+            say("  DRY: install qexplain interactive map layout with npm ci in " + root)
+            return
+        if not all(is_regular_file(pj(root, name)) for name in ("package.json", "package-lock.json")):
+            say("  WARN: incomplete qexplain package files. Check the checkout and rerun setup.")
+            return
+        # npm ci clears node_modules. Never let it remove unrelated packages.
+        if is_reparse(modules) or (os.path.isdir(modules) and
+                                   set(os.listdir(modules)) - {"elkjs", ".package-lock.json"}):
+            say("  WARN: move the existing " + modules + " aside and rerun setup to enable qexplain interactive maps")
+            return
+        say("  Installing qexplain interactive map layout in " + root)
+        result = subprocess.run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+                                cwd=root, stdin=subprocess.DEVNULL, timeout=120)
+        if result.returncode == 0 and is_regular_file(bundle) and file_sha(bundle) == ELK_SHA:
+            say("  OK: qexplain interactive map layout installed")
+            return
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        say("  NOTE: " + str(exc))
+    say("  WARN: qexplain interactive map layout unavailable. Check npm access and rerun setup or set QEXPLAIN_ELK.")
 
 
 def venv_step():
@@ -2057,10 +2114,10 @@ def deploy_kiro():
         managed_f = set(F(m) for m in managed)
         for name in sorted(os.listdir(skills), key=lambda s: (s.lower(), s) if WIN else s):
             full = pj(skills, name)
-            if name.startswith(".") or dm.is_skill_cache(name) or not is_container(full):
+            if name.startswith(".") or dm.is_skill_cache(name) or (os.path.exists(full) and not is_container(full)):
                 continue
             if F(name) not in managed_f and engine_link(full):
-                remove_dir_link(full)
+                remove_link(full)
                 say("  REMOVED: %s (stale, not in repo)" % name)
 
     say("  Cleaning files whose source is gone:")
@@ -2160,6 +2217,7 @@ def run(argv):
     named_store_rows(config_file, stores)
     check_prereqs()
     venv_step()
+    qexplain_step()
     store_repo_step(stores)
     memory_link_step(stores)
     engine_branch_step()

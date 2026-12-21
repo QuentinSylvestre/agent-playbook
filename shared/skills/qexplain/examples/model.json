@@ -1,0 +1,26 @@
+{
+  "nodes": [
+    {"id":"inventory","label":"Inventory","description":"Four tab-separated fields per deployment entry.","evidence":["format"]},
+    {"id":"parser","label":"Manifest reader","description":"Decode bytes, skip comments and reject unknown operations or malformed rows.","evidence":["parse"]},
+    {"id":"links","label":"Link deployment","description":"Select a mode and dispatch directory and file links separately.","evidence":["deploy"]}
+  ],
+  "edges": [
+    {"id":"load","label":"Read rows","source":"inventory","target":"parser","description":"The installer supplies the manifest path to the shared reader.","evidence":["loadCall","parse"]},
+    {"id":"entries","label":"Typed entries","source":"parser","target":"links","description":"Only a successful parse returns the entries the installer iterates.","evidence":["parse","deploy"]}
+  ],
+  "views": [
+    {"id":"install","title":"Setup flow","nodes":["inventory","parser","links"],"edges":["load","entries"]},
+    {"id":"validation","title":"Input validation","nodes":["inventory","parser",{"id":"invalid","label":"Manifest error","description":"The exception includes the source line number and offending row.","evidence":["parse"]}],
+     "edges":["load",{"id":"reject","source":"parser","target":"invalid","label":"Invalid row","description":"A row with the wrong field count stops parsing immediately.","evidence":["parse"]}]}
+  ],
+  "evidence": [
+    {"id":"format","repo":"book","path":"inventory.tsv","start":1,"end":5},
+    {"id":"loadCall","repo":"book","path":"setup/setup.py","start":2140,"end":2140},
+    {"id":"parse","repo":"book","path":"shared/skills/qconfig-sync/scripts/deploy_model.py","start":76,"end":100},
+    {"id":"deploy","repo":"book","path":"setup/setup.py","start":1948,"end":1961}
+  ],
+  "tour": [
+    {"id":"malformed","view":"validation","target":"reject","title":"Reject a malformed row","text":"If the mode column is missing, the [[parser|reader]] sees three fields and raises a manifest error."},
+    {"id":"normal","view":"install","target":"entries","title":"Dispatch a valid entry","text":"A valid directory link reaches [[links|link deployment]]. The installer expands its destination and creates the parent directory first."}
+  ]
+}

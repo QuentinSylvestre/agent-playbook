@@ -33,6 +33,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- `/qexplain` replaces `/qexplain-change`. It explains repository snapshots, changes and
+  scenarios across repositories, confirms the destination and includes applicable content
+  automatically. Interactive diagrams share source evidence and stable comparison views.
 - Setup is one Python implementation, `setup/setup.py`, on every platform. `setup.sh` and
   `setup.ps1` keep their names and options; each now finds Python 3.8+ and runs it, and without
   Python it stops with what to install and how to remove a deployment by hand (README,
@@ -75,6 +78,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Staged change explanations now use the index for callers and images, even with unstaged edits.
 - A store repo created by setup now ignores `scratch/`, and no longer reserves `visualizations/`.
 
 ## [0.1.0] - 2026-11-01

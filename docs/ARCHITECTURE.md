@@ -30,6 +30,16 @@ templates and seeds. Each row has a kind:
 Skills are dynamic. Each provider gets one link per shared skill inside its own `skills/` folder,
 never a link of the whole folder, so its other skills stay.
 
+When a skill moves, rerun setup. It removes links to retired skills in this checkout even if
+Python caches survived the move. It leaves a separate installation at the old name alone.
+
+For interactive maps in `/qexplain`, install Node and npm before setup. Setup runs
+`npm ci --ignore-scripts --no-audit --no-fund` in `shared/skills/qexplain/` when the locked
+ELK bundle is missing or has changed. One local installation serves every linked provider.
+To use a separately provisioned copy, set `QEXPLAIN_ELK` to its absolute `elk.bundled.js`
+path for setup and for the agent. Without the dependency, other skills and explanations
+without interactive maps still work. Readers need only the generated HTML.
+
 Three scripts keep the deployment honest:
 
 - `setup/setup.py` deploys, on every platform (`setup.sh` and `setup.ps1` only find Python and run

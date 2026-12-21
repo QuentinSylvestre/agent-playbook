@@ -29,6 +29,7 @@ only in Python here: where a bash check compared the setup.sh leg with the setup
 per-run assertions are kept. The twin comparisons (setup-parity, merge, render and the byte-equal lock
 checks) are not ported: deploy_model.py's golden files replace merge and render.
 
+  layout       qexplain local installation and upgrade of renamed skill links.
   deploy       parity_sec_setup_verify (SETUP-VERIFY: a fresh deploy verifies clean under
                verify-deployment.py, no MISSING/WRONG_TARGET/NOT_SYMLINK/DRIFTED; the
                all-OK case; NO-REWRITE: a second run, started through the repo's 8.3 short path when it
@@ -496,6 +497,7 @@ class Box(object):
         self.home = os.path.join(self.root, "home")
         os.makedirs(self.home)
         self.stub = None
+        wt(os.path.join(self.root, "unused-layout.js"), "// test override")
 
     def close(self):
         try:
@@ -515,6 +517,8 @@ class Box(object):
             "AGENT_PLAYBOOK_CONFIG": os.path.join(self.home, ".agent-playbook", "config"),
             "AGENT_PLAYBOOK_STORES": os.path.join(self.root, "stores"),
             "AGENT_PLAYBOOK_TEST_VENV_DIR": venv or VENV_DIR,
+            # Never install npm dependencies in the checkout during a sandbox test.
+            "QEXPLAIN_ELK": os.path.join(self.root, "unused-layout.js"),
         })
         if helper:
             env["AGENT_PLAYBOOK_TEST_GEMINI_HELPER"] = helper
@@ -585,6 +589,83 @@ def inventory_rows(v):
         if len(c) == 4:
             rows.append(c)
     return rows
+
+
+def scenario_layout(c):
+    box = Box(c)
+    try:
+        # A previous setup linked the skill into each provider. A separate
+        # installation of that old name elsewhere must remain user's property.
+        old = os.path.join(REPO, "shared", "skills", "qexplain-change")
+        roots = [os.path.join(box.home, "." + provider, "skills")
+                 for provider in ("claude", "codex", "gemini", "kiro")]
+        for root in roots:
+            make_link(old, os.path.join(root, "qexplain-change"), True)
+        dry = box.run("--dry-run")
+        c.check("dry-run-keeps-links", dry.rc == 0 and all(is_link(os.path.join(d, "qexplain-change"))
+                                                           for d in roots), dry.tail)
+        run = box.run()
+        c.check("upgrades-every-provider", run.rc == 0 and all(
+            absent(os.path.join(d, "qexplain-change")) and
+            link_to(os.path.join(d, "qexplain"), "shared/skills/qexplain") for d in roots), run.tail)
+        other = box.aux("company")
+        os.makedirs(other)
+        for root in roots:
+            make_link(other, os.path.join(root, "qexplain-change"), True)
+        rerun = box.run()
+        c.check("keeps-external-skills", rerun.rc == 0 and all(
+            link_to(os.path.join(d, "qexplain-change"), "/company") for d in roots), rerun.tail)
+
+        # Exercise npm logic in its own process with fake tools and an isolated skill root.
+        script = box.aux("layout.py")
+        wt(script, r"""
+import hashlib, importlib.util, os, sys, types
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("installer", sys.argv[1])
+setup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(setup)
+setup.SHARED_DIR = os.getcwd()
+setup.O = types.SimpleNamespace(dry_run=True)
+root = Path("skills", "qexplain").resolve()
+root.mkdir(parents=True)
+for file in ("package.json", "package-lock.json"):
+    (root / file).touch()
+bundle = root / "node_modules" / "elkjs" / "lib" / "elk.bundled.js"
+setup.ELK_SHA = hashlib.sha256(b"locked").hexdigest()
+setup.shutil.which = lambda tool: tool
+calls = []
+def npm(argv, cwd, **kwargs):
+    assert argv[:2] == ["npm", "ci"] and "--ignore-scripts" in argv and Path(cwd) == root
+    calls.append(argv)
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+    bundle.write_bytes(b"locked")
+    return types.SimpleNamespace(returncode=0)
+setup.subprocess.run = npm
+setup.qexplain_step()
+assert not calls
+setup.O.dry_run = False
+setup.qexplain_step()
+assert not calls
+del os.environ["QEXPLAIN_ELK"]
+setup.O.dry_run = True
+setup.qexplain_step()
+assert not calls
+setup.O.dry_run = False
+setup.qexplain_step()
+setup.qexplain_step()
+assert len(calls) == 1
+bundle.write_bytes(b"partial")
+setup.qexplain_step()
+assert len(calls) == 2 and bundle.read_bytes() == b"locked"
+bundle.unlink()
+(root / "node_modules" / "other").mkdir()
+setup.qexplain_step()
+assert len(calls) == 2
+""")
+        result = box.raw([sys.executable, "-B", "-I", script, SETUP])
+        c.check("install-once-repair-respect-override", result.rc == 0, result.tail)
+    finally:
+        box.close()
 
 
 def scenario_deploy(c):
@@ -1856,7 +1937,7 @@ BEHAVIORS = [("behaviors-uninstall-no-venv", scenario_beh_uninstall_no_venv),
 # --- main -------------------------------------------------------------------------------------------------
 
 def scenarios():
-    out = [("deploy", scenario_deploy), ("dry-run", scenario_dry_run), ("ownership", scenario_ownership),
+    out = [("layout", scenario_layout), ("deploy", scenario_deploy), ("dry-run", scenario_dry_run), ("ownership", scenario_ownership),
            ("ownership-memlink", scenario_ownership_memlink), ("provider-entries", scenario_provider_entries)]
     for fx in "abcdefg":
         out.append(("coexist-" + fx, scenario_coexist(fx)))
