@@ -635,7 +635,7 @@ setup.ELK_SHA = hashlib.sha256(b"locked").hexdigest()
 setup.shutil.which = lambda tool: tool
 calls = []
 def npm(argv, cwd, **kwargs):
-    assert argv[:2] == ["npm", "ci"] and "--ignore-scripts" in argv and Path(cwd) == root
+    assert argv[:2] == ["npm", "ci"] and "--ignore-scripts" in argv and Path(cwd).samefile(root)
     calls.append(argv)
     bundle.parent.mkdir(parents=True, exist_ok=True)
     bundle.write_bytes(b"locked")
