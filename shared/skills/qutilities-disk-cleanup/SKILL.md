@@ -86,6 +86,8 @@ On failure (locked file, permission denied): report which process holds the lock
 
 Re-check target size at execution time. If the actual size differs >20% from the presented size (another process may have modified it), re-confirm with the user before proceeding.
 
+Immediately before deleting an agent session's temp folder (for example under `%TEMP%\claude`), check whether that session is open. File dates do not show this: a session resumed minutes ago may not have written anything yet. List the running agent processes with their command lines and look for the session ID (for example `claude --resume <session-id>`), and check when the session's transcript was last written. Skip the folder if the session is open. If you cannot tie the folder to a session, or a running agent process shows no session ID, ask the user which sessions are open first.
+
 **Completion**: all approved actions attempted (or halted by user abort), per-action results reported in the running table.
 
 ### Step 5: Verify
