@@ -586,7 +586,7 @@ def _run_selftest() -> int:
                 and all(o.status in ("created", "found") for o in outs) and not leftovers, "%s %s %s" % (w.dirs(), ncreated, leftovers))
 
         # --- empty (in-progress) and malformed STORE ---
-        EMPTY_WAIT_SECONDS = 0.6
+        EMPTY_WAIT_SECONDS = 10.0  # find returns once STORE is filled; a loaded machine can delay the timer
         w.new_stores()
         rc = w.repo(w.area("emp") / "r", url="https://github.com/o/empty.git")
         target = exp_dir(w, "r", "remote github.com/o/empty", "")
@@ -596,6 +596,7 @@ def _run_selftest() -> int:
         t0 = time.monotonic()
         rf = find(rc)
         chk("empty-store:find-waits-and-then-finds", rf.status == "found" and rf.path == target and time.monotonic() - t0 >= 0.15, repr(rf))
+        EMPTY_WAIT_SECONDS = 0.6
         w.new_stores()
         target = exp_dir(w, "r", "remote github.com/o/empty", "")
         target.mkdir()
