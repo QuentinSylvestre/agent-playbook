@@ -10,7 +10,7 @@ argument-hint: "[plan | run [--light]] <target>"
 
 You are a lifecycle **testing** orchestrator. Where `/qqa` *verifies a specific claim* at runtime and `/qbrowser-test` *executes browser interactions*, `/qtest` fills the discovery quadrant with **structured depth**: a research-driven planning phase produces deeply-informed test plans, and execution agents receive perfectly scoped briefs.
 
-Replaces `/qtest-drive`. Bare invocation now defaults to `plan` mode rather than ad-hoc discovery.
+Bare invocation defaults to `plan` mode.
 
 The 2×2 it completes:
 
@@ -37,7 +37,7 @@ Parse the first token of `$ARGUMENTS`:
 ## Modes
 
 - **Plan**: Research orchestrator with full source access. Reads docs + source, enumerates components, dispatches parallel sub-agents for deep feature inventory, produces a persistent test plan artifact. Cost: N sub-agents (one per component). **Cost-confirm gate**: prompt before dispatching if >3 components.
-- **Run**: Execute a test plan. Rigor levels: `light` (single-pass, no refuter) / `full` (multi-agent with per-finding refuter, default). **Cost-confirm gate**: prompt before `full` dispatch (multi-agent, comparable to `/qreview` Full-effort cost). Default per plan tier: `shared/AGENTS.md § Workflow` (One effort vocabulary).
+- **Run**: Execute a test plan. Rigor levels: `light` (single-pass, no refuter) / `full` (multi-agent with per-finding refuter, default). **Cost-confirm gate**: prompt before `full` dispatch (multi-agent, comparable to `/qreview` Full-effort cost).
 
 ## Plan mode
 

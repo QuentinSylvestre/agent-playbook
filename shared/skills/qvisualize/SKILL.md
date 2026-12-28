@@ -10,7 +10,7 @@ description: "Create interactive visualizations (D3 charts, maps, system and dat
 - Use a normal Markdown table when the user asks for a table; return it directly and do not create a visualization file.
 - Use Mermaid when labeled nodes and edges fully explain a static structure of about 8 nodes or fewer and auto-layout is acceptable; return a fenced Mermaid block and no visualization file. Use HTML for system and data-flow maps, dynamics, spatial motion, adjustable inputs, and other visuals.
 - On a map or explainer, take every name, path, key, route, status and command from code, a document, or command output read in this session, never from an earlier visualization. Suffix anything you did not check with a visible `(assumed)`.
-- Send no chat text until the final response: no commentary or progress updates while reading this skill, writing files, or running render.py. The final response must be your first user-facing message. This covers chat text only: `emit_visualization` calls are how the user sees progress, so make them.
+- `emit_visualization` calls are how the user sees progress, so make them.
 - In user-facing prose, describe only what the visual helps the user see or decide. Never announce this skill, HTML, scripts, local files, or implementation details.
 
 ## Read the complete skill
@@ -160,10 +160,6 @@ When the user explicitly asks to export or share a visualization, use the `share
 ### Document export
 
 When diagrams go into Confluence, Word or PowerPoint, run render.py with `--export-png <dir>`. It writes one 2x light-theme PNG per `<figure>` SVG, named from the figure `id` or `fig-N`. Put diagrams in the document as images. Keep tables and commands as native document text so readers can search and copy them.
-
-## Silent execution rule
-
-Work silently until the final response. Do not send progress messages while writing the fragment file, running render.py, or calling emit_visualization. The rendered output reference is your first and only user-facing message.
 
 ## Mermaid vs HTML routing
 

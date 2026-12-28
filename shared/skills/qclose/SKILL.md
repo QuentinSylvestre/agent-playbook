@@ -66,7 +66,7 @@ Classify every found item as **resolved** or **unresolved** using these rules:
 
 | Category | Source | Resolved when | Unresolved → per-item decision required |
 |---|---|---|---|
-| Review findings | Plan's review log table(s) | Resolution resolved per `/qreview`'s Verdict rubrics partition (cited — illustratively: begins `Fixed` or `User: accepted`); legacy `N/A` and `Resolved`-prefix rows count as resolved (archival-only carve-outs — `Resolved --` was qplan's sanctioned fix-recording vocabulary until 2026-07-22, plan 260722_QREVIEW_ANCHORED_RUBRICS_AND_JUSTIFIED_OVERRIDES) | Yes |
+| Review findings | Plan's review log table(s) | Resolution resolved per `/qreview`'s Verdict rubrics partition (cited — illustratively: begins `Fixed` or `User: accepted`); legacy `N/A` and `Resolved`-prefix rows count as resolved (archival-only carve-outs — `Resolved --` is a retired qplan fix-recording form) | Yes |
 | TODO/FIXME grep hits | Affected files (per plan's file change list) | Never auto-resolved | Yes |
 | Documented divergences | "Implementation Divergences from Plan" section | A review log entry in the same plan explicitly verified the divergence as acceptable (cite the review finding number) | Yes |
 | Documentation gaps | "Documentation Updates" table | Every row's target file appears in the plan's diff (`/qvalidate` `doc-updates`) — a ticked box is the claim, not the evidence | Yes |
@@ -215,7 +215,7 @@ First check the project's governance files (`AGENTS.md`, `CLAUDE.md`, or equival
 
    A source outside `$PWD/plans/` needs no flag: the script locates `plans/` from the source path itself. Pass `--project-root <absolute-dir>` only to override that derivation — and only as an **absolute** path, since a relative one resolves against the script's working directory.
 
-   **Workspace root detection (monorepo safety):** No longer needed for the common case — the script strips the trailing `plans/<filename>` itself, so `support/acme/widget/plans/foo.md` already archives to `support/acme/widget/plans/done/` with no flag. If you do check by hand, **anchor the git query at the source**: `git -C "$(dirname <source-path>)" rev-parse --show-toplevel`. A bare `git rev-parse --show-toplevel` answers for `$PWD`, and when the project file lives in another repository `$PWD` is that other repository — so comparing its root against a source-derived root reports a difference that says nothing about the source's layout.
+   **Workspace root detection (monorepo safety):** The script strips the trailing `plans/<filename>` itself, so `support/acme/widget/plans/foo.md` already archives to `support/acme/widget/plans/done/` with no flag. If you do check by hand, **anchor the git query at the source**: `git -C "$(dirname <source-path>)" rev-parse --show-toplevel`. A bare `git rev-parse --show-toplevel` answers for `$PWD`, and when the project file lives in another repository `$PWD` is that other repository — so comparing its root against a source-derived root reports a difference that says nothing about the source's layout.
 
    Capture the printed `DRY_RUN\t<destination>` line — the destination path is the second tab-separated field. **Hold the captured destination in working memory** for Step 5 (display) and Step 6 (live invocation). The script preserves the source's existing UPPER_CASE name and prepends the current `YYMMDD-HHMM` prefix; convention is `YYMMDD-HHMM_UPPER_CASE_NAME.md`. Example: `260416_WORKFLOW_SKILL_IMPROVEMENTS.md` → `plans/done/260416-1830_WORKFLOW_SKILL_IMPROVEMENTS.md`.
 
@@ -263,7 +263,7 @@ After archival is complete, invoke `/qdream lightweight` scoped to the just-arch
 
 Relay both lines that the lightweight report ends with (`dream-manifest.py count`: `sweep due:` and `memory budget:`) in the `/qclose` report, verbatim — in Research mode too.
 
-This step replaces the previous memory-proposal behavior. It does not block archival — if `/qdream` fails or is unavailable, archival is already committed. **"Unavailable" means a dispatch or tool error with recorded output** — never your own judgment that consolidation is unnecessary, redundant, or already covered. Self-declaring the step unavailable is the mandatory-step rationalization this paragraph forbids one sentence earlier.
+This step does not block archival — if `/qdream` fails or is unavailable, archival is already committed. **"Unavailable" means a dispatch or tool error with recorded output** — never your own judgment that consolidation is unnecessary, redundant, or already covered. Self-declaring the step unavailable is the mandatory-step rationalization this paragraph forbids one sentence earlier.
 
 ### Recovery (when the script fails)
 

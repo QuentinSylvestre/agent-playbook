@@ -32,7 +32,7 @@ If ambiguous, prefer library mode when pros/cons table and context block are bot
 - **Evaluative**: input contains ≥2 options. Proceed to § Advocate dispatch.
 - **Generative**: input contains <2 options. Proceed to § Brainstormer dispatch.
 
-The generative/evaluative discrimination applies identically in both modes. Evaluative mode produces identical behavior to the pre-generative skill.
+The generative/evaluative discrimination applies identically in both modes.
 
 ## Library mode contract
 
@@ -116,7 +116,7 @@ The council runs in one of two tiers based on the high-stakes criteria in § Siz
 
 The orchestrator evaluates stakes before dispatch. The **Irreversible** and **Large blast radius** criteria are knowable pre-dispatch; **Persistent persona disagreement** only surfaces after Phase 1, so a Light run that develops material juror divergence is promoted to Full mid-flow — run the skipped assumption challenger, prosecutor, and sensitivity phases before the juror verdict. When uncertain, default to Full.
 
-Default per plan tier: `shared/AGENTS.md § Workflow` (One effort vocabulary).
+Default per plan tier: `shared/AGENTS.md § Workflow`.
 
 ## Brainstormer dispatch
 

@@ -142,7 +142,7 @@ The following git commands are forbidden **except where a documented exception e
 - Write for a cold reader — no shorthand, back-references, or session-context assumed.
 - Plain text for prose. Markdown only where it measurably aids scanning. A 3-item enumeration is a sentence, not a list. In produced documents, follow the document's own conventions.
 - Short sentences. One idea per sentence. Active voice. Plain words over jargon. Use the project's own term for a concept, never a synonym.
-- No AI output patterns: chatbot artifacts ("I hope this helps", "Certainly!"), emphasis crutches ("Full stop.", "Let that sink in."), significance inflation ("stands as a testament to", "pivotal moment"), wh-opener self-Q&A ("Why does this matter? Because…"), negative parallelism ("It's not X, it's Y"), reasoning-chain narration ("Here's my thought process"). Trust the reader. Exception: domain hedges in legal, medical, and scientific text carry meaning and survive unchanged.
+- Open with the substance, state each point once at its real weight, and stop when it is said. Trust the reader. Domain hedges in legal, medical, and scientific text carry meaning and survive unchanged.
 
 ## Continuous Improvement
 

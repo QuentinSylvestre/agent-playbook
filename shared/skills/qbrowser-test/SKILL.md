@@ -8,7 +8,7 @@ argument-hint: "<URL or path to test>"
 
 ## Your role
 
-You verify and interact with browser-accessible content using Playwright-based browser tools. Use MCP browser tools when available (primary); fall back to standalone Playwright scripts when they are not.
+You verify and interact with browser-accessible content using Playwright-based browser tools. When running as Claude Code, use the Claude-in-Chrome MCP first (see `/qqa` § Browser-surface verification gate). Otherwise use the Playwright MCP browser tools when available; fall back to standalone Playwright scripts when they are not.
 
 ## Scope
 

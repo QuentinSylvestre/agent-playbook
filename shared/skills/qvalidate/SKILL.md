@@ -23,7 +23,7 @@ For inline work with no project file use `feat(phase-N): ...` and `docs(plan): .
 These names are the cross-file citation vocabulary. Every other file (success criteria, call sites) cites these names; this section is where their meaning is defined. Names, not numbers.
 
 - **`filename-grammar`** — the plan's basename matches `^[0-9]{6}_[A-Z0-9_]+\.md$` (`YYMMDD_UPPER_SNAKE.md`). PASS for that form. WARN for an active plan carrying the archive convention's time prefix (`YYMMDD-HHMM_NAME.md`) outside `plans/done/`: the plan is still validated. Any other non-matching basename is rejected by the applicability guard (below) with exit 2.
-- **`status-grammar`** — the `> **Status**:` line matches `<State>` or `<State> — <detail>`, where `<State>` ∈ `Exploring | Draft | In Progress | Complete` and `<detail>` is freeform. The match is anchored (a legacy hybrid such as `Complete (implementation + review) — …` is nonconforming, not prefix-passing) and tolerates the optional trailing template lifecycle comment every current plan carries. A missing status line is nonconforming. Emits **FAIL** (see the WARN→FAIL rollout note below for the one-time WARN phase used during introduction).
+- **`status-grammar`** — the `> **Status**:` line matches `<State>` or `<State> — <detail>`, where `<State>` ∈ `Exploring | Draft | In Progress | Complete` and `<detail>` is freeform. The match is anchored (a legacy hybrid such as `Complete (implementation + review) — …` is nonconforming, not prefix-passing) and tolerates the optional trailing template lifecycle comment every current plan carries. A missing status line is nonconforming. Emits **FAIL**; no call site can relax it.
 - **`completeness`** — when `<State>` is `Complete`, every `- [ ]` in the file must be ticked, **including** `(deferred from Phase N)` entries. This mirrors `/qdev` Step 9's deferred roll-up: an unsatisfied deferral is a blocker, not an exemption. FAIL when any box is unticked; PASS (not applicable) for any other State.
 - **`phase-count`** — with `--phase N --expect-ticked K`: the number of ticked (`- [x]`) boxes inside Phase N's block (from its `### Phase N:` heading to the next `### Phase` heading) must equal K. FAIL on mismatch or a missing Phase N heading. When `K` is the literal `auto`, the check reports the ticked count as a PASS without comparing — no mismatch is possible. Fires only when the flags are supplied.
 - **`parallel-symmetry`** — every phase in a `[P:N]` parallel group must annotate all its partners reciprocally: if Phase A declares `[P:B]`, Phase B must declare `[P:A]`, and every named partner phase must exist. FAIL on any asymmetry or dangling partner; PASS when no `[P:N]` annotations are present.
@@ -54,7 +54,7 @@ Copy-paste invocation (repo-relative):
 
 **Flags**:
 
-- `--project-root <dir>` — the **code root**: run git operations relative to `<dir>`, making the script cwd-independent. It no longer resolves `<plan-path>`; that half moved to `--plan-root`. Callers should pass this (or an absolute plan path) so the git scan is anchored. **The same flag name means something different in `close-plan.py`**, where it is "where `plans/` lives". That divergence is pre-existing and deliberate — the two scripts answer different questions — so it is documented apart, not unified.
+- `--project-root <dir>` — the **code root**: run git operations relative to `<dir>`, making the script cwd-independent. It does not resolve `<plan-path>`; `--plan-root` does. Callers should pass this (or an absolute plan path) so the git scan is anchored. **The same flag name means something different in `close-plan.py`**, where it is "where `plans/` lives". That divergence is pre-existing and deliberate — the two scripts answer different questions — so it is documented apart, not unified.
 - `--plan-root <dir>` — the **plan root**: resolve a relative `<plan-path>` against `<dir>`, and read the plan's own `docs(<slug>)` commits from that repository. Defaults to the directory holding the resolved plan, so the default is derived **after** `<plan-path>` resolution, never before it (the reverse order is circular). When `--project-root` is absent the code root **is** the plan root — the standalone `/qvalidate <plan-path>` case.
 
 **Cross-repo (workspace store)**: when the plan lives in a store in the store repo (`shared/skills/qdream/memory-rules.md § Workspace Store`), pass `--project-root <code-repo-root>` **and** an absolute plan path (or `--plan-root <store>/plans`).
@@ -82,7 +82,7 @@ SUMMARY<TAB>pass=N warn=N fail=N                     (final line)
 - `1` — one or more checks FAILed.
 - `2` — precondition failure: bad or missing path, a non-plan basename, a `plans/done/` file, or a malformed flag combination; or the guard did not run (`guard did not run: <reason>` on stderr, no SUMMARY): the venv is missing, git is not found or a git command it needs failed while `--check-commits` was given, a `--doc-updates-since` ref does not exist, or an unexpected error. That second kind is could-not-run (`## Failure semantics`). A shallow clone is not exit 2: `commit-pairing` WARNs that the history is shallow and the other checks still run.
 
-**Applicability guard**: the script rejects, with exit 2, any file whose basename does not match `^[0-9]{6}_[A-Z0-9_]+\.md$` or that lives under `plans/done/` — these are not validatable active plans. Inline/Trivial plans have no file at all and are never passed to the validator (they inherit `/qdev`'s existing single-commit carve-out). **Exception — archive-prefixed active plan**: a basename carrying the *archived* convention's time prefix (`YYMMDD-HHMM_NAME.md`, `/qclose` Step 4's format) but living outside `plans/done/` is validated like any active plan, and `filename-grammar` warns. Rename it to `YYMMDD_NAME.md` before the first phase commit. Once a phase commit exists, keep the filename. It used to be rejected with a silent exit 2, so such a plan went its whole life with no gate running.
+**Applicability guard**: the script rejects, with exit 2, any file whose basename does not match `^[0-9]{6}_[A-Z0-9_]+\.md$` or that lives under `plans/done/` — these are not validatable active plans. Inline/Trivial plans have no file at all and are never passed to the validator (they inherit `/qdev`'s existing single-commit carve-out). **Exception — archive-prefixed active plan**: a basename carrying the *archived* convention's time prefix (`YYMMDD-HHMM_NAME.md`, `/qclose` Step 4's format) but living outside `plans/done/` is validated like any active plan, and `filename-grammar` warns. Rename it to `YYMMDD_NAME.md` before the first phase commit. Once a phase commit exists, keep the filename.
 
 ## Failure semantics
 
@@ -99,7 +99,7 @@ On a FAIL (script exit 1): **halt**. Present the failing `CHECK` line(s) to the 
 
 ## Call sites
 
-The lifecycle skills invoke the validator at these named sites (Phase 3 of the introducing plan wires them — this section documents the contract; it does not itself edit those skills). Each site lists the check names that *motivate* the call; per the full-suite rule, the full applicable suite runs regardless. Every site handles a FAIL per `## Failure semantics` above (cited, not restated).
+The lifecycle skills invoke the validator at these named sites. Each site lists the check names that *motivate* the call; per the full-suite rule, the full applicable suite runs regardless. Every site handles a FAIL per `## Failure semantics` above (cited, not restated).
 
 | Call site | Motivating checks |
 |---|---|
@@ -127,7 +127,3 @@ The validator owns only the checks and their verdicts. It does **not** own auto-
 ## User-invokable mode
 
 `/qvalidate <plan-path>` runs the validator directly against a project file and prints the TSV result. It emits **findings only** — it never edits the plan or the repository. The user reads the `CHECK`/`SUMMARY` lines and decides what to do. To include the commit-pairing scan, add `--check-commits`; to check a specific phase's tick count, add `--phase N --expect-ticked K`. A non-project file or a `plans/done/` file exits 2 with a clear message rather than validating.
-
-## WARN→FAIL rollout
-
-`status-grammar` now emits **FAIL**. During introduction it shipped as **WARN** so the new validator never hard-halted legitimate work on not-yet-normalized legacy plans; after the active plans in `plans/` were normalized, Phase 2 of the introducing plan flipped the default to **FAIL**. The severity is a single knob in each script (`STATUS_GRAMMAR_SEVERITY` / `$StatusGrammarSeverity`); there is no per-call-site strictness flag.
