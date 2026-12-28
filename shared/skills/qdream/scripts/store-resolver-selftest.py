@@ -31,7 +31,7 @@ def _run_selftest() -> int:
 
     saved_env = os.environ.get("AGENT_PLAYBOOK_STORES")
     saved_test = dict(_TEST)
-    global EMPTY_WAIT_SECONDS
+    global EMPTY_WAIT_SECONDS, EMPTY_ABANDONED_SECONDS
     saved_wait = EMPTY_WAIT_SECONDS
     raw_root = tempfile.mkdtemp(prefix="srst-")
 
@@ -586,7 +586,9 @@ def _run_selftest() -> int:
                 and all(o.status in ("created", "found") for o in outs) and not leftovers, "%s %s %s" % (w.dirs(), ncreated, leftovers))
 
         # --- empty (in-progress) and malformed STORE ---
-        EMPTY_WAIT_SECONDS = 10.0  # find returns once STORE is filled; a loaded machine can delay the timer
+        # find returns once STORE is filled; a loaded machine can delay the timer past both limits
+        saved_abandoned = EMPTY_ABANDONED_SECONDS
+        EMPTY_WAIT_SECONDS = EMPTY_ABANDONED_SECONDS = 60.0
         w.new_stores()
         rc = w.repo(w.area("emp") / "r", url="https://github.com/o/empty.git")
         target = exp_dir(w, "r", "remote github.com/o/empty", "")
@@ -596,6 +598,26 @@ def _run_selftest() -> int:
         t0 = time.monotonic()
         rf = find(rc)
         chk("empty-store:find-waits-and-then-finds", rf.status == "found" and rf.path == target and time.monotonic() - t0 >= 0.15, repr(rf))
+        EMPTY_ABANDONED_SECONDS = saved_abandoned
+        # The writer finishes between the empty read and the age check: the new file must be read again.
+        w.new_stores()
+        d_late = w.stores / "late-1"
+        d_late.mkdir()
+        (d_late / "STORE").write_bytes(b"")
+        real_stat_late, late = os.stat, []
+
+        def stat_after_late_write(p, *a, **k):
+            if str(p) == os.path.join(str(d_late), "STORE") and not late:
+                late.append(1)
+                time.sleep(0.05)
+                (d_late / "STORE").write_bytes(b"remote github.com/o/late\n")
+            return real_stat_late(p, *a, **k)
+        os.stat = stat_after_late_write
+        try:
+            r_late = _read_store(d_late)
+        finally:
+            os.stat = real_stat_late
+        chk("empty-store:written-during-the-age-check-is-read-again", late == [1] and r_late[0] == "ok", repr(r_late))
         EMPTY_WAIT_SECONDS = 0.6
         w.new_stores()
         target = exp_dir(w, "r", "remote github.com/o/empty", "")

@@ -1101,7 +1101,9 @@ def _read_store(d):
         text = raw.decode("utf-8-sig", "replace")
         if text.strip() == "":
             try:
-                age = time.time() - os.stat(p).st_mtime
+                # Take the file time before the clock: a writer finishing in between must not look like the future.
+                written = os.stat(p).st_mtime
+                age = time.time() - written
             except OSError:
                 age = 0.0
             if age < 0:
