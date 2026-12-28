@@ -38,7 +38,7 @@ This section holds the parallel-group execution machinery linked from Steps 4-8.
   5. Commits the project-file changes only: `docs(<plan-slug>): phase N progress (code: <sha>)` referencing the step-0 SHA
   6. Repeats for next phase in the group
 
-  **Per-phase commit-pairing constraint**: each phase in a `[P:N]` group MUST produce its own separate `docs(<slug>): phase N progress` commit. Do not combine multiple phases into a single docs commit (e.g., "docs(<slug>): phases 2&3 progress") — `/qvalidate`'s `commit-pairing` check depends on per-phase correspondence between `feat` and `docs` commits.
+  **Per-phase commit-pairing constraint**: each phase in a `[P:N]` group produces its own separate `docs(<slug>): phase N progress` commit. Do not combine multiple phases into a single docs commit (e.g., "docs(<slug>): phases 2&3 progress") — `/qvalidate`'s `commit-pairing` check depends on per-phase correspondence between `feat` and `docs` commits.
 
 **8. Group-aware auto-continue**: After Steps 5-7 complete for ALL phases in the group, evaluate auto-continue:
 - If ANY phase has Red health, unresolved High findings, or pending escalations or proposed-accept proposals → STOP

@@ -131,11 +131,11 @@ If a degraded behavior appears intentional per architecture docs, still record i
 
 ## Probe mandate
 
-Every QA run that reaches Step 5 MUST include **≥2 probe categories per runtime surface, at least one of them state-dependent** (stale/empty/race/degraded). For per-surface probe catalogs (state, temporal, interaction-gated), see `/qtest`'s Surface-specific guidance, which is the single source of truth.
+In every QA run that reaches Step 5, include **≥2 probe categories per runtime surface, at least one of them state-dependent** (stale/empty/race/degraded). For per-surface probe catalogs (state, temporal, interaction-gated), see `/qtest`'s Surface-specific guidance, which is the single source of truth.
 
 When a probe or test must set the HTTP `Host` header (host allowlists, DNS-rebinding defences, virtual-host routing), read `memory/topics/http-testing.md` in the config repo first.
 
-**Independent ground-truth cross-check** (deterministic / compute / data-transform surfaces): when the surface produces output that can be checked against **independent ground truth that already exists** — known-good data, a prior human-verified record, or a reference value computed via a *different* code path — the probe MUST cross-check the output against it. A self-consistency check whose reference derives from the **same** source as the output — a parser validated against a total the same parser extracted; a tool declared PASS on `--selftest` alone or "runs without error" — is **non-independent** and does NOT discharge the mandate: both sides share the failure mode, so a systematic error passes silently. Treat such a check as non-independent (record it, but do not count it as verification), and run the independent cross-check when ground truth is available.
+**Independent ground-truth cross-check** (deterministic / compute / data-transform surfaces): when the surface produces output that can be checked against **independent ground truth that already exists** — known-good data, a prior human-verified record, or a reference value computed via a *different* code path — the probe cross-checks the output against it. A self-consistency check whose reference derives from the **same** source as the output — a parser validated against a total the same parser extracted; a tool declared PASS on `--selftest` alone or "runs without error" — is **non-independent** and does NOT discharge the mandate: both sides share the failure mode, so a systematic error passes silently. Treat such a check as non-independent (record it, but do not count it as verification), and run the independent cross-check when ground truth is available.
 
 
 ## Browser-surface verification gate

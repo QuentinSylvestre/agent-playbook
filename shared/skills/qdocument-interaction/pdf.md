@@ -38,7 +38,7 @@ sudo dnf install poppler-utils tesseract
 # Linux: sudo apt install qpdf
 ```
 
-**CRITICAL**: Use `pypdf>=4.0`. Do NOT use the deprecated `PyPDF2` package — it is unmaintained and has known bugs. All imports should be `from pypdf import PdfReader, PdfWriter`.
+Use `pypdf>=4.0`, not the deprecated `PyPDF2` package, which is unmaintained and has known bugs. All imports should be `from pypdf import PdfReader, PdfWriter`.
 
 ## Reading & Extracting Content
 
@@ -132,9 +132,9 @@ table.setStyle(TableStyle([
 story.append(table)
 ```
 
-### CRITICAL: Subscript and superscript
+### Subscript and superscript
 
-**NEVER use Unicode subscript/superscript characters** (e.g., Unicode chars like superscript digits) in reportlab. They render incorrectly or as missing glyphs in most PDF fonts.
+**Do not use Unicode subscript/superscript characters** (e.g., Unicode chars like superscript digits) in reportlab. They render incorrectly or as missing glyphs in most PDF fonts.
 
 Instead, use reportlab's inline markup:
 

@@ -134,7 +134,7 @@ Optional: `now`, `lang`, `time-zone`, `empty-label`, `interactive`.
 
 For alternative designs of the same component or screen, use a `.viz-carousel` with `[data-variant]` panels. Use descriptive variant names without numeric or ordinal prefixes (e.g., `Compact`, never `01 · Compact`). Add `.viz-dotted-background` to the surrounding preview area for a quiet dot grid.
 
-**Critical**: never use visualization CSS variables or utility classes inside a mockup (`--card`, `.btn`, etc.). Define root-scoped, product-specific colors, typography, surfaces, and controls instead. This rule overrides all general visualization guidance.
+Never use visualization CSS variables or utility classes inside a mockup (`--card`, `.btn`, etc.). Define root-scoped, product-specific colors, typography, surfaces, and controls instead. This rule overrides all general visualization guidance.
 
 Use product context already available in the conversation. Match the product's chrome, navigation, typography, and colors. If unavailable, infer from platform and request.
 

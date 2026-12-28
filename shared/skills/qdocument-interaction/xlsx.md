@@ -58,11 +58,11 @@ Do not deliver a file with formula errors. Fix the source formula, re-save, and 
 4. **Document hardcodes** — if unavoidable, add a cell comment explaining why
 5. **Use structured references** in tables: `=[@Revenue]*[@Growth_Rate]`
 
-## CRITICAL RULE: Formulas Over Hardcoded Values
+## Formulas Over Hardcoded Values
 
 **WRONG** — hardcoded calculation:
 ```python
-ws["C2"] = 150000  # revenue * growth — NEVER do this
+ws["C2"] = 150000  # revenue * growth — do not do this
 ```
 
 **RIGHT** — formula that recalculates:
@@ -72,7 +72,7 @@ ws["C2"] = "=A2*B2"  # references input cells
 
 **Why**: Hardcoded values become stale immediately. Formulas maintain relationships and allow what-if analysis.
 
-## CRITICAL WARNING: openpyxl Reads Cached Values Only
+## openpyxl Reads Cached Values Only
 
 openpyxl does NOT evaluate formulas. When you read a cell containing `=SUM(A1:A10)`, you get the **last cached value from when Excel/LibreOffice last saved the file** — NOT the current calculated result.
 

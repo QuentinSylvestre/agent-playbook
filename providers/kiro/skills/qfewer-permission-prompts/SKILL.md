@@ -67,7 +67,7 @@ Default to **CLI mode — v3 (current)** (the primary subsection under each step
 2. **Collect deny rules**: Merge all deny rules into an immutable deny set:
    - `kiroAgent.commandDenylist` entries (substring match)
 
-   These are NEVER modified. Any suggestion that conflicts with a deny rule is marked as BLOCKED.
+   These are never modified. Any suggestion that conflicts with a deny rule is marked as BLOCKED.
 
 3. **Report** the current state summary to the user: counts of trusted tools, trusted commands, and deny rules.
 
@@ -87,7 +87,7 @@ Default to **CLI mode — v3 (current)** (the primary subsection under each step
 
 2. **Read CLI agent definition**: Extract `tools` (full tool list), `allowedTools` (auto-approved tools), and `toolsSettings` (deny rules). **This `allowedTools` mechanism is retired** — v3 does not read it from the agent definition; it is preserved here only for auditing or mining old v2 agent definitions.
 
-3. **Collect deny rules**: Extract all `deniedPaths` and `deniedCommands` entries from `toolsSettings`. These are NEVER modified.
+3. **Collect deny rules**: Extract all `deniedPaths` and `deniedCommands` entries from `toolsSettings`. These are never modified.
 
 4. **Report** the current state: count of tools, count of allowedTools, count of deny rules, agent name.
 
@@ -378,17 +378,17 @@ Summarize the full session:
 
 ## Rules
 
-- NEVER add `*` as a standalone trusted command. If it already exists, flag it as Critical risk and recommend removal.
-- NEVER modify deny rules (`kiroAgent.commandDenylist`, `toolsSettings.*.deniedPaths`, `toolsSettings.execute_bash.deniedCommands`). If a suggestion conflicts with a deny rule, mark it BLOCKED and explain why.
-- NEVER apply changes without explicit user approval. Always show the diff first.
-- ALWAYS back up files before modification. Use timestamped backups (e.g., `settings.json.bak.YYYYMMDD-HHMM`). Retain the last 3 backups; clean up older ones.
-- ALWAYS preserve existing structure and formatting (JSON or, for v3's `permissions.yaml`, YAML) when modifying settings files. Only modify the specific keys being changed.
-- ALWAYS re-read deny rules from the original file immediately before writing any modified config. If any deny rule is missing, modified, or reordered in the proposed output compared to the original, ABORT the write and report a safety violation. This is a defense-in-depth check.
-- When consolidating commands into wildcard patterns, NEVER consolidate a command group into a single wildcard if the group contains sub-commands spanning multiple risk levels. For example, do not suggest `git *` -- instead suggest granular wildcards like `git log *` (Low), `git add *` (Medium), `git push *` (High).
+- Never add `*` as a standalone trusted command. If it already exists, flag it as Critical risk and recommend removal.
+- Never modify deny rules (`kiroAgent.commandDenylist`, `toolsSettings.*.deniedPaths`, `toolsSettings.execute_bash.deniedCommands`). If a suggestion conflicts with a deny rule, mark it BLOCKED and explain why.
+- Never apply changes without explicit user approval. Always show the diff first.
+- Always back up files before modification. Use timestamped backups (e.g., `settings.json.bak.YYYYMMDD-HHMM`). Retain the last 3 backups; clean up older ones.
+- Always preserve existing structure and formatting (JSON or, for v3's `permissions.yaml`, YAML) when modifying settings files. Only modify the specific keys being changed.
+- Always re-read deny rules from the original file immediately before writing any modified config. If any deny rule is missing, modified, or reordered in the proposed output compared to the original, abort the write and report a safety violation. This is a defense-in-depth check.
+- When consolidating commands into wildcard patterns, never consolidate a command group into a single wildcard if the group contains sub-commands spanning multiple risk levels. For example, do not suggest `git *` -- instead suggest granular wildcards like `git log *` (Low), `git add *` (Medium), `git push *` (High).
 - When suggesting tool trust, consider that trusting `executePwsh` or `execute_bash` without trusted command patterns means ALL shell commands are auto-approved -- flag this as High risk.
 - If the CLI agent definition at `~/.kiro/agents/` was modified, immediately ask the user: "The CLI agent definition is a deployed copy. Would you like me to also update the source at `providers/kiro/agents/<name>.json`?" Do not bury this as a passive reminder. **This is a v2 (retired) mechanism** — only relevant when CLI engine detection selected v2 (old store only); v3 does not read `allowedTools` from the agent definition at all.
 - If `~/.kiro/settings/permissions.yaml` was modified, immediately ask the user whether to also update the source seed at `providers/kiro/settings/permissions.yaml` (it is written only when the deployed copy is absent, so this is the only way a change reaches future deployments). Do not bury this as a passive reminder.
-- NEVER propose a `permissions.yaml` `capability:` value that is not either `all` (the only confirmed value) or supplied directly by the user with a source they can point to. The full vocabulary is unconfirmed in this repo's read-only files — see the REVISIT note under Step 4's "CLI mode suggestions — v3 (current)." Guessing a value risks a silent no-op or a broken permissions file, since v3 is known to fail silently on malformed config shapes.
+- Never propose a `permissions.yaml` `capability:` value that is not either `all` (the only confirmed value) or supplied directly by the user with a source they can point to. The full vocabulary is unconfirmed in this repo's read-only files — see the REVISIT note under Step 4's "CLI mode suggestions — v3 (current)." Guessing a value risks a silent no-op or a broken permissions file, since v3 is known to fail silently on malformed config shapes.
 - When operating in CLI mode — v3 (current), always state plainly that a seeded `capability: all` / `effect: allow` rule means there is nothing currently being prompted — frame the work as tightening/hardening, not as "reducing permission prompts," so the user is not surprised when a narrower rule reintroduces prompts for anything it does not cover.
 - Limit session analysis to recent sessions (last 20 per workspace, max 10 workspaces, or last 30 days) to keep execution time reasonable. Cap total session files at 100.
 - Degrade gracefully if session files cannot be parsed (format changed, file corrupted, etc.). Report the count of failed files and continue with available data: "Could not parse N of M session files. Suggestions are based on M-N successfully parsed sessions."
