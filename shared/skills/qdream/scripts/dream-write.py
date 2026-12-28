@@ -7940,6 +7940,32 @@ def _selftest_case(item):
         return name, ["case raised %s: %s" % (type(e).__name__, e)]
 
 
+def _temp_refuses_links():
+    """True when the system temp folder cannot create a new file through a folder link. Seen on Windows for
+    processes the Claude desktop app starts: under AppData, O_EXCL through a link reports "file exists" for a
+    file that does not, so atomic_write fails there while the real memory link, outside AppData, works."""
+    tmp = Path(tempfile.mkdtemp(prefix="dw-probe-"))
+    try:
+        (tmp / "real").mkdir()
+        try:
+            os.symlink(str(tmp / "real"), str(tmp / "link"), target_is_directory=True)
+        except OSError:
+            return False  # no link rights: the link cases say so themselves
+        try:
+            os.close(os.open(str(tmp / "link" / "new"), os.O_WRONLY | os.O_CREAT | os.O_EXCL))
+        except FileExistsError:
+            return True
+        return False
+    finally:
+        ds._rm_tree(tmp)
+
+
+def _links(case_dir):
+    """True when the case sets up a link."""
+    spec = json.loads(dm.read_text(Path(case_dir) / "case.json"))
+    return any(s.get("link") for s in spec.get("setup", []) + spec.get("steps", []))
+
+
 def run_selftest(scratch=None, fixdir=None, required=None, jobs=None, only=None,
                  list_only=False):
     fixdir = Path(fixdir) if fixdir is not None else HERE / "fixtures" / "dream-write"
@@ -7947,6 +7973,17 @@ def run_selftest(scratch=None, fixdir=None, required=None, jobs=None, only=None,
     cases, code = ds._selftest_names(fixdir, only, list_only, required)
     if code is not None:
         return code
+    own_scratch, linked = None, set()
+    if scratch is None:
+        linked = {n for n in cases if _links(fixdir / n)}
+    if linked and _temp_refuses_links():
+        # Only the link cases move: the resolver never creates a store for a folder under ~/.agent-playbook,
+        # so the store-creating cases must stay in the temp folder.
+        base = Path.home() / ".agent-playbook" / "scratch"
+        base.mkdir(parents=True, exist_ok=True)
+        own_scratch = tempfile.mkdtemp(prefix="dream-write-selftest-", dir=str(base))
+        print("NOTE: the temp folder refuses new files through a link; %d link case(s) use %s"
+              % (len(linked), own_scratch))
     if scratch is not None:
         Path(scratch).mkdir(parents=True, exist_ok=True)
     cfg_dir = Path(tempfile.mkdtemp(prefix="dw-gitcfg-", dir=scratch))
@@ -7974,7 +8011,8 @@ def run_selftest(scratch=None, fixdir=None, required=None, jobs=None, only=None,
                 if req not in cases:
                     print("FAIL %s: fixture missing" % req)
                     failed += 1
-        items = [(n, str(fixdir / n), scratch, str(frozen), str(cache)) for n in cases]
+        items = [(n, str(fixdir / n), own_scratch if own_scratch and n in linked else scratch,
+                  str(frozen), str(cache)) for n in cases]
         failed += ds._selftest_report(ds._selftest_map(_selftest_case, items,
                                                        4 if jobs is None else jobs))
     finally:
@@ -7984,6 +8022,8 @@ def run_selftest(scratch=None, fixdir=None, required=None, jobs=None, only=None,
             else:
                 os.environ[k] = v
         ds._rm_tree(cfg_dir)
+        if own_scratch is not None:
+            ds._rm_tree(own_scratch)
     print("selftest: %d case(s), %d failed" % (len(cases), failed))
     return 1 if failed else 0
 
