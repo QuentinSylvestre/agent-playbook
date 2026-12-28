@@ -141,7 +141,7 @@ The following git commands are forbidden **except where a documented exception e
 - No emojis.
 - Write for a cold reader — no shorthand, back-references, or session-context assumed.
 - Plain text for prose. Markdown only where it measurably aids scanning. A 3-item enumeration is a sentence, not a list. In produced documents, follow the document's own conventions.
-- Short sentences. One idea per sentence. Active voice. Plain words over jargon. Use the project's own term for a concept, never a synonym.
+- Write to be understood on the first read. Keep paragraphs short, with one topic each. Use active voice and plain words, and join related ideas so the reasoning is visible. Use the project's own term for a concept, never a synonym.
 - Open with the substance, state each point once at its real weight, and stop when it is said. Trust the reader. Domain hedges in legal, medical, and scientific text carry meaning and survive unchanged.
 
 ## Continuous Improvement
