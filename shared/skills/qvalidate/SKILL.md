@@ -105,7 +105,7 @@ The lifecycle skills invoke the validator at these named sites. Each site lists 
 |---|---|
 | `/qclose` Step 2 Pass 1 (documentation gaps) | `doc-updates` |
 | `/qdev` Step 1 & 4 (parallel-group / atomicity guards) | `parallel-symmetry`, `commit-pairing` (the Step 1/4 atomicity carve-out in `## Failure semantics` applies) |
-| `/qdev` Step 7 (post-phase checkbox reconciliation) | `phase-count` (with the sub-agent's `exit_criteria_ticked` as K) |
+| `/qdev` Step 7 (post-phase checkbox reconciliation) | `phase-count` (with the phase record's `exit_criteria_ticked` as K) |
 | `/qdev` Step 8 (auto-continue gate) | a qvalidate FAIL is a stop condition |
 | `/qreview` Exit-criteria integrity | `phase-count` (via the spawn brief's `exit_criteria_ticked`) |
 | `/qclose` Step 1 (archival readiness — mechanics only) | `status-grammar`, `completeness` |

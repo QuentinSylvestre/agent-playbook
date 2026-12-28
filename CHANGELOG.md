@@ -36,6 +36,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- `/qdev` implements every phase, and fixes review findings, in the session itself at every tier. It no
+  longer starts implementation agents, so phases annotated `[P:N]` run one at a time. Per-phase
+  and final reviews still go to fresh agents.
+- `/qconfig-sync` can be started by the agent, not only typed by the user.
 - `/qdev` runs the tests that cover a phase's changes, and the full CI test command once at the final
   review. Migrations, security gates and hard-to-reproduce bugs keep as much checking as they need.
 - `/qreview` at Light and Standard effort sends a disputed High or Medium finding to one fresh

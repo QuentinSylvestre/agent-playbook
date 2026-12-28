@@ -61,7 +61,7 @@ Use the applicable subset below. Check claims against the actual artifacts.
 - **Risk** — Inspect credible security, concurrency and behavioral failure paths.
 - **External readiness** — Identify infrastructure and migration prerequisites, operators, environment order, rollback, cutover validation and deferred cleanup.
 - **Cost impact** — Flag material one-off and recurring costs, including agent calls. Check approval where required.
-- **Exit-criteria integrity** — For Standard/Major implementation check evidence for every tick, flag satisfied unticked items, and run `qvalidate` with `--phase N --expect-ticked <implementer's exit_criteria_ticked>`. When Step 7 transcription is pending, audit the named criteria against the diff now and run the count only after the ticks are written. A count mismatch then is High. Compare checkbox deltas with the code commit and follow `shared/skills/qvalidate/SKILL.md § Failure semantics`.
+- **Exit-criteria integrity** — For Standard/Major implementation check evidence for every tick, flag satisfied unticked items, and run `qvalidate` with `--phase N --expect-ticked <exit_criteria_ticked>`. When the caller marks the count check pending, audit the named criteria against the diff now and run the count only after the ticks are written. A count mismatch then is High. Compare checkbox deltas with the code commit and follow `shared/skills/qvalidate/SKILL.md § Failure semantics`.
 - **Proportionality / Leanness** — In instructions and plans flag redundant guidance and unnecessary prescriptions. Preserve authorization, behavioral contracts, data integrity and non-obvious procedures.
 
 ## 6) Verdict rubrics
@@ -98,7 +98,7 @@ The caller passes any stated delivery stage and its source (project file, human-
 
 ### Health derivation
 
-The orchestrator recomputes health from current merged resolutions at each phase log, continuation or parallel-group gate, final synthesis and informational plan-review return. An unresolved High gives Red. Otherwise an unresolved Medium gives Yellow. All other cases give Green. A case-sensitive leading token `Fixed` or `User: accepted` marks a finding resolved, irrespective of separator punctuation. All other values remain open, including blank, escalated and pending user decision. An unrecognized value also raises a Medium-floor finding. Relabel legacy vocabulary without treating it as a High governance violation. Reviewers report systemic concerns as findings with severity.
+The orchestrator recomputes health from current merged resolutions at each phase log, continuation gate, final synthesis and informational plan-review return. An unresolved High gives Red. Otherwise an unresolved Medium gives Yellow. All other cases give Green. A case-sensitive leading token `Fixed` or `User: accepted` marks a finding resolved, irrespective of separator punctuation. All other values remain open, including blank, escalated and pending user decision. An unrecognized value also raises a Medium-floor finding. Relabel legacy vocabulary without treating it as a High governance violation. Reviewers report systemic concerns as findings with severity.
 
 ## 7) Subset declaration per call site
 
@@ -175,7 +175,7 @@ Return findings only. If nothing remains after exclusions, report “no changes 
 
 ## 16) Cold read (plan targets)
 
-**Standard and Major plans only**, once, on the plan text as it stands when the caller's review loop ends. It tests whether the plan stands alone for the fresh implementer `/qdev` will give it to. Every persona can read the repository and so can fill a gap in the plan without noticing; this reader is told to read nothing but the plan.
+**Standard and Major plans only**, once, on the plan text as it stands when the caller's review loop ends. It tests whether the plan stands alone for whoever implements it, often a later session. Every persona can read the repository and so can fill a gap in the plan without noticing; this reader is told to read nothing but the plan.
 
 The cold reader is one fresh sub-agent and is not a persona: it does not count toward a persona minimum or toward fan-out, and the Spawn brief contract does not apply to it. Write a copy of the plan holding only its header, Intent and planning sections (no Review Log, Progress Tracker, implementation notes or Harness section) to the session scratchpad, and send this brief with the Severity anchors and Scoring discipline appended verbatim:
 

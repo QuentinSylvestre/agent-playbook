@@ -102,7 +102,7 @@ If the change under test touches destructive operations (delete, publish, send, 
 
 Some surfaces are permitted to act on the real world but cannot be driven *safely and repeatably by an arbitrary fresh agent* — every exercise writes a permanent artifact to the user's live data store, spends money, sends an external message, or can run an ungated shell command. (Distinct from `## Destructive-path guard`, which bars irreversible destructive operations outright; this branch governs side effects the user has sanctioned.)
 
-On such a surface `/qqa` cannot be dispatched as an independent read-only step. Do not resolve that by folding verification into the implementation brief and moving on: that makes the implementer its own evaluator, which `shared/AGENTS.md § Multi-Agent Coordination` rules out ("use a reviewer independent of the author"). Name the tension, then split the work:
+On such a surface `/qqa` cannot be dispatched as an independent read-only step. Do not resolve that by folding verification into the implementation work and moving on: that makes the implementer its own evaluator, which `shared/AGENTS.md § Multi-Agent Coordination` rules out ("use a reviewer independent of the author"). Name the tension, then split the work:
 
 - The **implementer** drives the surface — it already holds the context and the user's consent for the side effects — and captures evidence per `## Verdict report format`: run log, artifacts created, commands executed, state before and after.
 - A **separate reviewer** audits those artifacts against the claim without re-running the surface. Its judgment is the `/qqa` verdict; the implementer's run is evidence, not a verdict.

@@ -147,7 +147,7 @@ phase would block progress on the others. Generic justifications ("this
 is infrastructure", "needed before features") are insufficient — `/qplan`
 Step 4 reviewers should flag them as findings (Medium severity floor).
 
-**Parallel phase annotation**: When phases have non-overlapping file scopes and no dependency ordering, annotate with `[P:N]` in the phase heading. See `## Parallel Phase Annotation` for syntax and rules.
+**Parallel phase annotation**: When phases have non-overlapping file scopes and no dependency ordering, you may annotate them with `[P:N]` in the phase heading. See `## Parallel Phase Annotation` for syntax and rules.
 
 ### Phase 1: <Name>
 **Goal**: <phase goal>
@@ -229,7 +229,7 @@ Some documents are legitimately updated outside any phase's edited files — e.g
 
 Includes all Standard sections (with Intent section and renumbered §1-§9), plus these additional sections inserted after the Progress Tracker (inherited from Standard), after "Documentation Updates" (§8) and before "Implementation Divergences from Plan" (§9). The Standard Progress Tracker uses a simple phase table; Major extends it with the `[P]` intra-phase parallel marker (already present in the Standard template) and adds:
 
-**Parallel phase annotation**: When phases have non-overlapping file scopes and no dependency ordering, annotate with `[P:N]` in the phase heading. See `## Parallel Phase Annotation` for syntax and rules.
+**Parallel phase annotation**: When phases have non-overlapping file scopes and no dependency ordering, you may annotate them with `[P:N]` in the phase heading. See `## Parallel Phase Annotation` for syntax and rules.
 
 ```markdown
 ## Dependency Graph
@@ -293,7 +293,7 @@ are present, the check does not fire.
 
 ## Parallel Phase Annotation
 
-Phases that are eligible for parallel dispatch by `/qdev` are annotated with `[P:N]` in the phase heading. For groups of 3+ phases, use transitive pairwise annotations.
+Phases that do not depend on each other are annotated with `[P:N]` in the phase heading. `/qdev` still runs them one at a time. For groups of 3+ phases, use transitive pairwise annotations.
 
 Example (2 phases):
 ```
@@ -310,16 +310,15 @@ Example (3 phases):
 
 **Rules**:
 - Symmetric: every phase in a parallel group annotates all its partners
-- Eligibility, not requirement: if a partner phase is already complete, the remaining phase executes solo (normal sequential)
 - Put phases in a parallel group only when their file scopes do not overlap (no file appears in more than one group member's changes)
-- **Compiled languages**: file-scope disjointness is not sufficient — parallel phases must also target different compilation units (Go packages, Python modules/packages, Java modules, Rust crates). Two files in the same Go package or Rust crate may have disjoint file lists but share a compilation dependency; a broken intermediate state in one phase will break the other agent's build or test run.
+- **Compiled languages**: file-scope disjointness is not sufficient — parallel phases must also target different compilation units (Go packages, Python modules/packages, Java modules, Rust crates). Two files in the same Go package or Rust crate may have disjoint file lists but share a compilation dependency; a broken intermediate state in one phase breaks the other's build or test run.
 - **Runtime resources**: phases that share runtime resources (a DuckDB lock, the git index, a bound socket, the npm cache) are ineligible for `[P:N]` even when file scopes are disjoint.
-- `/qplan` SHOULD annotate phases as `[P:N]` when dependency analysis confirms independence (advisory, not mandatory on every invocation)
-- `/qdev` detects the annotation and forms parallel dispatch groups (see `/qdev` Step 1)
-- Light/inline plans do not use this annotation (no sub-agent spawn)
+- `/qplan` MAY annotate phases as `[P:N]` when dependency analysis confirms independence. It tells the user which phases could go to separate sessions or be reordered
+- `/qdev` runs the group's phases one at a time, in phase-number order (see `/qdev` Step 1)
+- Light/inline plans do not use this annotation
 - Detection regex: `\[P:[\d,]+\]` (colon and closing bracket required; the same match as the extraction regex, so free text such as `[P:3 note ...]` in a heading is not an annotation). Extraction regex: `\[P:([\d,]+)\]`
 
-**Relationship to the Progress Tracker's `[P]` marker**: The Progress Tracker's `[P]` marks tasks *within* a phase as concurrent. The heading-level `[P:N]` marks *phases* as concurrent with each other. They are orthogonal and may coexist. The colon in `[P:` disambiguates from the intra-phase `[P]` marker.
+**Relationship to the Progress Tracker's `[P]` marker**: The Progress Tracker's `[P]` marks tasks *within* a phase as concurrent. The heading-level `[P:N]` marks *phases* as independent of each other. They are orthogonal and may coexist. The colon in `[P:` disambiguates from the intra-phase `[P]` marker.
 
 ---
 
@@ -336,7 +335,7 @@ Phases with self-contained runtime surfaces are annotated with `[QA]` in the pha
 
 Example headings:
 - `### Phase 1: Add REST endpoint [QA]` — standalone API, testable via curl
-- `### Phase 2: Build CLI tool [QA] [P:3]` — standalone CLI, parallel with Phase 3
+- `### Phase 2: Build CLI tool [QA] [P:3]` — standalone CLI, independent of Phase 3
 - `### Phase 3: Integrate UI with Phase 1 API` — depends on Phase 1, no `[QA]`
 
 ---

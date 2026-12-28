@@ -73,7 +73,7 @@ lockstep-extension rule below):
 
 1. `shared/skills/qplan/TEMPLATES.md § Doc & Test Guidelines` — canonical text and consumer documentation.
 2. `shared/skills/qplan/SKILL.md` Step 2 — bootstrap-and-confirm flow + durable-update rule.
-3. `shared/skills/qdev/SKILL.md` Step 4 sub-agent brief — names this subsection in the governance-file reading instruction.
+3. `shared/skills/qdev/SKILL.md` Step 4 — tells the session to follow this section.
 4. `shared/skills/qdev/SKILL.md` Step 9 review-scope item — verifies compliance.
 5. `shared/skills/qreview/SKILL.md` § Standards union, `Documentation` standard — full verification text.
 6. `shared/AGENTS.md` § Code Quality — pointer bullets to this section.
