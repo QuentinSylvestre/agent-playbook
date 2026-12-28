@@ -1213,7 +1213,8 @@ def _scan_fingerprint(root):
             for e in it:
                 if e.name.startswith("."):
                     continue
-                st = e.stat()
+                # Not e.stat(): on Windows a listing can hold an old folder time, which looks like a change.
+                st = os.stat(os.path.join(r, e.name))
                 if not stat.S_ISDIR(st.st_mode):
                     sig.append((e.name,))
                     continue
