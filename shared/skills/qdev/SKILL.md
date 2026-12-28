@@ -67,6 +67,8 @@ Implement the phase's agreed behavior, verify its exit criteria and record diver
 
 **Test-writing nudges**: include these in executable-code briefs and apply them in-session. Target one to three plausible failures using asymmetric inputs or both sides of a boundary. Assert observable behavior using expected values from the spec or an independent derivation. Use structured inputs that reach the intended path. Negative checks need a positive control, and acceptance tests must fail on earlier behavior for the intended reason. List any mutated guards and their results in `tests.detail`. Justify changed expectations with the spec; otherwise preserve the test and escalate the divergence. Fix flakiness at its cause. Document the capability behind a skip, evidence for a timeout increase, or coverage lost by deleting a test.
 
+**Test runs**: per phase, run the tests that cover what changed, in the repo's CI environment. Run the repo's full CI test command once, at Step 9, and earlier only for an exit criterion that names it. Do not re-run a passing check unless the code it covers changed or a step here requires it, because repeats add waiting time and no evidence. For migrations, security gates and hard-to-reproduce bugs, check as much as the risk needs. Project test instructions take precedence. Include this in every implementation and fix brief.
+
 **Sub-agent return transport format**: require a fenced JSON block with the fields below, then `## Change description` and the paragraph Step 7 records verbatim. A malformed or incomplete required return blocks the phase pending re-spawn.
 
 **Sub-agent structured fields** (all required in the JSON block, except the one marked optional):
@@ -82,7 +84,7 @@ Implement the phase's agreed behavior, verify its exit criteria and record diver
 
 **Interruption and recovery**: for a missing return, unfinished edits or an unpaired code commit, use `shared/skills/qdev/recovery.md`. A results-only phase returns an empty `commit_sha` and Step 7 records `(code: none)`.
 
-**Exit-criteria ticking (Standard/Major only)**: tick each verified criterion as it is satisfied. Cite the user turn for `User acceptance:`. For a criterion requiring a push, wait for green CI or record each failed job and its cause. Use the repo's full CI test command and environment for a test criterion, subject to project test instructions. If an agent returned verified criteria for transcription, apply its ticks in the same turn at Step 7. Light uses narrative verification; incidental checkboxes do not create a Step 8 hard gate.
+**Exit-criteria ticking (Standard/Major only)**: tick each verified criterion as it is satisfied. Cite the user turn for `User acceptance:`. For a criterion requiring a push, wait for green CI or record each failed job and its cause. If an agent returned verified criteria for transcription, apply its ticks in the same turn at Step 7. Light uses narrative verification; incidental checkboxes do not create a Step 8 hard gate.
 
 **Parallel execution flow**: parallel agents report satisfied criteria and changed paths without editing the project file or committing. Apply the Multi-agent execution reference.
 
@@ -104,7 +106,7 @@ Pass the Verification section. For each surface type, request the exit criterion
 
 Use merged Step 5 findings and Step 5b QA failures. Derive severity and health under qreview; only the user may accept a finding.
 
-1. **Auto-fix or escalate**. Fix clear, in-scope issues at any severity. Escalate trade-offs, disputed findings, unsupported changes to test expectations, any weakening of an approved decision or criterion, and decisions the plan left open. Present the finding, its evidence, and the observable effect of each option. Report unrelated issues without repairing them.
+1. **Auto-fix or escalate**. Fix clear, in-scope issues at any severity. Send a High or Medium finding you believe is wrong through qreview's Verification phase first. Escalate trade-offs, disputed Low findings, High or Medium findings it did not refute, unsupported changes to test expectations, any weakening of an approved decision or criterion, and decisions the plan left open. Present the finding, its evidence, and the observable effect of each option. Report unrelated issues without repairing them.
 2. **Apply fixes**. For Standard/Major re-spawn the implementation agent with its Step 4 contract and the merged findings. Light/inline fixes run in-session. Trace every consumer of a changed shared value; verify a proposed root cause against the observed symptom. Justify every changed test expectation.
 3. **Re-review** the updated code with the original reviewer roles. For a fix touching a security, leakage-detection or input-validation gate, raise the re-review to full effort. Follow qreview’s unavailability gate on missing coverage. **Low-only short-circuit**: if all findings were Low and all fixes purely mechanical, log why cycle 2 was skipped. For governance-only changes, clarifications that add no rule or behavior qualify. Review every behavior change.
 4. **Cycle cap and regression escape**. Default to two cycles. If cycle 2 introduces a new High, stop with the previous accepted commit, regression evidence and new SHA for the user’s decision. Never roll back or silently patch the commit.
@@ -180,6 +182,8 @@ Always run a fresh independent final review, including on a previously completed
 
 Supply the full change range and project file. Review across phase boundaries: trace changed producer/consumer contracts through normal entry points, look for unmet acceptance criteria or gaps in tests and documentation against the project's `## Doc & Test Guidelines` (honor waivers), and verify prior findings against their fixes. Inspect the work of phases whose review was deferred in full. Use phase verification evidence to focus effort on integration, uncovered behavior and regressions. Check outstanding criteria below before declaring completion.
 
+Run the repo's full CI test command after the auto-fix loop closes and before Step 9b. A passing full run from an earlier phase counts if no code it covers changed since. Repeat it only if a later fix changes such code. A failure is a finding of at least Medium and enters the auto-fix loop. Escalate a failure that predates the plan, and a command that cannot run here, with what you tried. Skip it when the plan changed nothing the command covers.
+
 Use qreview’s output contract, merge findings and apply Step 6’s fix/escalate rule. Derive health from current resolution states.
 
 #### Legacy REVISIT marker resolution
@@ -217,6 +221,7 @@ Overall implementation health: Green/Yellow/Red.
 Personas: <list of personas used>.
 N findings (X High, Y Medium, Z Low).
 QA verification: PASS/FAIL/BLOCKED/SKIP (N surfaces verified, M probes executed).
+Full CI: `<command>` -- pass/fail/not_run (<reason>).
 
 #### Test execution summary
 

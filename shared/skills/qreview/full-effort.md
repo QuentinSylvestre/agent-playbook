@@ -1,6 +1,6 @@
 # /qreview — Full effort
 
-<!-- Read from shared/skills/qreview/SKILL.md when a review runs at Full effort: § Spawn brief contract (brief additions), § Verification phase and § Completeness critic. -->
+<!-- Read from shared/skills/qreview/SKILL.md when a review runs at Full effort: § Spawn brief contract (brief additions), § Verification phase and § Completeness critic. The Verification phase section also serves a disputed finding at Light and Standard effort. -->
 
 ## Brief additions
 
