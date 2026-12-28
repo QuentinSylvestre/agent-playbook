@@ -69,6 +69,8 @@ copy-file	~/.kiro/AUTHORING.md	shared/AUTHORING.md	kiro-always
 # AGENTS.md, memory): kiro-cli caps declared resources at 32 files and 99,000 characters,
 # 50,000 per file, and a duplicate copy used up that budget (kiro-guidelines.md).
 template-file	~/.kiro/agents/kiro_default.md	providers/kiro/agents/kiro_default.md	kiro-always
+# The git guard's hook. Kiro skips a hook file that is a link, so this is a rendered copy.
+template-file	~/.kiro/hooks/playbook-git-guard.json	providers/kiro/hooks/playbook-git-guard.json	kiro-always
 # The read-only child for the /qdream sweep. It has no placeholder, so it is a plain
 # copy. Kiro exposes it as the tool subagent_qdream_child (providers/kiro/skills/qdream).
 copy-file	~/.kiro/agents/qdream_child.md	providers/kiro/agents/qdream_child.md	kiro-always

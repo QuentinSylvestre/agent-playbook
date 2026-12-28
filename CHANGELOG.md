@@ -8,6 +8,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Git guard: `shared/hooks/git-guard.py` refuses `git reset`, `commit --amend`, `commit -a`, `revert`
+  and whole-tree `add`, `stash`, `restore` and `checkout` before the shell runs them. Setup offers it
+  for Claude Code and Codex, and writes its hook file for Kiro.
 - Store scratch folder: `store-resolver.py scratch` creates a gitignored `scratch/<name>` in the
   workspace store, or `~/.agent-playbook/scratch/<name>` for a folder with no store.
 - Automatic cleanup: `/qclose` deletes a plan's scratch folder, and `/qconfig-sync` deletes
@@ -33,6 +36,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- `/qdev` runs the tests that cover a phase's changes, and the full CI test command once at the final
+  review. Migrations, security gates and hard-to-reproduce bugs keep as much checking as they need.
+- `/qreview` at Light and Standard effort sends a disputed High or Medium finding to one fresh
+  verifier before `/qdev` escalates it.
+- Skills state their rules as plain sentences instead of capitals, and `shared/AUTHORING.md` asks
+  for a reason with each rule.
+- The word ceiling on `shared/AGENTS.md` is 5,000, down from 6,500.
 - `/qexplain` replaces `/qexplain-change`. It explains repository snapshots, changes and
   scenarios across repositories, confirms the destination and includes applicable content
   automatically. Interactive diagrams share source evidence and stable comparison views.

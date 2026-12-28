@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """codex-entries.py -- report, add and remove the playbook's entries in Codex's user configuration.
 
-Two groups, each read from the user's ~/.codex/:
+Three groups, each read from the user's ~/.codex/:
   fallback     config.toml top-level `project_doc_fallback_filenames = ["CLAUDE.md"]`: Codex then reads a
                folder's CLAUDE.md where that folder has no AGENTS.md. Missing: INFO.
   memory-hook  hooks.json SessionStart hook running ~/.codex/memory-load-hook.ps1 --harness codex, which puts
@@ -11,9 +11,11 @@ Two groups, each read from the user's ~/.codex/:
                was approved once in the interactive TUI, which wrote a `[hooks.state.'<hooks.json>:
                session_start:<group>:<hook>']` table holding `trusted_hash`). This script cannot check the
                hash, only that the table exists.
+  git-guard    hooks.json PreToolUse hook running shared/hooks/git-guard.py on each shell command. Missing: INFO.
+               Present but not approved: WARN, as above.
 
 Usage:
-  codex-entries.py check [--home DIR]   Report both groups. Read-only. /qconfig-sync Step 3 runs this.
+  codex-entries.py check [--home DIR]   Report the groups. Read-only. /qconfig-sync Step 3 runs this.
   codex-entries.py offer --home DIR     Ask once per missing group, then add the accepted ones. Setup runs this
                                         at a terminal. Writes nothing without a person.
   codex-entries.py remove --home DIR    Remove the playbook's entries. Setup's uninstall runs this.
@@ -23,10 +25,11 @@ check prints one tab-separated line per group, OK|INFO|WARN|SKIP <TAB> group <TA
 from the files. A home where setup did not deploy ~/.codex/memory-load-hook.ps1 reports SKIP. Exit 0 whatever
 is found; 2 on a usage error or when the venv is missing.
 
-offer works on Windows only (the hook command is a PowerShell launcher). It writes the TOML key as the
+offer asks about every group on Windows, and elsewhere about the git guard only (the memory hook's command is
+a PowerShell launcher). It writes the TOML key as the
 file's first line, the one place that is always top level, with a comment marking it as setup's; every
 other byte of the file is kept, and a key that already holds any value is left alone. It appends one
-SessionStart group to hooks.json and keeps every other hook. Each write takes a backup
+group per hook to hooks.json and keeps every other hook. Each write takes a backup
 (`<file>.bak-playbook-<time>`), is atomic, and is refused when the file changed while it ran, does not
 parse, or is a link to a missing file. remove takes out only the marked key line and the hook command this
 script writes; a key the user wrote stays, and a hooks.json left empty is deleted.
@@ -37,14 +40,17 @@ nor removed, and check reports that.
 
 import argparse
 import contextlib
+import copy
 import io
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 try:
@@ -82,9 +88,13 @@ KEY = "project_doc_fallback_filenames"
 KEY_LINE = '%s = ["CLAUDE.md"]  # added by agent-playbook setup' % KEY
 LAUNCHER = "memory-load-hook.ps1"
 HOOK_MARK = "memory-load-hook"
-OURS_RE = re.compile(r"\.codex[\\/]memory-load-hook\.ps1(?=$|[\"'\s])")
+OURS_RE = {"SessionStart": re.compile(r"\.codex[\\/]memory-load-hook\.ps1(?=$|[\"'\s])"),
+           "PreToolUse": re.compile(r"\.venv-agent-playbook[\\/].*[\\/]shared[\\/]hooks[\\/]git-guard\.py(?=$|[\"'\s])")}
+TRUST_NAME = {"SessionStart": "session_start", "PreToolUse": "pre_tool_use"}
 TRUST_RE = re.compile(r"""^\s*\[\s*hooks\.state\.(['"])(?P<key>.*?)\1\s*\]""")
 HOOK_TIMEOUT = 30
+GUARD_TIMEOUT = 10
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 README = "providers/codex/governance-wiring.md"
 
 
@@ -138,32 +148,53 @@ def hook_command(home):
     return 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%s/.codex/%s" --harness codex' % (home, LAUNCHER)
 
 
-def session_groups(data):
+def guard_command():
+    """deploy_model.py's command, so Codex and Kiro run the guard the same way."""
+    path = os.path.join(REPO, "shared", "skills", "qconfig-sync", "scripts", "deploy_model.py")
+    mod = types.ModuleType("deploy_model")
+    mod.__file__ = path
+    with open(path, "rb") as handle:  # compiled from source: the import loader would run a matching .pyc
+        exec(compile(handle.read(), path, "exec", dont_inherit=True), mod.__dict__)
+    return mod.guard_command(REPO)
+
+
+def event_groups(data, event):
     hooks = data.get("hooks") if isinstance(data, dict) else None
-    groups = hooks.get("SessionStart") if isinstance(hooks, dict) else None
+    groups = hooks.get(event) if isinstance(hooks, dict) else None
     return groups if isinstance(groups, list) else []
 
 
-def hook_position(data):
-    """-> (group index, hook index) of the first SessionStart hook naming the launcher, or None."""
-    for g, group in enumerate(session_groups(data)):
+def hook_position(data, event="SessionStart"):
+    """-> (group index, hook index) of the first playbook hook of the event, or None."""
+    for g, group in enumerate(event_groups(data, event)):
         inner = group.get("hooks") if isinstance(group, dict) else None
         for h, hook in enumerate(inner if isinstance(inner, list) else []):
             command = hook.get("command") if isinstance(hook, dict) else None
-            if isinstance(command, str) and HOOK_MARK in command:
+            if isinstance(command, str) and (HOOK_MARK in command if event == "SessionStart"
+                                             else OURS_RE[event].search(command)):
                 return g, h
     return None
 
 
-def trusted(config_text, hooks_path, position):
+def guard_state(data):
+    """-> 'ours', 'stale' (it points at another playbook folder, so it may never run) or None."""
+    position = hook_position(data, "PreToolUse")
+    if position is None:
+        return None
+    hook = event_groups(data, "PreToolUse")[position[0]]["hooks"][position[1]]
+    return "ours" if hook["command"] == guard_command() else "stale"
+
+
+def trusted(config_text, hooks_path, position, event="SessionStart"):
     """True when config.toml holds a hooks.state table for this hook's position in hooks.json."""
-    want = "%s:session_start:%d:%d" % (os.path.normcase(os.path.normpath(str(hooks_path))), position[0], position[1])
+    name = ":%s:" % TRUST_NAME[event]
+    want = "%s%s%d:%d" % (os.path.normcase(os.path.normpath(str(hooks_path))), name, position[0], position[1])
     for line in config_text.splitlines():
         m = TRUST_RE.match(line)
         if not m:
             continue
         key = m.group("key").replace("\\\\", "\\") if m.group(1) == '"' else m.group("key")
-        head, sep, tail = key.rpartition(":session_start:")
+        head, sep, tail = key.rpartition(name)
         if sep and os.path.normcase(os.path.normpath(head)) + sep + tail == want:
             return True
     return False
@@ -224,6 +255,7 @@ def check(home):
             state, "INFO\tfallback\tnot set, so Codex ignores CLAUDE.md -- %s (%s)" % (how, README)))
     if s["hooks_problem"]:
         print("WARN\tmemory-hook\thooks.json %s -- fix the file" % s["hooks_problem"])
+        print("WARN\tgit-guard\thooks.json %s -- fix the file" % s["hooks_problem"])
         return 0
     position = hook_position(s["hooks"])
     if position is None:
@@ -237,6 +269,16 @@ def check(home):
               "and approve the hook it lists for review")
     else:
         print("OK\tmemory-hook\tpresent and approved")
+    position = hook_position(s["hooks"], "PreToolUse")
+    if position is None:
+        print("INFO\tgit-guard\tnot set -- run setup at a terminal to add it (%s)" % README)
+    elif guard_state(s["hooks"]) == "stale":
+        print("WARN\tgit-guard\tpoints at another playbook folder -- run setup at a terminal to update it")
+    elif not trusted(s["config_text"], hooks_path, position, "PreToolUse"):
+        print("WARN\tgit-guard\tpresent but not approved, so Codex skips it -- start codex in a terminal once "
+              "and approve the hook it lists for review")
+    else:
+        print("OK\tgit-guard\tpresent and approved")
     return 0
 
 
@@ -301,22 +343,29 @@ def without_key(raw):
     return None
 
 
-def with_hook(data, home):
+def with_hook(data, home, event="SessionStart"):
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise Refused("its hooks key is not an object")
-    groups = hooks.setdefault("SessionStart", [])
+    groups = hooks.setdefault(event, [])
     if not isinstance(groups, list):
-        raise Refused("its SessionStart hooks are not a list")
-    groups.append({"hooks": [{"type": "command", "command": hook_command(home), "timeout": HOOK_TIMEOUT}]})
+        raise Refused("its %s hooks are not a list" % event)
+    if guard_state(data) == "stale" and event == "PreToolUse":
+        g, h = hook_position(data, event)
+        groups[g]["hooks"][h]["command"] = guard_command()
+    elif event == "PreToolUse":
+        groups.append({"matcher": "Bash",
+                       "hooks": [{"type": "command", "command": guard_command(), "timeout": GUARD_TIMEOUT}]})
+    else:
+        groups.append({"hooks": [{"type": "command", "command": hook_command(home), "timeout": HOOK_TIMEOUT}]})
     return data
 
 
-def strip_hook(data):
-    """Remove the playbook's SessionStart hooks. -> (changed, moved): moved is True when another
-    SessionStart hook changed position, which Codex's approval record is keyed by."""
+def strip_hook(data, event="SessionStart"):
+    """Remove the playbook's hooks of one event. -> (changed, moved): moved is True when another
+    hook of that event changed position, which Codex's approval record is keyed by."""
     hooks = data.get("hooks")
-    groups = hooks.get("SessionStart") if isinstance(hooks, dict) else None
+    groups = hooks.get(event) if isinstance(hooks, dict) else None
     if not isinstance(groups, list):
         return False, False
     changed, moved, kept_groups = False, False, []
@@ -327,19 +376,19 @@ def strip_hook(data):
             kept_groups.append(group)
             continue
         kept = [h for h in inner if not (isinstance(h, dict) and isinstance(h.get("command"), str)
-                                         and OURS_RE.search(h["command"]))]
+                                         and OURS_RE[event].search(h["command"]))]
         if len(kept) != len(inner):
             moved = moved or any(inner.index(h) != k for k, h in enumerate(kept))
             changed = True
             group["hooks"] = kept
-        elif changed and kept:
+        elif changed and kept and len(kept_groups) != groups.index(group):
             moved = True
-        if kept:
+        if kept or len(kept) == len(inner):  # a group the user left empty keeps its place
             kept_groups.append(group)
     if kept_groups:
-        hooks["SessionStart"] = kept_groups
+        hooks[event] = kept_groups
     else:
-        del hooks["SessionStart"]
+        del hooks[event]
     if not hooks:
         del data["hooks"]
     return changed, moved
@@ -358,27 +407,33 @@ def json_bytes(data, raw=None):
 def offer(home, ask=None, tty=None):
     """Interactive merge. `ask` and `tty` exist for the selftest."""
     if not IS_WINDOWS:
-        print("  NOTE: add the Codex entries by hand on this platform: see %s" % README)
-        return 0
+        print("  NOTE: add the other Codex entries by hand on this platform: see %s" % README)
     if tty is None:
         tty = sys.stdin.isatty() and sys.stdout.isatty()
     if not tty:
-        print("  NOTE: this terminal cannot prompt, so the Codex configuration was not changed. Run setup.ps1 "
-              "from PowerShell to add the Codex entries, or see %s." % README)
+        print("  NOTE: this terminal cannot prompt, so the Codex configuration was not changed. Run setup "
+              "yourself at a terminal (on Windows, setup.ps1 from PowerShell) to add the Codex entries, or see %s." % README)
         return 0
     config_path, hooks_path = paths(home)
     s = load_both(home)
     questions = []
-    if s["config_problem"]:
+    if not IS_WINDOWS:
+        pass
+    elif s["config_problem"]:
         print("  NOTE: config.toml %s; the fallback key was not offered" % s["config_problem"])
     elif fallback_state(s["config"]) == "custom":
         print("  KEPT: your own project_doc_fallback_filenames")
     elif fallback_state(s["config"]) is None:
         questions.append(("fallback", "CLAUDE.md as Codex's fallback instructions file, for folders without an AGENTS.md"))
     if s["hooks_problem"]:
-        print("  WARN: hooks.json %s; the memory hook was not offered" % s["hooks_problem"])
-    elif hook_position(s["hooks"]) is None:
-        questions.append(("memory", "the SessionStart memory hook, which loads playbook memory into each Codex session"))
+        print("  WARN: hooks.json %s; its hooks were not offered" % s["hooks_problem"])
+    else:
+        if IS_WINDOWS and hook_position(s["hooks"]) is None:
+            questions.append(("memory", "the SessionStart memory hook, which loads playbook memory into each Codex session"))
+        if guard_state(s["hooks"]) != "ours":
+            questions.append(("guard", "the git guard (it points at another playbook folder now)" if guard_state(s["hooks"]) else
+                              "the git guard, which refuses git commands that can discard or sweep in other "
+                              "sessions' work (reset, amend, revert, whole-tree add, stash and restore)"))
     if not questions:
         print("  OK: the Codex entries are present")
         return 0
@@ -403,7 +458,10 @@ def offer(home, ask=None, tty=None):
                 backup = write_file(config_path, s["config_raw"], with_key(s["config_raw"]))
                 name = "config.toml"
             else:
-                backup = write_file(hooks_path, s["hooks_raw"], json_bytes(with_hook(dict(s["hooks"]), home), s["hooks_raw"]))
+                data = with_hook(copy.deepcopy(s["hooks"]), home, "PreToolUse" if group == "guard" else "SessionStart")
+                payload = json_bytes(data, s["hooks_raw"])
+                backup = write_file(hooks_path, s["hooks_raw"], payload)
+                s["hooks"], s["hooks_raw"] = data, payload  # a second hook is added to what this write left
                 name = "hooks.json"
         except (Refused, OSError, UnicodeError) as exc:
             reason = str(exc) if isinstance(exc, Refused) else type(exc).__name__
@@ -412,7 +470,7 @@ def offer(home, ask=None, tty=None):
         if backup:
             print("  BACKUP: ~/.codex/%s" % backup.name)
         print("  ADDED: %s (%s)" % (group, name))
-        if group == "memory":
+        if group != "fallback":
             print("  NOTE: Codex runs a new hook only after you approve it: start codex in a terminal and accept "
                   "the hook it lists for review. Until then it is skipped without a message.")
     return 0
@@ -437,15 +495,18 @@ def remove(home):
     if s["hooks_problem"]:
         print("  KEPT: ~/.codex/hooks.json %s; remove the playbook's hook by hand" % s["hooks_problem"])
         return 0
-    changed, moved = strip_hook(s["hooks"]) if s["hooks_raw"] is not None else (False, False)
+    changed = moved = False
+    for event in OURS_RE if s["hooks_raw"] is not None else ():
+        result = strip_hook(s["hooks"], event)
+        changed, moved = changed or result[0], moved or result[1]
     if changed:
         try:
             payload = json_bytes(s["hooks"], s["hooks_raw"]) if s["hooks"] else None
             backup = write_file(hooks_path, s["hooks_raw"], payload)
-            print("  REMOVED: the playbook's hook from ~/.codex/hooks.json%s (backup: %s)"
+            print("  REMOVED: the playbook's hooks from ~/.codex/hooks.json%s (backup: %s)"
                   % ("" if payload else ", now empty and deleted", backup.name))
             if moved:
-                print("  NOTE: other SessionStart hooks in ~/.codex/hooks.json moved up one place. Codex records a "
+                print("  NOTE: other hooks in ~/.codex/hooks.json moved up one place. Codex records a "
                       "hook's approval by its place, so approve them again in an interactive codex session.")
         except (Refused, OSError, UnicodeError) as exc:
             print("  KEPT: ~/.codex/hooks.json: %s" % (str(exc) if isinstance(exc, Refused) else type(exc).__name__))
@@ -562,7 +623,7 @@ def _case_trust_record_read(home):
 
 def _case_second_offer_changes_nothing(home):
     _put(home, "config.toml", CONFIG)
-    _capture(offer, home, ask=_answers("y", "y"), tty=True)
+    _capture(offer, home, ask=_answers("y", "y", "y"), tty=True)
     before = (_get(home, "config.toml"), _get(home, "hooks.json"))
     out = _capture(offer, home, ask=_answers(), tty=True)[1]
     assert "OK: the Codex entries are present" in out and (_get(home, "config.toml"), _get(home, "hooks.json")) == before, out
@@ -681,6 +742,79 @@ def _case_dangling_link_refused(home):
     assert "link to a missing file" in out and not (Path(home) / "missing.json").exists(), out
 
 
+def _case_git_guard_added_checked_and_removed(home):
+    _put(home, LAUNCHER, "x")
+    mine = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}]}}
+    _put(home, "hooks.json", json.dumps(mine))
+    _capture(offer, home, ask=_answers("n", "y", "y"), tty=True)
+    data = json.loads(_get(home, "hooks.json"))
+    assert len(data["hooks"]["SessionStart"]) == 1 and len(data["hooks"]["PreToolUse"]) == 2, data
+    assert "WARN\tgit-guard\tpresent but not approved" in _capture(check, home)[1]
+    hooks = str(Path(home) / ".codex" / "hooks.json")
+    _put(home, "config.toml", "[hooks.state.'%s:pre_tool_use:1:0']\ntrusted_hash = \"x\"\n" % hooks)
+    assert "OK\tgit-guard\tpresent and approved" in _capture(check, home)[1]
+    _capture(remove, home)
+    assert json.loads(_get(home, "hooks.json")) == mine
+
+
+def _case_git_guard_of_another_repo_is_stale_and_updated(home):
+    _put(home, LAUNCHER, "x")
+    good = with_hook({}, home, "PreToolUse")
+    old = json.loads(json.dumps(good).replace(json.dumps(guard_command())[1:-1],
+                                              '/gone/.venv-agent-playbook/bin/python -I /gone/shared/hooks/git-guard.py'))
+    _put(home, "hooks.json", json.dumps(old))
+    assert "WARN\tgit-guard\tpoints at another" in _capture(check, home)[1]
+    _capture(offer, home, ask=_answers("n", "n", "y"), tty=True)
+    assert json.loads(_get(home, "hooks.json")) == good
+
+
+def _case_failed_first_write_does_not_reach_the_second(home):
+    global write_file
+    real, calls = write_file, []
+
+    def flaky(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise Refused("forced")
+        return real(*args)
+    write_file = flaky
+    try:
+        _capture(offer, home, ask=_answers("n", "y", "y"), tty=True)
+    finally:
+        write_file = real
+    assert list(json.loads(_get(home, "hooks.json"))["hooks"]) == ["PreToolUse"]
+
+
+def _case_remove_keeps_a_users_empty_group(home):
+    mine = {"hooks": [{"type": "command", "command": "mine"}]}
+    data = {"hooks": {"PreToolUse": [{"hooks": []}, mine]}}
+    _put(home, "hooks.json", json.dumps(with_hook(copy.deepcopy(data), home, "PreToolUse")))
+    _capture(remove, home)
+    assert json.loads(_get(home, "hooks.json")) == data
+
+
+def _case_git_guard_command_refuses_in_each_shell(home):
+    payload = json.dumps({"tool_input": {"command": "git stash"}, "cwd": str(home)}).encode("utf-8")
+    shells = [None]  # the system shell: cmd.exe on Windows, sh elsewhere
+    if os.name == "nt":  # Codex appends an exit-code line like this one under PowerShell
+        shells.append(["powershell.exe", "-NoProfile", "-Command", guard_command() + "\nexit $LASTEXITCODE"])
+    for argv in shells:
+        done = subprocess.run(argv or guard_command(), shell=argv is None, input=payload,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert done.returncode == 2 and b"git guard" in done.stderr, (argv, done)
+
+
+def _case_non_windows_offers_the_git_guard_only(home):
+    global IS_WINDOWS
+    IS_WINDOWS = False
+    try:
+        _capture(offer, home, ask=_answers("y", "y"), tty=True)
+    finally:
+        IS_WINDOWS = True
+    assert list(json.loads(_get(home, "hooks.json"))["hooks"]) == ["PreToolUse"]
+    assert not (Path(home) / ".codex" / "config.toml").exists()
+
+
 def _case_values_never_printed(home):
     _put(home, LAUNCHER, "x")
     _put(home, "config.toml", 'api_key = "secret-marker"\n%s\n' % KEY_LINE)
@@ -692,7 +826,7 @@ def selftest():
     cases = [(n[len("_case_"):], f) for n, f in sorted(globals().items()) if n.startswith("_case_")]
     failed = 0
     saved = IS_WINDOWS
-    IS_WINDOWS = True  # offer is Windows-only, and every OS tests it
+    IS_WINDOWS = True  # most groups are Windows-only, and every OS tests them
     try:
         for name, func in cases:
             with tempfile.TemporaryDirectory(prefix="ce-") as home:

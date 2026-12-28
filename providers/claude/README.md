@@ -81,7 +81,7 @@ interactive toggle and would carry machine-local paths between machines.
 
 The scripts below are symlinked automatically, but they sit inert until
 `settings.json` points at them. `settings-entries.py` handles those entries, in
-four groups:
+five groups:
 
 | Group | Stanzas | Setup's default | `/qconfig-sync` when it is missing |
 |---|---|---|---|
@@ -89,6 +89,7 @@ four groups:
 | Status line | `statusLine` | Yes when `jq` is installed | `INFO` |
 | Sounds | `Notification`, `Stop` | No | `INFO` |
 | AGENTS.md | `pluginConfigs` (§ CLAUDE.md and AGENTS.md) | Yes | `WARN` |
+| Git guard | `PreToolUse` (§ Git guard) | Yes | `INFO` |
 
 - **Adding them.** On Windows, `setup.ps1` run at a terminal asks once per missing group
   and merges the ones you accept. It keeps everything else in the file, never
@@ -97,13 +98,14 @@ four groups:
   sessions afterwards. Setup records no answer, so it asks again next time.
 - **When nothing is written.** Setup with redirected input or `-Yes` / `--yes`
   leaves the file alone, so a setup run by an agent or by `/qconfig-sync` never
-  changes it. On macOS and Linux, add the stanzas below by hand.
+  changes it. On macOS and Linux, setup at a terminal offers the git guard only; add
+  the other stanzas below by hand.
 - **Checking them.** `/qconfig-sync` reports each group. An entry counts as present
   when its command names the script, whatever its form. It looks at
   `settings.local.json` too, and prints only group names and states. The memory hook
   and AGENTS.md groups warn on Windows only, and a home setup did not deploy to for Claude Code reports `SKIP`.
 - **Removing them.** Uninstall removes, without asking and after a backup, every entry
-  whose command names a playbook script under a `.claude` folder, and leaves every other
+  whose command names a playbook script under a `.claude` folder or the git guard, and leaves every other
   entry. The Project instructions value stays, because nothing records whether setup or you
   set it; uninstall prints a NOTE when it is still `claude-md-and-agents-md`.
 
@@ -337,6 +339,38 @@ starts empty. After restarting, run `/hooks`, select `SessionStart` and confirm
 the entry is listed. Then open a new session in a project with memory and ask
 for one of its memory entry headings; the agent should quote it without reading
 a file.
+
+## Git guard
+
+`shared/hooks/git-guard.py` refuses the git commands `shared/AGENTS.md` bans, because they can discard or
+sweep in another session's work: `reset`, `commit --amend`, `commit -a`, `revert`, `stash drop`,
+`--autostash`, and a whole-tree `add`, `stash`, `restore` or `checkout`. Commands that name their files pass. The same script serves Claude Code,
+Codex and Kiro. Its docstring lists the exact forms and the `/qauto-research` exception.
+
+```json
+"PreToolUse": [
+  {
+    "matcher": "Bash|PowerShell",
+    "hooks": [
+      {
+        "type": "command",
+        "command": "<repo>/.venv-agent-playbook/bin/python",
+        "args": ["-I", "<repo>/shared/hooks/git-guard.py"],
+        "timeout": 10
+      }
+    ]
+  }
+]
+```
+
+On Windows the interpreter is `<repo>/.venv-agent-playbook/Scripts/python.exe`. The stanza goes under `hooks`
+in `~/.claude/settings.json`, which the CLI and the desktop app's local sessions both read. Cloud sessions do
+not read it. The guard fails open: with the venv missing or the repo moved, commands run as before, and
+`/qconfig-sync` warns that the entry points at another folder. Run setup at a terminal to update it. It reads
+the command text, so it stops a habit, not a determined bypass.
+
+To check it, ask Claude Code to run `git stash` in a scratch repository with no changes: the call must be
+refused with "Refused by the playbook's git guard".
 
 ## qdream phase-agent guard
 

@@ -27,9 +27,28 @@ before searching correspondence.
 On-demand reference material (never deployed) lives in `providers/kiro/reference/`
 and is indexed from `memory/topics/kiro-cli.md`.
 
+## Git guard hook
+
+Setup writes `~/.kiro/hooks/playbook-git-guard.json` from `providers/kiro/hooks/`. It runs
+`shared/hooks/git-guard.py` before each shell command (`providers/claude/README.md § Git guard`
+says what it refuses). It is a rendered copy, because Kiro skips a hook file that is a link
+(kirodotdev/Kiro issue 12626). Uninstall removes it. Relaunch `kiro-cli` after setup writes it.
+
+Kiro Crew documents that it runs `~/.kiro/hooks` files for every agent in every chat, so the
+same file serves both. None of this has been run in a live Kiro session yet. Known limits, from
+Kiro's docs and public issue reports read 2026-12-28:
+
+- `kiro-cli chat --no-interactive` is reported not to load hooks (issue 11598).
+- A hook that fails to start or times out warns, and the command still runs.
+- The matcher lists every name seen for the shell tool, because the exact one a v3 session
+  sends is not confirmed.
+
+To check it, ask for `git stash` in a scratch repository with no changes, in `kiro-cli` and in
+Crew: the call must be refused with "Refused by the playbook's git guard".
+
 ## Manual hooks entries required
 
-`~/.kiro/hooks/` is deliberately **not** tracked by this repo, for the same
+The other hooks in `~/.kiro/hooks/` are deliberately **not** tracked by this repo, for the same
 reason `~/.claude/settings.json` isn't (see `providers/claude/README.md`):
 the hook's `command` field embeds an absolute, user-specific path, so
 committing a literal deployed copy would carry one machine's path to every

@@ -5,7 +5,7 @@ Setup symlinks the Claude Code scripts, but they only run once ~/.claude/setting
 Claude Code rewrites that file itself, so it is not tracked and is never rendered from a template.
 
 Usage:
-  settings-entries.py check [--home DIR]   Report four groups. Read-only. /qconfig-sync Step 3 runs this.
+  settings-entries.py check [--home DIR]   Report five groups. Read-only. /qconfig-sync Step 3 runs this.
   settings-entries.py offer --home DIR     Ask once per missing group, then merge the accepted ones.
                                            Setup runs this at a terminal. Writes nothing without a person.
   settings-entries.py remove --home DIR    Remove the playbook's entries. Setup's uninstall runs this.
@@ -23,13 +23,15 @@ Groups, and what `check` says when one is missing:
                "cc-plugin-agents-md@builtin"             below a root CLAUDE.md (Claude Code 2.1.346 docs and a
                options.instructionFiles =                headless probe, 2026-12-11)
                "claude-md-and-agents-md")
+  git-guard    PreToolUse runs shared/hooks/       INFO: the rules it enforces are also in shared/AGENTS.md
+               git-guard.py on each shell command
 
 An agents-md value other than the playbook's, of any type, is the user's own choice: OK, never replaced.
 remove leaves the agents-md value, the playbook's included, and says so: nothing records whether setup
 added it or the user did.
 An entry counts as present when its command names the script, whatever its form, so an older form or a
 dropped matcher is not flagged. remove is stricter: it takes only a command naming a playbook script by its
-exact filename under a .claude folder, so a similarly named script of the user's survives. Both settings.json
+exact filename under a .claude folder (the git guard: under shared/hooks), so a similarly named script of the user's survives. Both settings.json
 and settings.local.json are read. No choice is stored, so a declined group is asked about again on the next
 manual setup run. A home where setup did not deploy for Claude Code reports SKIP, whatever its settings hold.
 
@@ -38,8 +40,8 @@ and states are printed, never a value from the settings files: they can hold cre
 keeps this output in its work folder. Exit 0 whatever is found (a WARN never fails a sync); 2 on a usage
 error or when the venv is missing.
 
-offer merges on Windows only. The README marks the other platforms' forms unsupported or unverified, so
-there it points to the README. It adds to settings.json only, keeps everything else, never replaces a
+offer merges every group on Windows. The README marks the other platforms' forms of the first four
+unsupported or unverified, so there it offers the git guard only and points to the README. It adds to settings.json only, keeps everything else, never replaces a
 statusLine, takes a backup first, writes atomically, and refuses when the file changed since it was read
 or does not parse.
 
@@ -52,6 +54,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -61,7 +64,12 @@ IS_WINDOWS = os.name == "nt"
 MEMORY_MARK = "memory-load-hook"
 STATUS_MARK = "statusline-command"
 SOUND_MARK = "notify-command"
-OURS_RE = re.compile(r"\.claude[\\/](memory-load-hook\.(ps1|py)|statusline-command\.sh|notify-command\.ps1)(?=$|[\"'\s])")
+GUARD_RE = re.compile(r"\.venv-agent-playbook[\\/].*[\\/]shared[\\/]hooks[\\/]git-guard\.py(?=$|[\"'\s])")
+GUARD_MATCHER = "Bash|PowerShell"
+GUARD_TIMEOUT = 10
+REPO = Path(os.path.realpath(__file__)).parents[2]
+OURS_RE = re.compile(r"(\.claude[\\/](memory-load-hook\.(ps1|py)|statusline-command\.sh|notify-command\.ps1)"
+                     r"|\.venv-agent-playbook[\\/].*[\\/]shared[\\/]hooks[\\/]git-guard\.py)(?=$|[\"'\s])")
 DEPLOYED_FILES = ("memory-load-hook.ps1", "memory-load-hook.py", "statusline-command.sh", "notify-command.ps1")
 MEMORY_MATCHER = "startup|resume|clear|compact"
 AGENTS_PLUGIN = "cc-plugin-agents-md@builtin"
@@ -168,8 +176,31 @@ def agents_state(files):
     return state
 
 
+def guard_hook():
+    """The git guard's hook. `args` makes Claude Code start the program itself, so no shell has to parse
+    a quoted path."""
+    python = REPO / ".venv-agent-playbook" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return {"type": "command", "command": python.as_posix(),
+            "args": ["-I", (REPO / "shared/hooks/git-guard.py").as_posix()], "timeout": GUARD_TIMEOUT}
+
+
+def guard_hooks(data):
+    """Every playbook git-guard hook in parsed settings, whatever repo it points at."""
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    groups = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+    inner = [g.get("hooks") for g in (groups if isinstance(groups, list) else []) if isinstance(g, dict)]
+    return [h for hs in inner if isinstance(hs, list) for h in hs if GUARD_RE.search(hook_text(h))]
+
+
+def guard_state(files):
+    """-> 'ours', 'stale' (it points at another playbook folder, so it may never run) or None. The other
+    groups run links that setup repairs; this one holds the repo's own path."""
+    found = [hook_text(h) for data in files for h in guard_hooks(data)]
+    return None if not found else "ours" if hook_text(guard_hook()) in found else "stale"
+
+
 def group_states(files):
-    """-> {memory, status, sounds, agents} over the settings files' parsed contents."""
+    """-> {memory, status, sounds, agents, guard} over the settings files' parsed contents."""
     status = None
     for data in files:
         status = status_state(data) or status
@@ -178,6 +209,7 @@ def group_states(files):
         "status": status,
         "sounds": any(has_hook(d, "Notification", SOUND_MARK) or has_hook(d, "Stop", SOUND_MARK) for d in files),
         "agents": agents_state(files),
+        "guard": guard_state(files),
     }
 
 
@@ -217,6 +249,9 @@ def check(home):
               "at a terminal to add it (%s)" % README)
     else:
         print("INFO\tagents-md\tnot set; add it by hand (%s)" % README)
+    print({"ours": "OK\tgit-guard\tpresent",
+           "stale": "WARN\tgit-guard\tpoints at another playbook folder -- run setup at a terminal to update it"}.get(
+        states["guard"], "INFO\tgit-guard\tnot set -- run setup at a terminal to add it (%s)" % README))
     return 0
 
 
@@ -260,6 +295,12 @@ def add_group(data, group, home):
         _add_hook_group(data, "Notification", _hook_group(
             _ps_command(home, "notify-command.ps1", " -Event idle"), "idle_prompt"))
         _add_hook_group(data, "Stop", _hook_group(_ps_command(home, "notify-command.ps1", " -Event done")))
+    elif group == "guard":
+        stale = guard_hooks(data)
+        for hook in stale:
+            hook.update(guard_hook())
+        if not stale:
+            _add_hook_group(data, "PreToolUse", {"matcher": GUARD_MATCHER, "hooks": [guard_hook()]})
     else:
         raise ValueError(group)
 
@@ -333,26 +374,8 @@ def write_settings(path, original, data):
     return backup
 
 
-def offer(home, ask=None, tty=None):
-    """Interactive merge. `ask` and `tty` exist for the selftest."""
-    if not IS_WINDOWS:
-        print("  NOTE: add the Claude Code entries by hand on this platform: see %s" % README)
-        return 0
-    if tty is None:
-        tty = sys.stdin.isatty() and sys.stdout.isatty()
-    if not tty:
-        print("  NOTE: this terminal cannot prompt, so settings.json was not changed. Run setup.ps1 from "
-              "PowerShell to add the Claude Code entries, or see %s." % README)
-        return 0
-    main_path, local_path = settings_paths(home)
-    data, raw, problem = load(main_path)
-    local, _, local_problem = load(local_path)
-    if problem or local_problem:
-        print("  WARN: settings.json was not changed: %s %s." % (
-            (main_path.name, problem) if problem else (local_path.name, local_problem)))
-        return 0
-    data = {} if data is None else data
-    states = group_states([data] + ([local] if local is not None else []))
+def _windows_questions(states):
+    """The groups whose commands run on Windows only, as (group, what, default) questions."""
     questions = []
     if not states["memory"]:
         questions.append(("memory", "the SessionStart memory hook, which loads the memory index into each session", True))
@@ -369,6 +392,35 @@ def offer(home, ask=None, tty=None):
     elif states["agents"] is None:
         questions.append(("agents", "Project instructions = CLAUDE.md and AGENTS.md, so Claude Code also loads "
                           "AGENTS.md files beside a CLAUDE.md and below a root CLAUDE.md", True))
+    return questions
+
+
+def offer(home, ask=None, tty=None):
+    """Interactive merge. `ask` and `tty` exist for the selftest."""
+    if not IS_WINDOWS:
+        print("  NOTE: add the other Claude Code entries by hand on this platform: see %s" % README)
+    if tty is None:
+        tty = sys.stdin.isatty() and sys.stdout.isatty()
+    if not tty:
+        print("  NOTE: this terminal cannot prompt, so settings.json was not changed. Run setup "
+              "yourself at a terminal (on Windows, setup.ps1 from PowerShell) to add the Claude Code entries, or see %s." % README)
+        return 0
+    main_path, local_path = settings_paths(home)
+    data, raw, problem = load(main_path)
+    local, _, local_problem = load(local_path)
+    if problem or local_problem:
+        print("  WARN: settings.json was not changed: %s %s." % (
+            (main_path.name, problem) if problem else (local_path.name, local_problem)))
+        return 0
+    data = {} if data is None else data
+    states = group_states([data] + ([local] if local is not None else []))
+    questions = []
+    if IS_WINDOWS:
+        questions = _windows_questions(states)
+    if states["guard"] != "ours":
+        questions.append(("guard", "the git guard (it points at another playbook folder now)" if states["guard"] else
+                          "the git guard, which refuses git commands that can discard or sweep in other "
+                          "sessions' work (reset, amend, revert, whole-tree add, stash and restore)", True))
     if not questions:
         print("  OK: the Claude Code settings.json entries are present")
         return 0
@@ -460,7 +512,7 @@ def _answers(*replies):
 
 def _full_entries(home="C:/Users/alice"):
     data = {}
-    for group in ("memory", "status", "sounds", "agents"):
+    for group in ("memory", "status", "sounds", "agents", "guard"):
         add_group(data, group, home)
     return data
 
@@ -590,7 +642,7 @@ def _case_offer_never_replaces_status_line(home):
 
 def _case_offer_second_run_changes_nothing(home):
     _write(home, "settings.json", {})
-    _capture(offer, home, ask=_answers("y", "y", "y", "y"), tty=True)
+    _capture(offer, home, ask=_answers("y", "y", "y", "y", "y"), tty=True)
     before = (Path(home) / ".claude" / "settings.json").read_bytes()
     code, out = _capture(offer, home, ask=_answers(), tty=True)
     assert "OK: the Claude Code" in out and (Path(home) / ".claude" / "settings.json").read_bytes() == before, out
@@ -666,15 +718,46 @@ def _case_no_temp_file_left(home):
     assert not list((Path(home) / ".claude").glob("*.tmp-*"))
 
 
-def _case_non_windows_offer_writes_nothing(home):
+def _case_non_windows_offers_the_git_guard_only(home):
     global IS_WINDOWS
     saved = IS_WINDOWS
     IS_WINDOWS = False
     try:
-        code, out = _capture(offer, home, ask=_answers(), tty=True)
+        code, out = _capture(offer, home, ask=_answers("y", "y"), tty=True)
     finally:
         IS_WINDOWS = saved
-    assert code == 0 and README in out and not (Path(home) / ".claude" / "settings.json").exists(), out
+    data = _read(home)
+    assert code == 0 and README in out and list(data) == ["hooks"] and list(data["hooks"]) == ["PreToolUse"], (out, data)
+
+
+def _case_git_guard_entry_refuses_and_is_removed(home):
+    _deployed(home)
+    mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 /work/shared/hooks/git-guard.py"}]}
+    _write(home, "settings.json", {"hooks": {"PreToolUse": [mine]}})
+    data = _read(home)
+    add_group(data, "guard", home)
+    group = data["hooks"]["PreToolUse"][1]
+    hook = group["hooks"][0]
+    payload = json.dumps({"tool_input": {"command": "git stash"}, "cwd": str(home)}).encode("utf-8")
+    done = subprocess.run([hook["command"]] + hook["args"], input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert group["matcher"] == "Bash|PowerShell" and done.returncode == 2 and done.stderr, done
+    _write(home, "settings.json", data)
+    assert "OK\tgit-guard" in _capture(check, home)[1]
+    _capture(remove, home)
+    assert _read(home) == {"hooks": {"PreToolUse": [mine]}}, _read(home)
+
+
+def _case_git_guard_of_another_repo_is_stale_and_updated(home):
+    _deployed(home)
+    data = {}
+    add_group(data, "guard", home)
+    hook = data["hooks"]["PreToolUse"][0]["hooks"][0]
+    good = dict(hook)
+    hook.update({"command": "/gone/.venv-agent-playbook/bin/python", "args": ["-I", "/gone/shared/hooks/git-guard.py"]})
+    _write(home, "settings.json", data)
+    assert "WARN\tgit-guard" in _capture(check, home)[1]
+    _capture(offer, home, ask=_answers("n", "n", "n", "n", "y"), tty=True)
+    assert _read(home) == {"hooks": {"PreToolUse": [{"matcher": GUARD_MATCHER, "hooks": [good]}]}}, _read(home)
 
 
 def _case_non_windows_memory_hook_is_not_warned(home):
@@ -734,10 +817,10 @@ def _case_remove_leaves_agents_with_note(home):
 
 def _case_agents_non_string_is_users_own(home):
     _deployed(home)
-    path = _write(home, "settings.json", {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": ["AGENTS.md"]}}}})
-    before = path.read_bytes()
+    before = {"pluginConfigs": {AGENTS_PLUGIN: {"options": {"instructionFiles": ["AGENTS.md"]}}}}
+    _write(home, "settings.json", before)
     out = _capture(offer, home, ask=_answers("n", "n", "n", "y"), tty=True)[1]
-    assert "KEPT: your own Project instructions" in out and path.read_bytes() == before, out
+    assert "KEPT: your own Project instructions" in out and _read(home)["pluginConfigs"] == before["pluginConfigs"], out
 
 
 def _case_remove_only_ours(home):
