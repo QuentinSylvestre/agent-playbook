@@ -39,7 +39,7 @@ Based on the local state from Step 1:
 - **No local commits ahead**: Run `git -C <repo> pull --ff-only` (the engine branch's own upstream, `origin/<engine branch>`; skip when it has none yet).
 - **Local commits ahead**: Run `git -C <repo> pull --rebase` to replay local commits on top of remote. If rebase conflicts, STOP and inform the user.
 - **Then take `main`**: `git -C <repo> fetch origin main` and `git -C <repo> merge --no-edit origin/main`. A merge, never a rebase: the engine branch is pushed, and its commits must not be rewritten. Nothing to merge is the normal case. A merge conflict STOPs the sync like a rebase conflict.
-- **Rebase blocked by out-of-scope dirty files** (another session's working files): STOP and ask: "Rebase blocked by <files>. Options: autostash (`git pull --rebase --autostash`, restores after) / wait / abort?" Never stash another session's files unprompted.
+- **Rebase blocked by out-of-scope dirty files** (another session's working files): STOP and ask: "Rebase blocked by <files>. Options: wait / abort / you run `git pull --rebase --autostash` yourself, which sets those changes aside and restores them after?" Never stash another session's files unprompted.
 - **Coherence after a clean rebase**: a conflict-free `pull --rebase` does not guarantee semantic coherence. When replayed local commits and incoming remote commits both edited the same governance hooks, run a coherence review of the merged result before deploying — a clean textual merge can still leave two uncoordinated mechanisms in one hook.
 
 ### Step 2b: Sync the store repo
@@ -161,23 +161,23 @@ After the store-layout check, run the qdream load-budget check — it measures t
 
 #### Claude settings check
 
-Setup links the Claude Code scripts, but they only run once `~/.claude/settings.json` points at them. This check reports four groups: the memory hook, the status line, the sounds and the AGENTS.md project-instructions setting.
+Setup links the Claude Code scripts, but they only run once `~/.claude/settings.json` points at them. This check reports five groups: the memory hook, the status line, the sounds, the AGENTS.md project-instructions setting and the git guard.
 
 **Invocation** (`<python>` as in the load-budget check above): `<python> providers/claude/settings-entries.py check`
 
-**Reporting rule**: the runner prints this check's lines under its table, whatever the verdict, and Step 7 reports them even on `PASS`. A `WARN` on `memory-hook` means sessions start without the memory index, and on `agents-md` that Claude Code skips `AGENTS.md` wherever a `CLAUDE.md` exists: tell the user to run setup at a terminal, where it asks before adding the entry. An `INFO` line is a personal choice, not a finding. `SKIP` means this home has no Claude Code deployment, or the platform is outside the merge. No line changes the exit code, so none fails the sync. Exit 2: the check did not run.
+**Reporting rule**: the runner prints this check's lines under its table, whatever the verdict, and Step 7 reports them even on `PASS`. A `WARN` on `memory-hook` means sessions start without the memory index, on `git-guard` that it points at another playbook folder and may not run, and on `agents-md` that Claude Code skips `AGENTS.md` wherever a `CLAUDE.md` exists: tell the user to run setup at a terminal, where it asks before adding the entry. An `INFO` line is a personal choice, not a finding. `SKIP` means this home has no Claude Code deployment, or the platform is outside the merge. No line changes the exit code, so none fails the sync. Exit 2: the check did not run.
 
 #### Codex settings check
 
-Setup links the Codex memory-hook launcher, but it only runs once `~/.codex/hooks.json` points at it and Codex has recorded the user's approval of that hook. This check reports two groups: the `CLAUDE.md` fallback key in `~/.codex/config.toml`, and the memory hook with its approval.
+Setup links the Codex memory-hook launcher, but it only runs once `~/.codex/hooks.json` points at it and Codex has recorded the user's approval of that hook. This check reports three groups: the `CLAUDE.md` fallback key in `~/.codex/config.toml`, and the memory hook and the git guard, each with its approval.
 
 **Invocation**: `<python> providers/codex/codex-entries.py check`
 
-**Reporting rule**: the runner prints this check's lines under its table, whatever the verdict. A `WARN` on `memory-hook` that says `not set`: tell the user to run setup at a terminal. One that says `not approved`: tell the user to start `codex` in a terminal once and approve the hook it lists for review; until then Codex skips it without a message. An `INFO` on `fallback` is a choice, not a finding. `SKIP` means this home has no Codex deployment. No line changes the exit code. Exit 2: the check did not run.
+**Reporting rule**: the runner prints this check's lines under its table, whatever the verdict. A `WARN` that says `not set` or `points at another playbook folder`: tell the user to run setup at a terminal. One that says `not approved`: tell the user to start `codex` in a terminal once and approve the hook it lists for review; until then Codex skips it without a message. An `INFO` on `fallback` or `git-guard` is a choice, not a finding. `SKIP` means this home has no Codex deployment. No line changes the exit code. Exit 2: the check did not run.
 
 #### Memory-script selftests
 
-After the load-budget check, run the twenty-eight selftests: the memory scripts', the guards' and the deploy model's. The Claude Code `SessionStart` hook imports internals of `dream-manifest.py`, `qmemory-eval.py`, `store-resolver.py` and `memory-entries.py`, and it fails open: a renamed helper would silently empty every session's memory index instead of failing loudly. `dream-sweep.py` and `dream-write.py` import `dream-manifest.py` too, and `dream-write.py` is the only script that writes memory files or the state file, or runs `git commit` and `git push`. The selftests catch a break at sync time. `dream-write.py --selftest` builds throwaway git repositories in the system temp directory and runs its cases in worker processes (four by default; the runner passes `--jobs 8`). It takes minutes: 252 s for 195 cases run alone with `--jobs 8` on the Windows development machine (2026-11-05, 22 cores), and up to 758 s while other work ran, because most of the time goes to launching `git`, about 69 times per case. A foreground call at a 120-300 second tool timeout is therefore killed before it finishes. Run by hand, run it in the background with its output written to a file, and allow a timeout of at least 15 minutes. A foreground timeout alone is not a hang or a deadlock: report one only after the background run has been observed to stall.
+After the load-budget check, run the twenty-nine selftests: the memory scripts', the guards' and the deploy model's. The Claude Code `SessionStart` hook imports internals of `dream-manifest.py`, `qmemory-eval.py`, `store-resolver.py` and `memory-entries.py`, and it fails open: a renamed helper would silently empty every session's memory index instead of failing loudly. `dream-sweep.py` and `dream-write.py` import `dream-manifest.py` too, and `dream-write.py` is the only script that writes memory files or the state file, or runs `git commit` and `git push`. The selftests catch a break at sync time. `dream-write.py --selftest` builds throwaway git repositories in the system temp directory and runs its cases in worker processes (four by default; the runner passes `--jobs 8`). It takes minutes: 252 s for 195 cases run alone with `--jobs 8` on the Windows development machine (2026-11-05, 22 cores), and up to 758 s while other work ran, because most of the time goes to launching `git`, about 69 times per case. A foreground call at a 120-300 second tool timeout is therefore killed before it finishes. Run by hand, run it in the background with its output written to a file, and allow a timeout of at least 15 minutes. A foreground timeout alone is not a hang or a deadlock: report one only after the background run has been observed to stall.
 
 **Invocation** (`<python>` as above; if that file is missing, stop and report as below), from the repo root:
 
@@ -206,6 +206,7 @@ After the load-budget check, run the twenty-eight selftests: the memory scripts'
 - `<python> shared/skills/qwire-governance/scripts/scan.py --selftest`
 - `<python> shared/skills/qvisualize/scripts/render.py --selftest`
 - `<python> providers/claude/memory-load-hook.py --selftest`
+- `<python> shared/hooks/git-guard.py --selftest`
 - `<python> providers/gemini/context-filename.py --selftest`
 - `<python> providers/claude/settings-entries.py --selftest`
 - `<python> providers/codex/codex-entries.py --selftest`

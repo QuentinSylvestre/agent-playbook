@@ -90,7 +90,7 @@ Rate the worst concrete instance. If actual impact falls between adjacent levels
 
 ### Override discipline (justified overrides)
 
-Only a fix or a reasoned user decision closes a finding. Record `User: accepted — <user's reason>` with the actual user quote, date or decision reference as you write the cell. Never supply a reason or evidence the user did not give. Leave the label unquoted in acceptance cells and use backticks when mentioning it elsewhere. Audit unsupported dismissals, downgrades or closures as findings of at least Medium. See /qdev's Resolution column values, `shared/skills/qvalidate/SKILL.md § Failure semantics` (Guard-override discipline), and its `acceptance-evidence` check.
+Only a fix or a reasoned user decision closes a finding that Verification phase has not refuted. Record `User: accepted — <user's reason>` with the actual user quote, date or decision reference as you write the cell. Never supply a reason or evidence the user did not give. Leave the label unquoted in acceptance cells and use backticks when mentioning it elsewhere. Audit unsupported dismissals, downgrades or closures as findings of at least Medium. See /qdev's Resolution column values, `shared/skills/qvalidate/SKILL.md § Failure semantics` (Guard-override discipline), and its `acceptance-evidence` check.
 
 For an accepted closure with future work, add a one-line pointer under `## Follow-up Work (Deferred)` in the project file, creating the heading if needed. A permanent decision with no outstanding action needs no follow-up.
 
@@ -134,6 +134,14 @@ Announce effort, reviewer count and their questions. Merge duplicate findings at
 ## 10) Verification phase
 
 At Full effort apply the independent refutation procedure in `shared/skills/qreview/full-effort.md` to single-source findings. For a plan, give the verifier the plan and cited repository sources. Refutation requires quoted evidence that contradicts the finding, proves the scenario unreachable, already addresses it, or establishes that it has only stylistic impact. A deliberate deferral names where the decision will be made. Missing implementation alone leaves a credible design gap plausible. Keep confirmed and plausible findings.
+
+At Light and Standard effort, when the caller disputes a High or Medium finding, the caller dispatches one fresh verifier for it under the same procedure, even if several reviewers raised it. Give the verifier the finding, the relevant source and the diff (for a plan, the plan and its cited sources), never the caller's objection, so its verdict stays independent. The caller never refutes a finding itself.
+
+- **Refuted**: leave the finding out of the findings table and record it below the table with the verifier's quoted evidence. It does not count toward health. If a later reviewer raises it again, the refutation stands unless the code or the evidence changed.
+- **Confirmed or plausible**: the finding stays open for the caller to fix or escalate, with no second verification.
+- **No verdict returned**: the finding stays open and is escalated.
+
+A finding already logged in a findings table still needs a fix or the user's decision. Attach the refutation as evidence when you ask. At Full effort a disputed finding goes straight to escalation, because it was already corroborated or verified.
 
 ## 11) Completeness critic
 

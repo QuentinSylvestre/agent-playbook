@@ -50,7 +50,7 @@ Each execution sub-agent receives:
 > **Resources**: {harness_resources}
 > **Surface guidance**: {surface_specific_guidance}
 >
-> You MUST NOT read implementation source files. Test based only on the plan's intelligence and observable behavior.
+> Do not read implementation source files: tests written from the source confirm what the code does, not what it should do. Test based only on the plan's intelligence and observable behavior.
 >
 > **Return schema**: JSON array of findings:
 > ```json
@@ -72,7 +72,7 @@ For each finding from step 5, dispatch a refuter sub-agent.
 > **Finding under review**: {finding_description}
 > **Source files**: {relevant_source_paths}
 >
-> Root-cause the finding. MUST cite `file:line` for every causal claim. Before confirming any 'missing / not implemented' claim, verify absence in source — an unrendered element is not an absent feature; check for interaction gates (conditional renders, auth states, unmounted paths) first.
+> Root-cause the finding. Cite `file:line` for every causal claim. Before confirming any 'missing / not implemented' claim, verify absence in source — an unrendered element is not an absent feature; check for interaction gates (conditional renders, auth states, unmounted paths) first.
 >
 > **Verdict** (exactly one): `confirmed` (root-caused + cited) | `plausible` (realistic failure scenario, not disproven) | `refuted` (provably wrong or already handled — cite the evidence)
 
@@ -80,7 +80,7 @@ For each finding from step 5, dispatch a refuter sub-agent.
 
 ## Step 7 — Merge + emit report
 
-The plan's feature manifest is the definition-of-done. The run MUST NOT conclude until every feature is covered or explicitly scoped-out with a reason in the Coverage section.
+The plan's feature manifest is the definition-of-done. The run does not conclude until every feature is covered or explicitly scoped-out with a reason in the Coverage section.
 
 1. Merge findings from all execution sub-agents
 2. Deduplicate (same root cause across components → single finding, note scope)

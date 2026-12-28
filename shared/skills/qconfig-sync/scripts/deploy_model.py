@@ -17,7 +17,8 @@ Byte contract (render; the retired setup.ps1's, kept on every platform):
     decoded as UTF-8 (invalid bytes become U+FFFD);
   - trailing CR and LF characters are stripped, interior line endings are kept;
   - render = body with {{USER_HOME}} and {{PLAYBOOK_ROOT}} replaced by forward-slash roots, + "\\n";
-    written as UTF-8 without a BOM.
+    written as UTF-8 without a BOM;
+  - {{GIT_GUARD_COMMAND}} is replaced by guard_command's text, escaped for a JSON string.
 
 The Kiro overlay merge was removed 2026-12: every skill deploys as a link. The lock kinds
 copy-dir-recursive and merge-file stay valid in a deploy lock, so that setup can still retire the
@@ -33,6 +34,7 @@ Usage:
 """
 
 import hashlib
+import json
 import os
 import re
 import stat
@@ -157,10 +159,26 @@ def forward_root(path):
     return p.rstrip("/") if len(p) > 1 else p
 
 
+def guard_command(playbook_root, windows=os.name == "nt"):
+    """The shell command that runs shared/hooks/git-guard.py under the venv.
+
+    A client's hook runner on Windows may be cmd.exe or PowerShell, and PowerShell reads a command that
+    starts with a quoted path as a string. `cmd.exe /d /c call` parses in both. cmd.exe
+    keeps the exit code; PowerShell -Command turns 2 into 1, which lets the call through, unless the client
+    adds an exit line, as Codex does (read in its source, 2026-12-28)."""
+    root = forward_root(playbook_root)
+    guard = root + "/shared/hooks/git-guard.py"
+    if windows:
+        python = root.replace("/", "\\") + "\\.venv-agent-playbook\\Scripts\\python.exe"
+        return 'cmd.exe /d /c call "%s" -I "%s"' % (python, guard)
+    return '"%s/.venv-agent-playbook/bin/python" -I "%s"' % (root, guard)
+
+
 def render_text(body, user_home, playbook_root):
     body = body.rstrip("\r\n")
     body = body.replace("{{USER_HOME}}", forward_root(user_home))
     body = body.replace("{{PLAYBOOK_ROOT}}", forward_root(playbook_root))
+    body = body.replace("{{GIT_GUARD_COMMAND}}", json.dumps(guard_command(playbook_root), ensure_ascii=False)[1:-1])
     return body + "\n"
 
 
@@ -470,6 +488,11 @@ def selftest():
         _selftest_manifest(check, tmp)
         _selftest_walk(check, tmp)
         check(render_text("{{USER_HOME}}|{{PLAYBOOK_ROOT}}\n\n", "C:\\U\\x\\", "/r") == "C:/U/x|/r\n", "render: tokens")
+        for win in (True, False):
+            check(guard_command("C:\\a b\\", win) == (
+                'cmd.exe /d /c call "C:\\a b\\.venv-agent-playbook\\Scripts\\python.exe" -I "C:/a b/shared/hooks/git-guard.py"' if win
+                else '"C:/a b/.venv-agent-playbook/bin/python" -I "C:/a b/shared/hooks/git-guard.py"'), "guard command: windows=%s" % win)
+        check(json.loads(render_text('"{{GIT_GUARD_COMMAND}}"', "/h", "/r")) == guard_command("/r"), "render: guard command in JSON")
         fails, checked, total = golden_failures(repo)
         check(not fails, "golden: module reproduces the twins' bytes%s" % ("" if not fails else ": " + "; ".join(fails)))
         check(len(_golden_cases()) >= 3, "golden: edge cases present")

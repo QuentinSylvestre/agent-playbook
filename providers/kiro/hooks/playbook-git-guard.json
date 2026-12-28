@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "playbook-git-guard",
+      "trigger": "PreToolUse",
+      "matcher": "execute_bash|execute_pwsh|run_command|shell",
+      "action": {
+        "type": "command",
+        "command": "{{GIT_GUARD_COMMAND}}"
+      }
+    }
+  ]
+}

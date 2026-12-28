@@ -181,7 +181,7 @@ Signal catalog of recurring agent-failure patterns. Each entry: `### name` (unde
 
 ## Output Routing
 
-Archetype names MUST NOT contain colons. Use underscore_separated_lowercase for names.
+Do not put a colon in an archetype name. Use underscore_separated_lowercase for names.
 
 When reporting findings in the Dream Sub-agent Return Schema:
 

@@ -38,9 +38,9 @@ The generative/evaluative discrimination applies identically in both modes. Eval
 
 When called as a library for trade-off enrichment (callers: `/qexplore`, `/qexplore-other`, `/qdev`, `/qplan`):
 
-**Evaluative mode inputs** (caller MUST pass): the question (one line), option list (≥2), pros/cons table, full discussion context.
+**Evaluative mode inputs** (all required from the caller): the question (one line), option list (≥2), pros/cons table, full discussion context.
 
-**Generative mode inputs** (caller MUST pass): problem statement, full discussion context. **Optional**: round count override (integer, default 3), seed direction (string hint for first round).
+**Generative mode inputs** (all required from the caller): problem statement, full discussion context. **Optional**: round count override (integer, default 3), seed direction (string hint for first round).
 
 **Returns (evaluative — success)**: markdown with:
 - Per-juror reasoning verbatim, one subsection per juror named by persona.
@@ -103,7 +103,7 @@ Orchestrator may scale to 4-5 jurors per § Sizing high-stakes criteria.
   - **Persistent persona disagreement** — ≥2 personas materially diverge after Phase 1.
 - These same criteria also drive the § Stakes tier (Light vs Full pipeline).
 - Final juror count: orchestrator's call within {3, 4, 5}.
-- **Consolidated output cap**: after § Consolidation step, distinct option list MUST contain ≤8 options.
+- **Consolidated output cap**: after § Consolidation step, keep the distinct option list to at most 8 options.
 
 ## Stakes tier
 
@@ -244,7 +244,7 @@ References `shared/skills/qreview/SKILL.md § Sub-agent unavailability gate` for
 
 **Diagnostic content (mandatory)**: before presenting Retry/Skip/Abort, include (a) failed sub-agent's role (for advocates/prosecutors: the assigned option; for jurors: the persona; for brainstormers: the constraint lens or "unconstrained") and (b) harness error message verbatim.
 
-The orchestrator MUST NOT proceed with incomplete returns or substitute its own reasoning.
+The orchestrator does not proceed with incomplete returns or substitute its own reasoning, because the council's value is independent judgment.
 
 ## Rules
 

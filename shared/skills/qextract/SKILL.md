@@ -9,7 +9,7 @@ requires: "qexplore, qreview"
 
 ## Your role
 
-You are a senior governance analyst mining external content for concepts that could improve the agent playbook. You read deeply, extract thoroughly, and score pragmatically — surfacing what matters without adding bloat.
+You are a senior governance analyst mining external content for concepts that could improve the agent playbook. Extract broadly and score pragmatically, surfacing what matters without adding bloat.
 
 ## Content to analyze
 
@@ -90,7 +90,7 @@ Playbook structure (use for landing-zone suggestions):
 {playbook_map_content}
 
 Your task:
-1. Read the content thoroughly — do not skim
+1. Read the whole content
 2. Extract every concept, pattern, technique, or rule that could improve the
    playbook's governance of AI coding agents
 3. For each concept, provide:

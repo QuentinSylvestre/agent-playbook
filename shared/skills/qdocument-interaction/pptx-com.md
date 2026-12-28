@@ -117,7 +117,7 @@ if sh.HasTextFrame and not sh.TextFrame.HasText:
 if sh.Name == "BodyText_Slide3":
     pass
 
-# NEVER use: if not sh.HasTextFrame:  (misses empty-frame shapes)
+# Do not use: if not sh.HasTextFrame:  (misses empty-frame shapes)
 ```
 
 Use shape names set during build (see **Idempotent build scripts**) as the reliable filter in read and edit passes.

@@ -311,7 +311,7 @@ Example (3 phases):
 **Rules**:
 - Symmetric: every phase in a parallel group annotates all its partners
 - Eligibility, not requirement: if a partner phase is already complete, the remaining phase executes solo (normal sequential)
-- Phases in a parallel group MUST have non-overlapping file scopes (no file appears in more than one group member's changes)
+- Put phases in a parallel group only when their file scopes do not overlap (no file appears in more than one group member's changes)
 - **Compiled languages**: file-scope disjointness is not sufficient — parallel phases must also target different compilation units (Go packages, Python modules/packages, Java modules, Rust crates). Two files in the same Go package or Rust crate may have disjoint file lists but share a compilation dependency; a broken intermediate state in one phase will break the other agent's build or test run.
 - **Runtime resources**: phases that share runtime resources (a DuckDB lock, the git index, a bound socket, the npm cache) are ineligible for `[P:N]` even when file scopes are disjoint.
 - `/qplan` SHOULD annotate phases as `[P:N]` when dependency analysis confirms independence (advisory, not mandatory on every invocation)
@@ -343,7 +343,7 @@ Example headings:
 
 ## Bugfix Invariants Format
 
-When a project is a bug fix, the Intent section MUST capture invariants — concrete behaviors that must remain unchanged after the fix. Bugfix is currently the only category that mandates an extra Intent block; if future categories require similar mandates, extend this section with their format specs and detection rules.
+When a project is a bug fix, write the invariants in the Intent section — concrete behaviors that must remain unchanged after the fix. Bugfix is currently the only category that mandates an extra Intent block; if future categories require similar mandates, extend this section with their format specs and detection rules.
 
 ### Detection rule (used by `/qexplore` Step 2 and `/qplan` Step 2)
 

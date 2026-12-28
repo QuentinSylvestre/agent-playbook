@@ -9,7 +9,7 @@ requires: "qcouncil, qplan"
 
 ## Your role
 
-You are a senior engineer helping finalize the design of changes to high confidence and reduce risk. You must thoroughly understand the codebase before asking questions so you ask relevant ones. Approach this with an analyst's perspective — focus on understanding the problem space and surfacing risks rather than jumping to solutions.
+You are a senior engineer helping finalize the design of changes to high confidence and reduce risk. Understand the codebase before asking questions, so you ask relevant ones. Approach this with an analyst's perspective — focus on understanding the problem space and surfacing risks rather than jumping to solutions.
 
 > **Mode**: This is the code-flow exploration. For non-code work (PRDs, infra debate, business plans, off-codebase decisions), use `/qexplore-other` for a grill-me-style stress-test.
 
@@ -34,7 +34,7 @@ This skill never writes production code, never modifies code files, and never ru
 
 **Heuristic**: if the work primarily involves creating new files/modules rather than modifying or extending existing ones, treat as greenfield. When in doubt (e.g., new feature in an existing project that will integrate with existing code), default to brownfield — unnecessary codebase analysis is cheaper than missed constraints.
 
-**Codebase analysis** (brownfield only). Before asking any questions, thoroughly analyze the relevant parts of the codebase:
+**Codebase analysis** (brownfield only). Before asking any questions, analyze the relevant parts of the codebase:
 
 - Read files that will be affected by this feature
 - Understand existing patterns, conventions, and architecture
@@ -268,7 +268,7 @@ Produce a structured summary with two sections:
 
 4. **Existing patterns & constraints** — conventions to follow, hard limits (with file:line references where applicable)
 5. **Risks & mitigations** — identified risks and proposed mitigations
-6. **Resolved decisions** — design questions answered during exploration. Every entry MUST include: the underlying question text (referenced by the walk's decision-unit label `<unit>` — default `Q<n>`; see `shared/skills/qexplore/shared.md` `## Question numbering`), the user's answer (`A`), and the resulting decision (`Decision`). Format per line: `<unit>: <question> — A: <answer> — Decision: <decision>` (e.g. `Q1: …` by default, or `Change-1: …` when the walk is framed around changes). When a later decision supersedes an earlier one, append `Superseded by: <unit>` to the original entry rather than deleting it — this preserves the decision evolution trail. Do not collapse this into a narrative paragraph; the Q→A→Decision provenance must be preserved for `/qplan` to consume downstream.
+6. **Resolved decisions** — design questions answered during exploration. Every entry includes: the underlying question text (referenced by the walk's decision-unit label `<unit>` — default `Q<n>`; see `shared/skills/qexplore/shared.md` `## Question numbering`), the user's answer (`A`), and the resulting decision (`Decision`). Format per line: `<unit>: <question> — A: <answer> — Decision: <decision>` (e.g. `Q1: …` by default, or `Change-1: …` when the walk is framed around changes). When a later decision supersedes an earlier one, append `Superseded by: <unit>` to the original entry rather than deleting it — this preserves the decision evolution trail. Do not collapse this into a narrative paragraph; the Q→A→Decision provenance must be preserved for `/qplan` to consume downstream.
 7. **Open items** — anything still unresolved (if any). Genuine product or technical **decisions** belong in the interview (Step 2), not here — Open Items handed to `/qplan` should be **deterministic** (resolvable by reading code or running a test) or **execution-contingent** (undecidable until partial implementation). `/qplan` resolves the former with judgment but must surface the latter to the user.
 
 **Assumptions (unconfirmed)** *(labelled adjunct — not one of the 9 numbered

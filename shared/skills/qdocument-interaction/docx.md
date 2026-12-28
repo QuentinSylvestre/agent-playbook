@@ -19,7 +19,7 @@ A .docx file is a ZIP archive containing XML files following the Office Open XML
 | **Slide deck → Word guide** | `scripts/pptx/export_slide_images.py` + `word_com.py` | See "Converting a slide deck into a Word guide" |
 | **Convert to images** | LibreOffice → pdftoppm | Via soffice.py |
 
-**Critical**: The `docx` npm library is CREATE-ONLY. It cannot open or parse existing .docx files. To edit an existing document, you MUST use the unpack → XML edit → pack pipeline.
+The `docx` npm library only creates documents. It cannot open or parse existing .docx files, so edit an existing document through the unpack → XML edit → pack pipeline.
 
 ## Content and Delivery Standards
 

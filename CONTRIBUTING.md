@@ -25,6 +25,7 @@ conventions). Read both before a non-trivial change.
 |---|---|
 | `shared/AGENTS.md` | Cross-provider instructions, deployed to every provider. Kept lean: a size budget (`verify-mass.py`) caps it. |
 | `shared/AUTHORING.md` | Authoring conventions, read on demand. |
+| `shared/hooks/git-guard.py` | The pre-tool hook that refuses banned git commands, for Claude Code, Codex and Kiro. |
 | `shared/skills/<name>/` | Skills shared by every provider: `SKILL.md` plus auxiliary files and `scripts/`. Must stay provider-agnostic. |
 | `providers/<name>/` | Provider-specific deployables: Claude Code hooks and statusline, Kiro agents, steering and Kiro-only skills, reference notes. |
 | `inventory.tsv` | The deployment manifest every setup and verify script reads. |

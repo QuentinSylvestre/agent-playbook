@@ -251,7 +251,7 @@ Or use `thumbnail.py` for a ready-made grid.
 
 ## Mandatory Creation and QA Process
 
-**Every pptx creation task MUST include this verification loop.** Do not skip it.
+**Run this whole loop for every pptx creation task**, because content errors show in the extracted text and layout defects only in the rendered slide.
 
 ### Phase 0: Content planning (before authoring begins)
 
