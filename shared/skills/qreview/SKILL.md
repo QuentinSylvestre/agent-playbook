@@ -162,6 +162,8 @@ When 2+ personas surface findings, an optional **Persona** column may be added t
 
 If dispatch actually fails, stop and report the failed reviewer and missing coverage. Ask Retry / Skip review for this phase / Abort. Only an explicit Skip may enter the log as `Review skipped (sub-agent unavailable, user approved) -- persona(s): [planned list].` The author cannot substitute self-review. Resolve existing legacy REVISIT markers through `/qdev` final review or `/qclose`; never create one.
 
+**Exception for independent reviews.** If an independent read-only review times out or is interrupted by a temporary service failure, report the missing coverage and retry only that reviewer once within the approved budget. If the retry fails, stop and ask. Keep existing rate-limit rules. Never automatically retry a policy or permission refusal.
+
 ## 14) Library mode contract
 
 Before constructing briefs, have these rules in active context. The caller supplies the target, scope or phase, governance paths, persona set, standards subset and effort (default Standard). Return merged findings, derived health, the applicable exit-criteria audit and, for Standard/Major plans when requested, the cold reader’s paraphrase and gaps. The caller owns fix cycles, the project file and per-phase skip decisions.
