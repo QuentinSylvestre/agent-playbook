@@ -422,6 +422,7 @@ ALLOWED = [
 
 def selftest():
     import tempfile
+    from unittest.mock import patch
     failed = []
 
     def check(ok, label):
@@ -464,11 +465,13 @@ def selftest():
         check(not find_problem('cd "%s" && %s' % (linked, reset), tmp), "a cd into the research worktree is followed")
         for form in ("git reset -q --hard abc1234 2>&1", 'git reset --hard "$GOOD"', 'git -C "%s" reset --hard abc1234' % linked):
             check(not find_problem(form, linked), "the research worktree may run: %s" % form)
-        old, os.environ["HOME"], os.environ["USERPROFILE"] = dict(os.environ), tmp, tmp
-        for form in ("cd ~/linked && ", "cd $HOME/linked >/dev/null && "):
-            check(not find_problem(form + reset, "/"), "a home path is expanded: %s" % form)
-        os.environ.clear()
-        os.environ.update(old)
+        # Restoring os.environ wholesale drops empty Git settings on Windows.
+        # Home expansion only needs a temporary Python mapping.
+        home = dict(os.environ, HOME=tmp, USERPROFILE=tmp)
+        with patch.object(os, "environ", home):
+            for form in ("cd ~/linked && ", "cd $HOME/linked >/dev/null && "):
+                check(not find_problem(form + reset, "/"), "a home path is expanded: %s" % form)
+            check(find_problem("cd ~/main && " + reset, "/"), "a home path outside the worktree stays protected")
         check(find_problem("git reset --hard", linked), "the research worktree may not reset without a commit")
         check(find_problem("git add -A", linked), "every other rule holds in the research worktree")
         check(find_problem(reset, main_tree), "the main tree may not reset")
