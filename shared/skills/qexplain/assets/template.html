@@ -107,8 +107,11 @@
   .part-goal { margin: 1.1rem 0 1.2rem; padding: 0 0 0.6rem; border-bottom: 1px solid var(--border); color: var(--text-light); font-size: 0.95rem; }
   #part-explorer > .part-goal { margin: 1.1rem 1rem 1rem; }
   #main > .part-goal { margin-top: 0; }
-  .part-grp { align-self: center; font-size: 0.68rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-light); padding: 0 0.3rem 0 0; }
-  .part-grp ~ .part-grp { margin-left: 0.9rem; padding-left: 1.1rem; border-left: 1px solid var(--border-strong); }
+  /* A group of tabs: its title stands above the tabs, on a line as wide as the group, so that it does not read as a tab. */
+  .part-set { display: flex; flex-wrap: wrap; align-content: flex-start; margin-right: 1.6rem; } .part-set:not(:has(.part-btn)) { display: none; }
+  .part-grp { flex: 0 0 100%; display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.75rem 0; font-size: 0.72rem; line-height: 1.2; font-style: italic; color: var(--text-light); cursor: default; user-select: none; }
+  .part-grp::after { content: ""; flex: 1; border-top: 1px solid var(--border-strong); }
+  .part-grp ~ .part-btn { padding-top: 0.3rem; padding-bottom: 0.45rem; }
   .legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; align-items: center; font-size: 0.8rem; color: var(--text-light); margin: 0.3rem 0; }
   .legend i { display: inline-block; width: 14px; height: 10px; border: 1.5px solid; border-radius: 3px; margin-right: 0.35rem; }
   .legend .lg-removed { background: #fff; border: 1.5px dashed #b3261e; } [data-theme="dark"] .legend .lg-removed { background: #262b33; border-color: #f08a82; }
@@ -373,7 +376,7 @@
     .part-bar { padding: 0 0.5rem; }
     .top-tools { position: static; width: 100%; justify-content: flex-end; padding-top: 0.35rem; }
     .part-btn { padding: 0.4rem 0.5rem; }
-    .part-grp { flex: 0 0 100%; padding: 0.35rem 0.5rem 0; } .part-grp ~ .part-grp { margin: 0; padding: 0.35rem 0.5rem 0; border: 0; border-top: 1px solid var(--border); }
+    .part-set { flex: 0 0 100%; margin: 0; } .part-grp { padding: 0.35rem 0.5rem 0; }
     .part-bar { position: static; }
     #header { position: static; }
     #nav, #nav-resizer { display: none; }
@@ -664,17 +667,19 @@ body.cm-off #explorer [data-note] { display: none; }
     <button class="theme-toggle" id="info-toggle" type="button" onclick="toggleInfo()" aria-expanded="false" aria-controls="info-pop" title="Repository, range, build and the path of this page">Info</button>
     <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle dark/light mode">Theme</button>
   </div>
-<!--@UNDERSTANDGRP-->
+<div class="part-set"><!--@UNDERSTANDGRP-->
 <!--@PART:brief--><button class="part-btn active" data-part="brief" onclick="switchPart('brief')">Overview</button><!--@/PART:brief-->
 <!--@PART:maps--><button class="part-btn" data-part="maps" onclick="switchPart('maps')">Flows</button><!--@/PART:maps-->
 <!--@PART:explorer--><button class="part-btn" data-part="explorer" onclick="switchPart('explorer')"><!--@EXPLORERNAME--></button><!--@/PART:explorer-->
 <!--@PART:data--><button class="part-btn" data-part="data" onclick="switchPart('data')">Data</button><!--@/PART:data-->
 <!--@PART:operate--><button class="part-btn" data-part="operate" onclick="switchPart('operate')">Set up and run</button><!--@/PART:operate-->
 <!--@PART:remaining--><button class="part-btn" data-part="remaining" onclick="switchPart('remaining')">Remaining work</button><!--@/PART:remaining-->
-<!--@REVIEWGRP-->
+</div>
+<div class="part-set"><!--@REVIEWGRP-->
 <!--@PART:walkthrough--><button class="part-btn" data-part="walkthrough" onclick="switchPart('walkthrough')">Code guide</button><!--@/PART:walkthrough-->
 <!--@PART:summary--><button class="part-btn" data-part="summary" onclick="switchPart('summary')">Files</button><!--@/PART:summary-->
 <!--@PART:diff--><button class="part-btn" data-part="diff" onclick="switchPart('diff')">Diff</button><!--@/PART:diff-->
+</div>
 </div>
 
 <!--@PART:brief--><div id="part-brief" class="part-panel active"><div class="page">
