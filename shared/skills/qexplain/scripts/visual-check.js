@@ -70,8 +70,10 @@
  *      on the picture, opens the full window: the focus moves into it and stays there, the arrow
  *      keys switch a pair, Escape closes it and returns the focus. On paper a pair prints both.
  *  11. The way back: a file link under an Overview section opens the file in Diff and shows a
- *      "Back to ..." button in its header. The button and the browser's Back return to the same
- *      place. A link to a file the filter hides, or that is collapsed, shows it.
+ *      "Back to ..." button in a bar above the code. The button and the browser's Back return to the
+ *      same place. "See diff" in Flow in detail opens the diff at the excerpt's lines, marked, and the
+ *      way back returns to the same step, box and position in the code. Far files are not drawn until
+ *      they come near, and a jump still lands on the right line. A link to a file the filter hides, or that is collapsed, shows it.
  *  12. Comments in the file: open a page whose file holds comments and they are in the list, with a
  *      message saying how many were taken. Delete one, reload: it stays deleted. "Save to file" in the
  *      comments panel asks for the file the first time (choose the page itself) and writes the comments
@@ -214,6 +216,24 @@ async function routeLibs(target) {
       return failures;
     });
     log(!issues.length, 'Explorer index, projections, geometry, inspectors and tour targets ' + issues.join(', '));
+    // "See diff" and the way back to the same step, box and place in the code
+    const see = await explorer.evaluate(() => {
+      const ev = new Map((QX.model.evidence || []).map(x => [x.id, x]));
+      const it = [...QX.model.nodes, ...QX.model.edges].find(x => x.evidence?.length && window.qxHasDiff(ev.get(x.evidence[0])) && excerptAt(ev.get(x.evidence[0]).diffPath, ev.get(x.evidence[0])));
+      return it && { id: it.id, e: ev.get(it.evidence[0]), step: QX.model.views.filter(v => [...v.nodes, ...v.edges].includes(it.id)).pop().id };
+    });
+    if (see) {
+      await explorer.click(`[data-step="${see.step}"]`); await explorer.evaluate(id => document.querySelector(`#explorer [data-go="${CSS.escape(id)}"]`).click(), see.id);
+      const spot = () => explorer.evaluate(() => { const i = document.querySelector('.xe-info'), p = i.querySelector('details[open] pre'); return { step: document.querySelector('.xe-steps [aria-pressed="true"]')?.dataset.step, box: i.querySelector('h3').textContent, at: [i.scrollTop, p?.scrollTop, p?.scrollLeft].map(Math.round).join(), part: document.querySelector('.part-btn.active').dataset.part, y: Math.round(scrollY) }; });
+      await explorer.evaluate(() => { const i = document.querySelector('.xe-info'), p = i.querySelector('details[open] pre'); p.scrollTop = 30; p.scrollLeft = 20; i.scrollTop = 25; });
+      const left = await spot();
+      await explorer.evaluate(() => document.querySelector('.xe-info [data-diff]').click()); await wait(900);
+      const there = await explorer.evaluate(() => { const r = [...document.querySelectorAll('tr.src-hit')], b = r[0]?.getBoundingClientRect(); return { n: r.length, path: r[0]?.dataset.path, lns: r.map(x => +x.dataset.ln), seen: !!b && b.top >= headerBottom() && b.top < innerHeight, back: document.getElementById('back-btn').textContent, diff: diffActive() }; });
+      await explorer.click('#back-btn'); await wait(500);
+      const home = await spot(), clean = await explorer.evaluate(() => !document.querySelector('tr.src-hit') && document.activeElement.matches('[data-diff]'));
+      const ok = there.diff && there.n > 0 && there.path === see.e.diffPath && there.lns.every(n => n >= see.e.start && n <= see.e.end) && there.seen && there.back.includes(left.box) && JSON.stringify(left) === JSON.stringify(home) && clean;
+      log(ok, `"See diff" opens the diff at the lines of the excerpt (${there.n} marked) and "${there.back}" returns to the same step, box and place in the code` + (ok ? '' : ' ' + JSON.stringify({ left, there, home, clean })));
+    }
     await explorer.click('.xe-items [data-go]');
     await explorer.click('.xe-edit');
     await explorer.fill('.xe-form input', 'Check <suggestion>');
@@ -1298,7 +1318,7 @@ async function routeLibs(target) {
     const wm = await page.evaluate(() => {
       const one = wordMarks('  timeout: 30 # seconds', '  timeout: 90 # seconds'), far = wordMarks('return nil', 'x := compute(batch, now)'), grown = wordMarks('send(batch)', 'send(batch, retries)');
       const cut = (s, r) => r.map(([a, b]) => s.slice(a, b)).join('|');
-      const cards = [...document.querySelectorAll('.fc')].map(c => { const P = c.querySelectorAll('.sp .pane'); return P.length === 2 ? [[...P[0].querySelectorAll('tr')], [...P[1].querySelectorAll('tr')]] : null; }).filter(Boolean);
+      const cards = [...document.querySelectorAll('.fc')].map(c => { const P = c.querySelectorAll('.sp .pane'); return P.length === 2 && !P[0].matches(':empty') && !P[1].matches(':empty') ? [[...P[0].querySelectorAll('tr')], [...P[1].querySelectorAll('tr')]] : null; }).filter(Boolean);
       let pairs = 0, marked = 0, same = cards.every(([l, r]) => l.length === r.length), faithful = true, lone = 0;
       cards.forEach(([l, r]) => l.forEach((row, i) => {
         const o = r[i], lt = row.querySelector('td:not(.ln)'), rt = o.querySelector('td:not(.ln)');
@@ -1371,6 +1391,29 @@ async function routeLibs(target) {
         await page.evaluate(() => { switchPart(PART_KEYS[0]); window.scrollTo(0, 0); });
       }
     }
+    // A large diff stays quick: only the panes near the screen are laid out, and a jump to any file or hunk is exact.
+    if (await page.evaluate(() => PART_KEYS.includes('diff'))) {
+      const dn = await page.evaluate(async () => {
+        const rest = ms => new Promise(r => setTimeout(r, ms));
+        switchPart('diff'); window.scrollTo(0, 0); await rest(300);
+        const one = [...document.querySelectorAll('.fc .sp')].every(sp => { const f = fmap[sp.closest('.fc').dataset.p], ps = [...sp.querySelectorAll('.pane')], shown = ps.filter(x => x.getClientRects().length || x.closest('.col'));
+          return (f.isNew || f.isDel) === sp.classList.contains('one') && (!sp.classList.contains('one') || sp.closest('.col') || shown.length === 1 && Math.abs(shown[0].offsetWidth - sp.offsetWidth) < 2); });
+        const panes = [...document.querySelectorAll('.pane:not(:empty)')], row = p => p.querySelector('td');
+        const lazy = panes.every(p => getComputedStyle(p).contentVisibility === 'auto');
+        const open = visibleFiles(), picks = [...new Set([open.length - 1, 0, open.length >> 1, open.length >> 2].filter(i => i >= 0))], off = [];
+        for (const i of picks) {
+          jumpTo(open[i]); await rest(1000);
+          const c = card(open[i]).getBoundingClientRect(), end = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
+          if (!(Math.abs(c.top - headerBottom() - 8) <= 3 || end && c.top < innerHeight && c.top > 0) || document.querySelector('.ni.on')?.dataset.p !== open[i]) off.push(open[i] + ' at ' + Math.round(c.top));
+        }
+        const skipped = panes.filter(p => row(p).checkVisibility && !row(p).checkVisibility({ contentVisibilityAuto: true })).length;
+        window.scrollTo(0, 0); await rest(200);
+        return { one, lazy, panes: panes.length, skipped, off, tried: picks.length };
+      });
+      const dnOk = dn.one && dn.lazy && !dn.off.length;
+      log(dnOk, `a new or removed file shows one column at full width; panes away from the screen are not drawn (${dn.skipped} of ${dn.panes}); a jump lands on the file and the list names it (${dn.tried} tried)` + (dnOk ? '' : ' ' + JSON.stringify(dn)));
+      await page.evaluate(() => { switchPart(PART_KEYS[0]); window.scrollTo(0, 0); });
+    }
     // Files named under Brief sections: every file of the page is reachable from the Brief, and a link opens its diff card
     {
       const sf = await page.evaluate(() => { const links = [...document.querySelectorAll('#part-brief .sec-files a[data-file]')]; if (!links.length) return null;
@@ -1387,7 +1430,7 @@ async function routeLibs(target) {
         const sel = '#part-brief .sec-files a[data-file]';
         const state = () => bp.evaluate(() => ({ part: document.querySelector('.part-btn.active').dataset.part, y: Math.round(scrollY), len: history.length, hash: location.hash,
           btn: !document.getElementById('back-btn').hidden, text: document.getElementById('back-btn').textContent, focus: !!document.activeElement && document.activeElement.matches('a[data-file]'),
-          flash: !!document.querySelector('a.back-flash') }));
+          flash: !!document.querySelector('a.back-flash'), bar: (b => b.hidden || Math.abs(b.getBoundingClientRect().bottom - headerBottom()) <= 2 && document.getElementById('back-file').textContent.length > 0)(document.getElementById('back-bar')) }));
         const toLink = async () => { await bp.evaluate(s => { switchPart('brief'); const a = document.querySelector(s); if (a.closest('details')) a.closest('details').open = true; a.scrollIntoView({ block: 'center' }); }, sel); await wait(300); return state(); };
         const bp = await ctx.newPage(); watch(bp); await bp.goto(url); await wait(1200);
         const b0 = await toLink(); await bp.evaluate(() => { switchPart('walkthrough'); switchPart('brief'); }); const noEntry = (await state()).len === b0.len;
@@ -1396,7 +1439,7 @@ async function routeLibs(target) {
         await bp.goForward(); await settle(bp); const b3 = await until(state, s => s.part === 'diff' && s.btn);
         await bp.reload(); await wait(1500); const b4 = await until(state, s => s.part === 'diff' && s.btn);
         await bp.click('#back-btn'); const b5 = await until(state, s => s.part === 'brief' && Math.abs(s.y - b0.y) <= 2);
-        log(noEntry && b1.part === 'diff' && b1.btn && /Back to Overview/.test(b1.text) && b1.len === b0.len + 1 && b1.hash === '#diff'
+        log(noEntry && b1.part === 'diff' && b1.btn && /Back to Overview/.test(b1.text) && b1.bar && b4.bar && b1.len === b0.len + 1 && b1.hash === '#diff'
           && b2.part === 'brief' && Math.abs(b2.y - b0.y) <= 2 && !b2.btn && b2.focus && b2.flash && b3.part === 'diff' && b3.btn && b4.part === 'diff' && b4.btn && b5.part === 'brief' && Math.abs(b5.y - b0.y) <= 2,
           `a file link adds one history entry and shows "${b1.text}"; Back returns to the same part and place (${b0.y}px) with the link in focus; Forward and a reload keep the way back; the control does what Back does; a part chosen by its tab adds no entry`);
         await toLink(); await bp.click(sel); await settle(bp);
@@ -1423,10 +1466,11 @@ async function routeLibs(target) {
           const last = rows.findIndex(r => r.dataset.ln === String(n.b)), note = rows[last + 1], ghost = twin[last + 1];
           if (last < 0 || !note || !note.classList.contains('anote') || note.classList.contains('an-ghost') || !note.textContent.includes(n.t)) return;
           placed++; texts.push(n.t);
-          if (!ghost || !ghost.classList.contains('an-ghost') || getComputedStyle(ghost.querySelector('span')).visibility !== 'hidden' || Math.abs(note.getBoundingClientRect().height - ghost.getBoundingClientRect().height) > 1.5
+          if (!twin.length) { /* a new or removed file has one side */ }
+          else if (!ghost || !ghost.classList.contains('an-ghost') || getComputedStyle(ghost.querySelector('span')).visibility !== 'hidden' || Math.abs(note.getBoundingClientRect().height - ghost.getBoundingClientRect().height) > 1.5
             || Math.abs(note.getBoundingClientRect().top - ghost.getBoundingClientRect().top) > 1.5) level = false;
           for (let ln = n.a; ln <= n.b; ln++) { const r = rows.find(x => x.dataset.ln === String(ln)); if (!r || !r.classList.contains('an-ln')) marked = false; } });
-        const even = [...document.querySelectorAll('.fc .sp')].every(sp => { const [a, b] = sp.querySelectorAll('.pane'); return a.querySelectorAll('tr').length === b.querySelectorAll('tr').length && Math.abs(a.querySelector('table').offsetHeight - b.querySelector('table').offsetHeight) < 3; });
+        const even = [...document.querySelectorAll('.fc .sp:not(.one)')].every(sp => { const [a, b] = sp.querySelectorAll('.pane'); return a.querySelectorAll('tr').length === b.querySelectorAll('tr').length && Math.abs(a.querySelector('table').offsetHeight - b.querySelector('table').offsetHeight) < 3; });
         const note = document.querySelector('tr.anote:not(.an-ghost)'), was = note.querySelector('td:not(.ln)').className;
         note.querySelector('td:not(.ln)').click();
         CM.items.push({ id: 'vcan', kind: 'file', part: 'diff', path: all[0][0], quote: '', text: 'vc beside a note', label: '', t: Date.now(), state: 'open' }); cmChanged();
@@ -1465,8 +1509,8 @@ async function routeLibs(target) {
       const hk = await page.evaluate(() => {
         const K = QX.hk || {}, want = Object.values(K).reduce((s, ks) => s + ks.filter(Boolean).length, 0), b = document.getElementById('hkbtn');
         let badges = 0, right = true, rows = 0;
-        Object.keys(K).forEach(p => { const c = card(p); c.querySelectorAll('.sp .pane:first-child tr.hunk').forEach((tr, i) => { const k = K[p][i], bd = tr.querySelector('.hkb');
-          if (!!k !== !!bd || (k && bd.title !== k.t)) right = false; if (bd) badges++; }); rows += c.querySelectorAll('.sp .pane:first-child tr.hkrow').length; });
+        Object.keys(K).forEach(p => { const c = card(p); leadPane(c).querySelectorAll('tr.hunk').forEach((tr, i) => { const k = K[p][i], bd = tr.querySelector('.hkb');
+          if (!!k !== !!bd || (k && bd.title !== k.t)) right = false; if (bd) badges++; }); rows += leadPane(c).querySelectorAll('tr.hkrow').length; });
         const other = document.querySelectorAll('.fc tr.hkrow').length, shown = () => [...document.querySelectorAll('.fc:not(.iscol) tr.hkrow')].filter(r => r.offsetParent !== null).length;
         const before = { hide: document.body.classList.contains('hk-hide'), shown: shown(), text: b.textContent, hidden: b.hidden };
         document.querySelectorAll('.fc.iscol').forEach(c => toggleC(c.dataset.p, false));
@@ -1488,8 +1532,8 @@ async function routeLibs(target) {
       const fn = await page.evaluate(() => {
         const F = QX.fns || {}, paths = Object.keys(F), want = { labels: 0, fns: 0, callers: 0 }, got = { labels: 0, fns: 0, callers: 0 }; let plain = true, notes = true, inDiff = null;
         paths.forEach(p => { const c = card(p); if (!c) return;
-          want.labels += F[p].hunks.filter(Boolean).length; got.labels += c.querySelectorAll('.sp .pane:first-child tr.hunk .hfn').length;
-          F[p].hunks.forEach((lab, i) => { const row = c.querySelectorAll('.sp .pane:first-child tr.hunk')[i]; if (!row) return;
+          want.labels += F[p].hunks.filter(Boolean).length; got.labels += leadPane(c).querySelectorAll('tr.hunk .hfn').length;
+          F[p].hunks.forEach((lab, i) => { const row = leadPane(c).querySelectorAll('tr.hunk')[i]; if (!row) return;
             if (lab ? row.querySelector('.hfn').textContent !== lab : !/^@@ /.test(row.querySelector('td:not(.ln)').textContent)) plain = false; });
           want.fns += F[p].list.length; got.fns += c.querySelectorAll('.fnl li').length;
           F[p].list.forEach(f => { want.callers += (f.callers || []).length; (f.callers || []).forEach(([cp, ln]) => { if (!inDiff && fmap[cp] && card(cp).querySelector('.sp .pane:nth-child(2) tr[data-ln="' + ln + '"]')) inDiff = [cp, ln]; }); });
@@ -1549,6 +1593,7 @@ async function routeLibs(target) {
       const col = cards.filter(c => c.querySelector('table.dt [class^="hljs-"]')).map(c => c.dataset.p.split('.').pop());
       let same = true, marks = true;
       cards.forEach(c => { const S = dsRows(c.dataset.p); c.querySelectorAll('.sp .pane').forEach((pane, k) => {
+        if (pane.matches(':empty')) return;      // the missing side of a new or removed file
         const rows = (k ? S.R : S.L), trs = pane.querySelectorAll('tr');
         rows.forEach((r, i) => { if (r.t === 'h' || r.t === 'n') return; const td = trs[i].querySelector('td:not(.ln)'), txt = td.textContent === ' ' ? '' : td.textContent;
           if (txt !== r.c) same = false;

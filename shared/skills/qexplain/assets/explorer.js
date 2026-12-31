@@ -427,8 +427,27 @@
     if (d.go) pick(d.go);
     if (d.view) choose(views.find(v => v.id === d.view), selected);
     if (d.note) window.qxComment?.(d.note, d.key, b);
-    if (d.diff) { full(false); window.qxDiff?.(excerpts.get(d.diff)); }
+    if (d.diff) {
+      const pre = b.closest('details').querySelector('pre');
+      const place = { view: view.id, id: selected, code: d.diff, full: root.classList.contains('xe-full'), top: info.scrollTop, x: pre.scrollLeft, y: pre.scrollTop };
+      full(false); window.qxDiff?.(excerpts.get(d.diff), place, selected && name(selected));
+    }
   });
+  // Back from the diff: the same step, the same box, and the code where the reader left it.
+  window.qxReturn = p => {
+    const v = views.find(v => v.id === p.view);
+    if (!v) return;
+    if (v !== view || selected !== p.id) choose(v, ids(v).includes(p.id) ? p.id : null);
+    if (p.full) full(true);
+    const button = [...info.querySelectorAll('[data-diff]')].find(b => b.dataset.diff === p.code);
+    if (!button) return;
+    const box = button.closest('details'), pre = box.querySelector('pre');
+    box.open = true; fitCode();
+    info.scrollTop = +p.top || 0; pre.scrollTop = +p.y || 0; pre.scrollLeft = +p.x || 0;
+    // Afterwards, because the browser drops the focus when it returns to an address that names an element of the page.
+    requestAnimationFrame(() => button.focus({ preventScroll: true }));
+    button.classList.add('back-flash'); setTimeout(() => button.classList.remove('back-flash'), 1700);
+  };
   window.qxReveal = (kind, id) => {
     pause();
     if (kind === 'tour') {

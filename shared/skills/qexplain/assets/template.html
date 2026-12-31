@@ -200,8 +200,15 @@
   .nbtn { background: var(--bg); border: 1px solid var(--border); color: var(--muted); padding: 3px 10px; border-radius: 4px; font-size: 11px; cursor: pointer; white-space: nowrap; }
   .nbtn:hover { border-color: var(--accent); color: var(--accent); }
   /* The way back to the link that opened this file. It names where it leads, and is cut short before it crowds the header. */
-  #back-btn { border-color: var(--accent); color: var(--accent); max-width: min(26rem, 100%); overflow: hidden; text-overflow: ellipsis; }
-  a.back-flash { outline: 2px solid #d68f00; outline-offset: 2px; border-radius: 3px; }
+  /* The way back stands just above the code, the full width of the header, and stays while the code scrolls. */
+  #back-bar { flex: 0 0 calc(100% + 32px); box-sizing: border-box; margin: 2px -16px -6px; padding: 6px 16px; display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); font-size: 12px; }
+  #back-bar[hidden] { display: none; }
+  #back-btn { flex: none; border-color: var(--accent); background: var(--accent); color: var(--surface); font-weight: 600; padding: 5px 12px; max-width: min(34rem, 60%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #back-btn:hover, #back-btn:focus-visible { filter: brightness(1.12); }
+  #back-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  #diff-wait { position: fixed; top: var(--part-bar-h, 48px); left: 0; right: 0; bottom: 0; z-index: 95; display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--text); font-size: 15px; }
+  #diff-wait[hidden] { display: none; }
+  .back-flash { outline: 2px solid #d68f00; outline-offset: 2px; border-radius: 3px; }
   .hashpill { display: inline-flex; align-items: center; gap: 5px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 2px 8px 2px 10px; font-family: monospace; font-size: 11px; max-width: 260px; overflow: hidden; }
   .hashpill span { color: var(--muted); }
   .hashpill b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -342,7 +349,14 @@
   tr.fn-hit td { animation: cm-flash-row 0.5s 3; }
   .db.col { display: none; }
   .sp { display: grid; grid-template-columns: 1fr 1fr; }
-  .pane { overflow-x: auto; }
+  /* The browser lays out only the panes near the screen. The others hold their place with a height counted from their
+     rows, so the page keeps its length and a jump lands where it should. */
+  .pane { overflow-x: auto; content-visibility: auto; contain-intrinsic-height: auto calc(var(--rows, 0) * var(--dt-row, 19px)); }
+  body.hk-hide .pane { contain-intrinsic-height: auto calc((var(--rows, 0) - var(--hk, 0)) * var(--dt-row, 19px)); }
+  /* A new or a removed file has one side only: its code takes the full width. */
+  .sp.one { grid-template-columns: 1fr; } .sp.one .pane:empty { display: none; } .sp.one .pane + .pane { border: none; }
+  tr.src-hit td { box-shadow: inset 0 0 0 999px rgba(9, 105, 218, 0.10); }
+  tr.src-hit td.ln { box-shadow: inset 3px 0 0 #0969da, inset 0 0 0 999px rgba(9, 105, 218, 0.16); }
   .pane + .pane { border-left: 2px solid var(--border); }
   table.dt { width: 100%; border-collapse: collapse; margin: 0; font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; font-size: 11.5px; table-layout: fixed; }
   table.dt col.lnc { width: 46px; }
@@ -384,6 +398,8 @@
     .sp { grid-template-columns: 1fr; }
     table.dt tr.anote.an-ghost { display: none; }
     .pane + .pane { border-left: none; border-top: 2px solid var(--border); }
+    #back-bar { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 8px 12px; z-index: 120; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.12); }
+    #back-btn { max-width: 100%; } #back-file { display: none; }
   }
   /* Comments: highlights and numbered markers sit in a layer over the page, so the page's text is never rewritten. */
   .page { position: relative; }
@@ -627,7 +643,8 @@
     #main { margin: 0 !important; padding: 0 !important; }
     .fc { break-inside: auto; border-radius: 0; margin-bottom: 14px; }
     .fh, .rat, tr { break-inside: avoid; }
-    .pane { overflow: visible; }
+    .pane { overflow: visible; content-visibility: visible; }
+    #back-bar { display: none; }
     /* A long line wraps on paper, where it cannot be unfolded. A wrapped line makes its side taller than the other,
        so the two sides can fall out of step below it; the smaller type keeps that rare. */
     table.dt { font-size: 9.5px; }
@@ -678,7 +695,7 @@ body.cm-off #explorer [data-note] { display: none; }
 <div class="part-set"><!--@REVIEWGRP-->
 <!--@PART:walkthrough--><button class="part-btn" data-part="walkthrough" onclick="switchPart('walkthrough')">Code guide</button><!--@/PART:walkthrough-->
 <!--@PART:summary--><button class="part-btn" data-part="summary" onclick="switchPart('summary')">Files</button><!--@/PART:summary-->
-<!--@PART:diff--><button class="part-btn" data-part="diff" onclick="switchPart('diff')">Diff</button><!--@/PART:diff-->
+<!--@PART:diff--><button class="part-btn" data-part="diff" onclick="openDiff()">Diff</button><!--@/PART:diff-->
 </div>
 </div>
 
@@ -721,7 +738,6 @@ body.cm-off #explorer [data-note] { display: none; }
 <!--@PART:diff--><div id="part-diff" class="part-panel">
   <div id="header">
     <h1>{{TITLE}}</h1>
-    <button class="nbtn" id="back-btn" type="button" onclick="history.back()" hidden></button>
     <div class="hashpill" title="{{BASE_REF}}"><span>base</span><b>{{BASE_REF}}</b><button class="hcpbtn" id="hcp-base" onclick="copyRef('base')" title="Copy">copy</button></div>
     <div class="hashpill" title="{{HEAD_REF}}"><span>head</span><b>{{HEAD_REF}}</b><button class="hcpbtn" id="hcp-head" onclick="copyRef('head')" title="Copy">copy</button></div>
     <input id="search" type="text" placeholder="Filter files" oninput="filterFiles()">
@@ -736,11 +752,12 @@ body.cm-off #explorer [data-note] { display: none; }
       <button class="nbtn" id="copy-feedback" onclick="cmCopy(this)" title="Copy every open comment as one text for an agent">Copy feedback</button>
       <span style="color:var(--muted);font-size:11px"><span class="kbd">j/k</span> hunk <span class="kbd">J/K</span> file <span class="kbd">m</span> mark <span class="kbd">c</span> collapse <span class="kbd">f</span> find</span>
     </div>
+    <div id="back-bar" hidden><button class="nbtn" id="back-btn" type="button" onclick="history.back()" hidden></button><span id="back-file"></span></div>
   </div>
   <div id="nav"><div id="nav-inner"></div></div>
   <div id="nav-resizer" title="Drag to resize, double-click to reset"></div>
   <div id="main"><p class="part-goal"><!--@GOAL:diff--></p><div id="excluded-note"></div><div id="fc"></div></div>
-</div><!--@/PART:diff-->
+</div><div id="diff-wait" role="status" hidden>Loading the diff&hellip;</div><!--@/PART:diff-->
 <div id="shot-ov" role="dialog" aria-modal="true" aria-label="The screenshot, in the full window" hidden><button type="button" id="shot-ov-x" title="Close (Esc)">Close</button><div id="shot-ov-body"></div></div>
 <div id="dg-overlay" role="dialog" aria-modal="true" aria-label="The diagram, in the full window" hidden><div id="dg-ov-bar"><button type="button" data-z="out" title="Zoom out (-)" aria-label="Zoom out">-</button><span id="dg-ov-zoom">100%</span><button type="button" data-z="in" title="Zoom in (+)" aria-label="Zoom in">+</button><button type="button" data-z="fit" title="Fit the window (0)">Fit</button></div><button id="dg-close" type="button">Close</button><div id="dg-ov-body"></div></div>
 <div id="info-pop" hidden role="dialog" aria-label="About this page"><!--@PROVENANCE--></div>
@@ -1171,13 +1188,30 @@ function measureHeader() {
 }
 function headerBottom() { return document.getElementById('top-bar').offsetHeight + document.getElementById('header').offsetHeight; }
 
+// A large diff takes a moment to build. The page says so first, then builds it.
+function diffFirst(run) {
+  const box = document.getElementById('diff-wait');
+  if (window._diffBuilt || !box || QX.rawDiff.length < 400000) { run(); return; }
+  box.textContent = 'Loading the diff: ' + ordered.length + ' files…'; box.hidden = false;
+  requestAnimationFrame(() => setTimeout(() => { try { run(); } finally { box.hidden = true; } }));
+}
+function openDiff() { diffFirst(() => switchPart('diff')); }
+// The height of one line of code, measured, for the panes that are not laid out yet.
+function measureRow() {
+  const t = document.createElement('div');
+  t.style.cssText = 'position:absolute;visibility:hidden;width:600px';
+  t.innerHTML = '<table class="dt"><tbody>' + '<tr class="add"><td class="ln">1</td><td>x</td></tr>'.repeat(50) + '</tbody></table>';
+  document.getElementById('part-diff').appendChild(t);
+  const h = t.offsetHeight / 50; t.remove();
+  if (h) document.documentElement.style.setProperty('--dt-row', h + 'px');
+}
 function ensureDiff() {
   if (window._diffBuilt) { measureHeader(); return; }
   window._diffBuilt = true;
   document.getElementById('filter-group').innerHTML = '<button class="fbtn on" onclick="setF(\'all\',this)">All</button>'
     + GROUPS.map(g => '<button class="fbtn" onclick="setF(\'' + g.f + '\',this)">' + esc(g.label) + '</button>').join('')
     + '<button class="fbtn" onclick="setF(\'ur\',this)">Unreviewed</button>';
-  renderExcluded(); buildNav(); buildFiles(); hkInit(); initNavResize(); measureHeader();
+  measureRow(); renderExcluded(); buildNav(); buildFiles(); hkInit(); initNavResize(); measureHeader();
 }
 // Files left out of the page: their names, counts and reasons only.
 function renderExcluded() {
@@ -1261,7 +1295,9 @@ function buildFiles() {
     else {
       if (f.renamedFrom) h += '<div class="file-msg">Renamed from ' + esc(f.renamedFrom) + '.</div>';
       const { L, R } = dsRows(p);
-      h += '<div class="sp"><div class="pane">' + renderPane(L, p) + '</div><div class="pane">' + renderPane(R, p) + '</div></div>';
+      const pane = (rows, empty) => empty ? '<div class="pane"></div>'
+        : '<div class="pane" style="--rows:' + rows.length + ';--hk:' + rows.filter(r => r.hk && r.t !== 'h').length + '">' + renderPane(rows, p) + '</div>';
+      h += '<div class="sp' + (f.isNew || f.isDel ? ' one' : '') + '">' + pane(L, f.isNew) + pane(R, f.isDel) + '</div>';
     }
     h += '</div></div>';
   }));
@@ -1352,7 +1388,7 @@ function fnGo(p, ln) {
   if (c.classList.contains('iscol')) toggleC(p, false);
   const pane = c.querySelectorAll('.sp .pane')[1], tr = pane && pane.querySelector('tr[data-ln="' + ln + '"]');
   if (!tr) { jumpTo(p); return; }
-  hkShow(tr); tr.scrollIntoView({ block: 'center' }); setActive(p);
+  hkShow(tr); landOn(tr); setActive(p);
   tr.classList.add('fn-hit'); setTimeout(() => tr.classList.remove('fn-hit'), 1600);
 }
 // --- Hunks that hold no real edit: only a move, only spacing, or one word replaced on every line. The build decides
@@ -1423,11 +1459,28 @@ function setActive(p) {
   const n = navEl(p);
   if (n) { n.classList.add('on'); n.scrollIntoView({ block: 'nearest' }); }
   curIdx = ordered.indexOf(p);
+  backFile(p);
 }
+// Puts an element at a distance from the top of the window, by default in the middle. What is drawn on arrival can be a
+// little taller or shorter than the place kept for it, so the position is checked again until it holds.
+function landOn(el, top) {
+  if (top === undefined) top = (headerFloor() + innerHeight) / 2;
+  let left = 10;
+  const step = () => {
+    const d = el.getBoundingClientRect().top - top;
+    if (Math.abs(d) > 1) window.scrollBy({ top: d, behavior: 'instant' });
+    if (--left) requestAnimationFrame(step);
+  };
+  step();
+}
+// Where the code begins in the window: under the header, which on a phone scrolls away.
+function headerFloor() { return getComputedStyle(document.getElementById('header')).position === 'fixed' ? headerBottom() : 0; }
 function jumpTo(p) {
   const c = card(p);
   if (!c) return;
-  c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // A near file is scrolled to; a far one is gone to at once, without drawing every file in between.
+  if (Math.abs(c.getBoundingClientRect().top) < 2 * innerHeight) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  else landOn(c, parseFloat(getComputedStyle(c).scrollMarginTop) || 0);
   setActive(p);
   navLocked = true; clearTimeout(navLockTimer);
   navLockTimer = setTimeout(() => { navLocked = false; syncNavToScroll(); }, 700);
@@ -1439,20 +1492,33 @@ function navFile(dir) {
   const i = vis.indexOf(ordered[curIdx]);
   jumpTo(vis[Math.max(0, Math.min(vis.length - 1, i < 0 ? 0 : i + dir))]);
 }
-// Hunks are counted from the left pane only; each hunk header appears in both panes.
+// Hunks are counted from one pane only: each hunk header appears in both, and a new or removed file has one.
+const leadPane = c => c.querySelector('.sp .pane:not(:empty)') || document.createElement('div');
 function navHunk(dir) {
-  const top = headerBottom() + 8;
-  const hunks = visibleFiles().filter(p => !card(p).classList.contains('iscol'))
-    .flatMap(p => Array.from(card(p).querySelectorAll('.sp .pane:first-child tr.hunk')).map(el => ({ el, p })));
-  if (!hunks.length) return;
-  const y = h => h.el.getBoundingClientRect().top;
-  let target = dir > 0 ? hunks.find(h => y(h) > top + 4) : [...hunks].reverse().find(h => y(h) < top - 4);
-  if (!target) target = dir > 0 ? hunks[hunks.length - 1] : hunks[0];
-  window.scrollTo({ top: y(target) + window.scrollY - top, behavior: 'smooth' });
+  const top = headerBottom() + 8, y = el => el.getBoundingClientRect().top;
+  const files = visibleFiles().filter(p => !card(p).classList.contains('iscol'));
+  if (dir < 0) files.reverse();
+  // The rows of a file are measured only when the file can hold the answer: measuring a row lays its whole file out.
+  let target = null, last = null;
+  for (const p of files) {
+    const b = card(p).getBoundingClientRect(), hunks = [...leadPane(card(p)).querySelectorAll('tr.hunk')];
+    if (!hunks.length) continue;
+    if (dir < 0) hunks.reverse();
+    last = { el: hunks[hunks.length - 1], p };
+    if (dir > 0 ? b.bottom <= top : b.top >= top) continue;
+    const el = hunks.find(h => dir > 0 ? y(h) > top + 4 : y(h) < top - 4);
+    if (el) { target = { el, p }; break; }
+  }
+  target = target || last; if (!target) return;
+  if (Math.abs(y(target.el) - top) < 2 * innerHeight) window.scrollTo({ top: y(target.el) + window.scrollY - top, behavior: 'smooth' });
+  else landOn(target.el, top);
   setActive(target.p);
 }
 function syncNavToScroll() {
   if (navLocked || !diffActive()) return;
+  // At the end of the page the last files cannot reach the top: the one the reader chose stays named while it is in view.
+  const chosen = curIdx >= 0 && card(ordered[curIdx]);
+  if (chosen && innerHeight + scrollY >= document.documentElement.scrollHeight - 2 && chosen.getBoundingClientRect().top < innerHeight && chosen.getBoundingClientRect().bottom > headerBottom()) return;
   const top = headerBottom() + 20;
   let best = null;
   for (const c of document.querySelectorAll('.fc:not(.hide)')) {
@@ -1696,7 +1762,7 @@ function dsGo(dir) {
     // A match in the cut-off end of a long line: the line is unfolded so the match can be read.
     const td = tr.querySelector('td:not(.ln)'), r = dsRange(td, h.a, h.b);
     if (r && r.getBoundingClientRect().right > td.getBoundingClientRect().right - 6) tr.querySelectorAll('td:not(.ln)').forEach(c => c.classList.add('expanded'));
-    tr.scrollIntoView({ block: 'center' });
+    landOn(tr);
   }
   setActive(h.p); dsPaint(); dsCount();
 }
@@ -1856,13 +1922,37 @@ document.addEventListener('click', e => {
   const part = (document.querySelector('.part-btn.active') || { dataset: {} }).dataset.part, root = document.getElementById('part-' + part);
   let from = part && part !== 'diff' && root ? { part, y: Math.round(window.scrollY), link: [...document.querySelectorAll('a[data-file]')].indexOf(a),
     label: cmPartName(part) + (cmSection(root, a) ? ': ' + cmSection(root, a) : '') } : null;
-  // The entry being left is marked, so that a return to it is told apart from any other move in the history.
-  if (from) { from.id = Date.now(); try { history.replaceState({ origin: from.id }, ''); history.pushState({ back: from, file: a.dataset.file }, '', '#diff'); } catch (err) { from = null; } }      // no entry, no way back to offer
-  switchPart('diff', !from);
-  backShow(from);
-  fileReveal(a.dataset.file);
-  jumpTo(a.dataset.file);
+  diffVisit(from, a.dataset.file);
 });
+// Goes to a file of the diff, or to lines of it, and keeps the way back to the place that was left.
+function diffVisit(from, file, at) {
+  // The entry being left is marked, so that a return to it is told apart from any other move in the history.
+  if (from) { from.id = Date.now(); try { history.replaceState({ origin: from.id }, ''); history.pushState({ back: from, file, at }, '', '#diff'); } catch (err) { from = null; } }      // no entry, no way back to offer
+  diffFirst(() => { switchPart('diff', !from); backShow(from); diffShow(file, at); });
+}
+function diffShow(file, at) {
+  fileReveal(file);
+  const rows = lineMark(file, at);
+  if (!rows.length) { jumpTo(file); return; }
+  hkShow(rows[0]); setActive(file); landOn(rows[0], headerFloor() + 96);      // a few lines above stay in view
+}
+// Marks the lines a link is about: at = [side, first, last], side 0 for the old version and 1 for the new one.
+let marked = null;
+function lineMark(file, at) {
+  document.querySelectorAll('tr.src-hit').forEach(r => r.classList.remove('src-hit'));
+  marked = null;
+  const c = card(file), pane = c && at && c.querySelectorAll('.sp .pane')[at[0]]; if (!pane) return [];
+  const rows = [...pane.querySelectorAll('tr[data-ln]')].filter(r => +r.dataset.ln >= at[1] && +r.dataset.ln <= at[2]);
+  rows.forEach(r => r.classList.add('src-hit'));
+  if (rows.length) marked = { file, a: rows[0].dataset.ln, b: rows[rows.length - 1].dataset.ln };
+  return rows;
+}
+// The line of the way back names the file on the screen, and the marked lines when they are in it.
+function backFile(p) {
+  const s = document.getElementById('back-file'); if (!s || !backFrom) return;
+  const m = marked && marked.file === p ? marked : null;
+  s.textContent = p + (m ? ', ' + (m.a === m.b ? 'line ' + m.a : 'lines ' + m.a + ' to ' + m.b) + ' marked' : '');
+}
 // A file that the search box or a filter hides, or that is collapsed, is brought back before the page goes to it.
 function fileReveal(p) {
   const cd = card(p);
@@ -1874,13 +1964,15 @@ function fileReveal(p) {
 function backClean(s) {
   const f = s && s.back;
   if (!f || typeof f !== 'object' || !PART_KEYS.includes(f.part) || f.part === 'diff' || typeof f.y !== 'number' || typeof f.link !== 'number') return null;
-  return { part: f.part, y: f.y, link: f.link, id: f.id, label: typeof f.label === 'string' ? f.label.slice(0, 200) : cmPartName(f.part) };
+  return { part: f.part, y: f.y, link: f.link, id: f.id, label: typeof f.label === 'string' ? f.label.slice(0, 200) : cmPartName(f.part), place: f.place && typeof f.place === 'object' ? f.place : null };
 }
+const atClean = s => s && Array.isArray(s.at) && s.at.length === 3 && s.at.every(Number.isInteger) ? s.at : null;
 function backShow(from) {
   backFrom = from;
   const b = document.getElementById('back-btn');
   if (!b) return;
-  b.hidden = !from;
+  b.hidden = document.getElementById('back-bar').hidden = !from;
+  if (!from) lineMark(null); else if (ordered[curIdx]) backFile(ordered[curIdx]);
   if (from) { b.textContent = '← Back to ' + from.label; b.title = 'Back to where you were: ' + from.label + ' (the browser\'s Back button does the same)'; }
   if (diffActive()) measureHeader();
 }
@@ -1892,12 +1984,13 @@ function backRestore(from) {
   if (a && a.closest('details')) a.closest('details').open = true;
   const place = () => { window.scrollTo(0, from.y); };
   place(); requestAnimationFrame(place);          // the browser may set its own remembered position in between
+  if (from.place) { window.qxReturn?.(from.place); return; }
   if (a) { a.classList.add('back-flash'); setTimeout(() => a.classList.remove('back-flash'), 1700); a.focus({ preventScroll: true }); }
 }
 window.addEventListener('popstate', e => {
   const was = backFrom, now = backClean(e.state);
   backShow(null);
-  if (now) { switchPart('diff', false); backShow(now); if (typeof e.state.file === 'string') { fileReveal(e.state.file); jumpTo(e.state.file); } }   // Forward, onto the entry a link added
+  if (now) { switchPart('diff', false); backShow(now); if (typeof e.state.file === 'string') diffShow(e.state.file, atClean(e.state)); }   // Forward, onto the entry a link added
   else if (was && e.state && e.state.origin === was.id) backRestore(was);
   else if (!location.hash) switchPart(PART_KEYS[0], false);                                      // the page as first opened
   else restoreFromHash();
@@ -3328,7 +3421,7 @@ function cmJump(c) {
   }
   cmFlash = c.id; cmDraw();
   if (c.part === 'diff' && c.kind !== 'part') { anchor = c._el && c._el[0]; hkShow(anchor); }
-  if (anchor) anchor.scrollIntoView({ block: 'center' });
+  if (anchor && anchor.closest('.sp')) landOn(anchor); else if (anchor) anchor.scrollIntoView({ block: 'center' });
   clearTimeout(cmFlashT); cmFlashT = setTimeout(() => { cmFlash = null; cmDraw(); }, 1700);
 }
 function cmPanelInit() {
@@ -3744,7 +3837,11 @@ window.addEventListener('DOMContentLoaded', () => {
   revInit();      // before the comments are placed: the legend stands in the page
   cmInit();
   if (cmTaken) showToast('Taken from this file: ' + cmTookText());
-  if (diffActive()) backShow(backClean(history.state));     // a reload on the entry a link added keeps the way back
+  if (diffActive()) {      // a reload on the entry a link added keeps the way back
+    const st = history.state, from = backClean(st);
+    backShow(from);
+    if (from && typeof st.file === 'string') { lineMark(st.file, atClean(st)); syncNavToScroll(); }
+  }
 });
 // Stable anchors and a v1 edit keep explorer feedback on the existing export path.
 const explorerBase = cmHash(JSON.stringify(QX.model));
@@ -3766,10 +3863,18 @@ function explorerFile(e) {
   return QX.paths.includes(e.diffPath) ? e.diffPath : null;
 }
 window.qxHasDiff = e => !!explorerFile(e);
-window.qxDiff = e => {
+// The lines of an excerpt in the diff: on the side whose text agrees with the excerpt. None when they did not change.
+function excerptAt(path, e) {
+  const text = e.text.split('\n'), agree = side => cmDiffSide(path, side).filter(r => r.ln >= e.start && r.ln <= e.end && r.c === text[r.ln - e.start]).length;
+  const was = agree('old'), now = agree('new');
+  return was || now ? [now >= was ? 1 : 0, e.start, e.end] : null;
+}
+window.qxDiff = (e, place, name) => {
   const path = explorerFile(e);
   if (!path) return false;
-  switchPart('diff'); fileReveal(path); jumpTo(path);
+  const at = excerptAt(path, e);
+  diffVisit({ part: 'explorer', y: Math.round(window.scrollY), link: -1, label: cmPartName('explorer') + (name ? ': ' + name : ''), place }, path, at);
+  if (!at) showToast('These lines did not change, so the diff opens at the top of the file.');
   return true;
 };
 window.qxReadEdits = () => {
