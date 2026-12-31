@@ -69,6 +69,7 @@
         <div class="xe-legend"><span data-status="added">+ Added</span>
           <span data-status="removed">− Removed</span><span data-status="changed">Δ Changed</span></div>
       </div>
+      <div class="xe-split" role="separator" aria-orientation="vertical" aria-label="Width of the code panel" tabindex="0" title="Drag to resize, double-click to reset"></div>
       <div class="xe-info" aria-label="Inspector"></div>
     </div>
     <div class="xe-tour">
@@ -305,6 +306,7 @@
       ${(x.evidence || []).map((id, i) => source(id, i === 0)).join('')}
       ${(before?.evidence || []).filter(id => !x.evidence?.includes(id)).map(id => '<small>Before</small>' + source(id, false)).join('')}`;
     info.scrollTop = 0;
+    fitCode();
     get('.xe-close').onclick = () => pick(null);
     if (fields) get('.xe-apply').onclick = () => {
       const label = get('.xe-form input').value.trim(), description = get('.xe-form textarea').value.trim();
@@ -492,6 +494,44 @@
   root.addEventListener('focusin', hover);
   root.addEventListener('pointerout', () => { if (!drag) highlight(selected); });
   root.addEventListener('focusout', () => highlight(selected));
+  // The reader sets the width of the panel. The styles keep room for the diagram.
+  const split = get('.xe-split'), WIDTH = 'xe-panel';
+  function panel(width) {
+    if (width) root.style.setProperty('--xe-panel', Math.max(240, Math.round(width)) + 'px');
+    else root.style.removeProperty('--xe-panel');
+    const real = Math.round(info.getBoundingClientRect().width);
+    if (width && real) root.style.setProperty('--xe-panel', real + 'px');
+    split.setAttribute('aria-valuenow', real);
+    try { width ? localStorage.setItem(WIDTH, real || width) : localStorage.removeItem(WIDTH); } catch (e) {}
+  }
+  try { const saved = parseInt(localStorage.getItem(WIDTH), 10); if (saved) root.style.setProperty('--xe-panel', saved + 'px'); } catch (e) {}
+  split.onpointerdown = e => {
+    if (e.button !== 0) return;
+    const from = e.clientX, width = info.getBoundingClientRect().width;
+    e.preventDefault(); split.setPointerCapture(e.pointerId);
+    split.onpointermove = m => panel(width + from - m.clientX);
+    split.onpointerup = split.onpointercancel = () => { split.onpointermove = null; };
+  };
+  split.ondblclick = () => panel(0);
+  split.onkeydown = e => {
+    const step = { ArrowLeft: 40, ArrowRight: -40 }[e.key];
+    if (!step && e.key !== 'Home') return;
+    e.preventDefault(); panel(step ? info.getBoundingClientRect().width + step : 0);
+  };
+  // A code block ends inside the panel, so its sideways scrollbar is always in reach.
+  function fitCode() {
+    const height = info.clientHeight;
+    if (!height) return;
+    let first = true;
+    info.querySelectorAll('details[open] pre').forEach(pre => {
+      const above = pre.getBoundingClientRect().top - info.getBoundingClientRect().top + info.scrollTop;
+      const room = height - above - 14;
+      pre.style.maxHeight = (first && room >= 200 ? room : Math.max(160, height - 60)) + 'px';
+      first = false;
+    });
+  }
+  info.addEventListener('toggle', fitCode, true);
+  new ResizeObserver(fitCode).observe(info);
   const wide = window.matchMedia('(min-width: 1100px)');
   function setIndex(on) {
     root.classList.toggle('xe-show-index', on);

@@ -221,6 +221,27 @@ async function routeLibs(target) {
     await explorer.click('.xe-revisions button:first-of-type');
     log(await explorer.evaluate(() => !CM.edits['@explorer']), 'Undo clears the only explorer edit');
     await explorer.click('.xe-revisions button:nth-of-type(2)');
+    // The code panel: wider by dragging or by keys, never over the whole diagram, kept after a reload, and its code scrolls in place.
+    const panel = () => explorer.evaluate(() => {
+      const info = document.querySelector('.xe-info'), pre = info.querySelector('details[open] pre'), box = info.getBoundingClientRect();
+      if (pre) { pre.scrollLeft = 40; pre.scrollTop = 40; }
+      const number = pre?.querySelector('span').getBoundingClientRect().left - pre?.getBoundingClientRect().left;
+      return { width: Math.round(box.width), stage: document.querySelector('.xe-stage').clientWidth, saved: +localStorage.getItem('xe-panel'),
+        code: !pre || (getComputedStyle(pre).overflowX === 'auto' && pre.clientHeight <= info.clientHeight && number >= 0 && number < 8 && info.scrollWidth <= info.clientWidth) };
+    });
+    const drag = async to => {
+      const b = await explorer.locator('.xe-split').boundingBox();
+      await explorer.mouse.move(b.x + 4, b.y + 60); await explorer.mouse.down();
+      await explorer.mouse.move(b.x + 4 + to, b.y + 60, { steps: 4 }); await explorer.mouse.up();
+    };
+    const at = await panel(); await drag(-150);
+    const wider = await panel(); await drag(-3000);
+    const most = await panel(); await explorer.focus('.xe-split'); await explorer.keyboard.press('ArrowRight');
+    const keyed = await panel(); await explorer.dblclick('.xe-split');
+    const back = await panel();
+    const panelOk = Math.abs(wider.width - at.width - 150) < 3 && wider.saved === wider.width && most.stage >= 279 && keyed.width === most.width - 40 &&
+      back.width === at.width && !back.saved && [at, wider, most].every(p => p.code);
+    log(panelOk, 'The code panel resizes by dragging and keys, leaves room for the diagram, resets, and scrolls its code' + (panelOk ? '' : ' ' + JSON.stringify({ at, wider, most, keyed, back })));
     await explorer.click('.xe-info [data-note="entity"]');
     await explorer.fill('.cm-card textarea', 'Check explorer comment');
     await explorer.click('.cm-card .cm-save');

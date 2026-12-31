@@ -46,10 +46,13 @@ body:has(#explorer.xe-full) { overflow: hidden; }
 }
 #explorer.xe-full .xe-grid { flex: 1 0 320px; }
 #explorer .xe-index, #explorer .xe-info {
-  padding: 14px; overflow: auto; overscroll-behavior: contain; flex: 0 0 var(--xe-panel);
-  background: var(--surface); min-width: 0; border-left: 1px solid var(--border);
+  padding: 14px; overflow: auto; overscroll-behavior: contain; flex: 0 1 var(--xe-panel);
+  background: var(--surface); min-width: 0;
 }
-#explorer .xe-index { display: none; flex-basis: clamp(180px, 16vw, 260px); border: none; border-right: 1px solid var(--border); }
+#explorer .xe-split { flex: 0 0 9px; margin-right: -4px; z-index: 1; cursor: col-resize; touch-action: none; background: linear-gradient(var(--border), var(--border)) 4px 0 / 1px 100% no-repeat; }
+#explorer .xe-split::after { content: ''; display: block; position: relative; top: calc(50% - 18px); left: 1px; width: 7px; height: 36px; border-radius: 4px; background: var(--xe-line); }
+#explorer .xe-split:is(:hover,:active,:focus-visible) { background: var(--link); outline: none; }
+#explorer .xe-index { display: none; flex: 0 0 clamp(180px, 16vw, 260px); border: none; border-right: 1px solid var(--border); }
 #explorer.xe-show-index .xe-index { display: block; }
 #explorer .xe-index input, #explorer .xe-form :is(input,textarea) { display: block; width: 100%; margin: 4px 0 8px; }
 #explorer .xe-items h3 { margin: 18px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
@@ -63,11 +66,11 @@ body:has(#explorer.xe-full) { overflow: hidden; }
 #explorer .xe-info li { margin-block: 4px; }
 #explorer details { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 12px; }
 #explorer summary { font-size: 13px; font-weight: 600; }
-#explorer pre { display: flex; white-space: pre; max-height: 45vh; padding: 8px; font-size: 12px; }
-#explorer pre code { white-space: pre; font: inherit; padding: 0; background: none; }
-#explorer pre span { text-align: right; user-select: none; color: var(--text-light); padding-right: 12px; }
+#explorer pre { display: flex; white-space: pre; overflow: auto; max-height: 45vh; padding: 0 8px 0 0; font-size: 12px; }
+#explorer pre code { white-space: pre; font: inherit; padding: 8px 0; background: none; overflow: visible; }
+#explorer pre span { position: sticky; left: 0; flex: none; height: max-content; text-align: right; user-select: none; color: var(--text-light); background: var(--pre-bg); padding: 8px 12px 8px 8px; }
 #explorer .xe-stage {
-  position: relative; min-width: 0; flex: 1; overflow: hidden; background-color: var(--cy-bg);
+  position: relative; min-width: 280px; flex: 1; overflow: hidden; background-color: var(--cy-bg);
 }
 #explorer svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
 #explorer svg:active { cursor: grabbing; }
@@ -117,7 +120,8 @@ body:has(#explorer.xe-full) { overflow: hidden; }
   #explorer :is(.xe-tools,.xe-revisions,.xe-tour) { padding: 8px; gap: 5px; }
   #explorer .xe-tools button { padding: 5px 7px; }
   #explorer .xe-grid { flex-direction: column; height: 65vh; min-height: 415px; }
-  #explorer .xe-info { display: none; }
+  #explorer :is(.xe-info,.xe-split) { display: none; }
+  #explorer .xe-stage { min-width: 0; }
   #explorer.xe-selected .xe-info {
     display: block; border: 0; border-top: 1px solid var(--border); flex: 0 0 40%; padding: 10px;
   }
