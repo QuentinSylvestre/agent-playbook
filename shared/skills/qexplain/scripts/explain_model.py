@@ -101,8 +101,9 @@ def refs(ids, pool):
 
 
 def prepare(model, specs, full, patterns, targets=()):
-    require(isinstance(model, dict) and set(model) <= {"nodes", "edges", "views", "tour", "evidence"},
-            "expected nodes, edges, views, tour and evidence")
+    require(isinstance(model, dict) and set(model) <= {"nodes", "edges", "views", "tour", "evidence", "flows"},
+            "expected nodes, edges, views, tour, evidence and flows")
+    require(type(model.setdefault("flows", 1)) is int and model["flows"] > 0, "flows is the number of flows followed")
     sources = snapshots(specs)
     evidence = records(model.get("evidence", []))
     views = records(model["views"])

@@ -57,6 +57,13 @@ class ModelTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.snapshots(self.snap * 2)
 
+    def test_flows(self):
+        self.assertEqual(engine.prepare(self.model(), self.snap, False, [])["flows"], 1)
+        self.assertEqual(engine.prepare(dict(self.model(), flows=2), self.snap, False, [])["flows"], 2)
+        for wrong in (0, "2", True):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                engine.prepare(dict(self.model(), flows=wrong), self.snap, False, [])
+
     def test_target_alias_and_identity(self):
         sources = engine.snapshots(self.snap)
         target = [("api/", self.repo, [sources["prior"][1], "INDEX"])]

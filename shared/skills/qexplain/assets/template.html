@@ -16,9 +16,8 @@
   DATA slot is fixed code shared by every artifact.
 -->
 <script>
-  // Apply the stored theme and sketch setting before first paint, so a reader never sees a flash.
+  // Apply the stored theme before first paint, so a reader never sees a flash.
   try { if (localStorage.getItem('qexplain-change-theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); } catch (e) {}
-  try { if (localStorage.getItem('qexplain-change-sketch') === 'classic') document.documentElement.setAttribute('data-sketch', 'classic'); } catch (e) {}
 </script>
 <!--@MERMAID-->
 <!--@HLJS-->
@@ -29,7 +28,7 @@
     --border: #ddd; --border-strong: #ccc; --pre-bg: #f0f0f0;
     --callout-bg: #f0f6ff; --callout-border: #0066cc;
     --link: #0066cc; --btn-bg: #f7f7f7;
-    --cy-bg: #f7f9fc; --cy-border: #e0e0e0;
+    --cy-bg: #ffffff; --cy-border: #e0e0e0;
     --toggle-bg: #e0e0e0; --toggle-text: #333;
     --part-bar-h: 43px;
   }
@@ -46,7 +45,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 16px; line-height: 1.6; color: var(--text); background: var(--bg); margin: 0; padding: 0;
   }
-  /* Top-right tools: Info, sketch or classic, theme. The part bar keeps room for them (fitTools). */
+  /* Top-right tools: Info, theme. The part bar keeps room for them (fitTools). */
   .top-tools { position: fixed; top: 0.5rem; right: 1rem; z-index: 200; display: flex; gap: 0.4rem; align-items: center; }
   .theme-toggle {
     padding: 0.25rem 0.6rem; border-radius: 4px; border: 1px solid var(--border-strong);
@@ -74,7 +73,7 @@
   .callout.warn { border-color: #cc8800; }
   /* Part bar */
   .part-bar { position: sticky; top: 0; background: var(--surface); border-bottom: 2px solid var(--border); z-index: 100; display: flex; flex-wrap: wrap; padding: 0 13rem 0 1.5rem; }
-  .part-btn { padding: 0.6rem 1.2rem; border: none; background: none; cursor: pointer; font-size: 0.9rem; font-weight: 500; color: var(--text-light); border-bottom: 3px solid transparent; margin-bottom: -2px; }
+  .part-btn { padding: 0.6rem 0.75rem; border: none; background: none; cursor: pointer; font-size: 0.9rem; font-weight: 500; color: var(--text-light); border-bottom: 3px solid transparent; margin-bottom: -2px; }
   .part-btn.active { color: var(--link); border-bottom-color: var(--link); }
   .part-panel { display: none; }
   .part-panel.active { display: block; }
@@ -103,31 +102,47 @@
   .sub-btn.active, .map-btn.active { background: var(--link); color: #fff; border-color: var(--link); }
   .sub-panel, .map-panel { display: none; }
   .sub-panel.active, .map-panel.active { display: block; }
-  .map-note { font-size: 0.85rem; color: var(--text-light); font-style: italic; }
+  .map-note { font-size: 0.95rem; color: var(--text); margin: 0.2rem 0 0.6rem; max-width: 70ch; }
+  .map-title { margin: 0.6rem 0 0; }
+  .part-goal { margin: 1.1rem 0 1.2rem; padding: 0 0 0.6rem; border-bottom: 1px solid var(--border); color: var(--text-light); font-size: 0.95rem; }
+  #part-explorer > .part-goal { margin: 1.1rem 1rem 1rem; }
+  #main > .part-goal { margin-top: 0; }
+  .part-grp { align-self: center; font-size: 0.68rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-light); padding: 0 0.3rem 0 0; }
+  .part-grp ~ .part-grp { margin-left: 0.9rem; padding-left: 1.1rem; border-left: 1px solid var(--border-strong); }
+  .legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; align-items: center; font-size: 0.8rem; color: var(--text-light); margin: 0.3rem 0; }
+  .legend i { display: inline-block; width: 14px; height: 10px; border: 1.5px solid; border-radius: 3px; margin-right: 0.35rem; }
+  .legend .lg-removed { background: #fff; border: 1.5px dashed #b3261e; } [data-theme="dark"] .legend .lg-removed { background: #262b33; border-color: #f08a82; }
+  .legend .lg-new { background: #eaf1fb; border-color: #2f6fb5; } .legend .lg-changed { background: #fdf0e6; border-color: #c2571f; } .legend .lg-existing { background: #fff; border-color: #8a94a8; }
+  [data-theme="dark"] .legend .lg-new { background: #1b2c42; border-color: #7fb0ea; } [data-theme="dark"] .legend .lg-changed { background: #3a2618; border-color: #f08a59; } [data-theme="dark"] .legend .lg-existing { background: #262b33; border-color: #8590a3; }
+  .legend .chg { margin: 0; }
+  .sec-src { margin: 0.4rem 0 0.9rem; font-size: 0.86rem; color: var(--text-light); } .sec-src summary { cursor: pointer; } .sec-src .sec-files { margin: 0.4rem 0 0; font-size: 1em; }
   .chg { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; margin: 0 0 0.4rem; cursor: pointer; user-select: none; }
-  /* Diagrams. D2 comes as four inlined SVGs (light or dark, sketch or classic); CSS shows one. */
+  /* Diagrams. D2 comes as two inlined SVGs (light and dark); CSS shows one. */
   .dg { margin: 1.2rem 0; width: min(1100px, calc(100vw - 32px)); position: relative; left: 50%; transform: translateX(-50%); }
   body.wide-part .dg { width: auto; left: 0; transform: none; }
   .dgv, .dg .mmd { cursor: zoom-in; }
   .dgv { border: 1px solid var(--cy-border); border-radius: 4px; overflow-x: auto; background: var(--cy-bg); }
   .dgv > svg { display: block; max-width: 100%; max-height: 75vh; height: auto; margin: 0 auto; }
   html[data-theme="dark"] .dgv.v-light, html:not([data-theme="dark"]) .dgv.v-dark { display: none; }
-  html[data-sketch="classic"] .dgv.v-sketch, html:not([data-sketch="classic"]) .dgv.v-classic { display: none; }
   /* Guided tour: dim everything but the step, outline the step */
   .dgv > svg.tour-on g.dim { opacity: 0.18; transition: opacity 0.2s; }
-  .dgv > svg.tour-on g.tour-hl { filter: drop-shadow(0 0 2px #f57c00) drop-shadow(0 0 1px #f57c00); }
+  .dgv > svg.tour-on g.tour-hl { filter: drop-shadow(0 0 2px #c2571f) drop-shadow(0 0 1px #c2571f); }
   .mmd svg g.dim, .mmd svg path.dim, .mmd svg .edgeLabel.dim { opacity: 0.18; }
-  .mmd svg g.tour-hl { filter: drop-shadow(0 0 2px #f57c00) drop-shadow(0 0 1px #f57c00); }
+  .mmd svg g.tour-hl { filter: drop-shadow(0 0 2px #c2571f) drop-shadow(0 0 1px #c2571f); }
   /* Show changes off: the highlighted classes look like existing parts. Arrowheads keep their colour. */
-  .dg.plain .v-light g.new > .shape > *, .dg.plain .v-light g.changed > .shape > *, .dg.plain .v-light g.removed > .shape > * { fill: #eef1f4 !important; stroke: #9aa5b2 !important; stroke-dasharray: none !important; }
-  .dg.plain .v-dark g.new > .shape > *, .dg.plain .v-dark g.changed > .shape > *, .dg.plain .v-dark g.removed > .shape > * { fill: #222a33 !important; stroke: #5a6573 !important; stroke-dasharray: none !important; }
-  .dg.plain .v-light g.new text, .dg.plain .v-light g.changed text, .dg.plain .v-light g.removed text { fill: #1d2530 !important; }
-  .dg.plain .v-dark g.new text, .dg.plain .v-dark g.changed text, .dg.plain .v-dark g.removed text { fill: #e3e8ee !important; }
-  .dg.plain .v-light g.new-edge path.connection, .dg.plain .v-light g.changed-edge path.connection, .dg.plain .v-light g.removed-edge path.connection { stroke: #0d32b2 !important; stroke-width: 2px !important; stroke-dasharray: none !important; }
-  .dg.plain .v-dark g.new-edge path.connection, .dg.plain .v-dark g.changed-edge path.connection, .dg.plain .v-dark g.removed-edge path.connection { stroke: #cba6f7 !important; stroke-width: 2px !important; stroke-dasharray: none !important; }
-  .dg.plain .v-light marker .connection { fill: #0d32b2 !important; }
-  .dg.plain .v-dark marker .connection { fill: #cba6f7 !important; }
-  .dg.plain g.removed, .dg.plain g.removed-edge { display: none; }
+  .dg.plain .v-light g.new > .shape > *, .dg.plain .v-light g.changed > .shape > *, .dg.plain .v-light g.removed > .shape > * { fill: #ffffff !important; stroke: #8a94a8 !important; stroke-dasharray: none !important; }
+  .dg.plain .v-dark g.new > .shape > *, .dg.plain .v-dark g.changed > .shape > *, .dg.plain .v-dark g.removed > .shape > * { fill: #262b33 !important; stroke: #8590a3 !important; stroke-dasharray: none !important; }
+  .dg.plain .v-light g.new text, .dg.plain .v-light g.changed text, .dg.plain .v-light g.removed text { fill: #1f2937 !important; }
+  .dg.plain .v-dark g.new text, .dg.plain .v-dark g.changed text, .dg.plain .v-dark g.removed text { fill: #e8edf4 !important; }
+  .dg.plain .v-light g.new-edge path.connection, .dg.plain .v-light g.changed-edge path.connection, .dg.plain .v-light g.removed-edge path.connection { stroke: #5b667a !important; stroke-width: 2px !important; stroke-dasharray: none !important; }
+  .dg.plain .v-dark g.new-edge path.connection, .dg.plain .v-dark g.changed-edge path.connection, .dg.plain .v-dark g.removed-edge path.connection { stroke: #a3adbd !important; stroke-width: 2px !important; stroke-dasharray: none !important; }
+  .dg.plain .v-light marker .connection { fill: #5b667a !important; }
+  .dg.plain .v-dark marker .connection { fill: #a3adbd !important; }
+  .dg.plain g.removed, .dg.plain g.removed-edge, .dg.plain .state-sign { display: none; }
+  .legend:has(.chg input:not(:checked)) .lg-key, .map-panel:has(.chg input:not(:checked)) .what-changed { display: none; }
+  .what-changed { margin: 0.6rem 0 1rem; font-size: 0.95rem; }
+  .what-changed ul { margin: 0.3rem 0 0; padding-left: 1.2rem; columns: 2 24rem; column-gap: 2rem; }
+  .what-changed li { break-inside: avoid; }
   /* Click a diagram to read it full window */
   #dg-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78); z-index: 500; overflow: hidden; padding: 3rem 2vw 1.5rem; }
   #dg-overlay[hidden] { display: none; }
@@ -146,9 +161,9 @@
   .tour-box button { padding: 0.2rem 0.6rem; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--surface); color: var(--text); cursor: pointer; font-size: 0.82rem; }
   .tour-caption { flex: 1; }
   .tour-step-label { color: var(--text-light); font-size: 0.8rem; white-space: nowrap; }
-  .seq-highlight { outline: 2px solid #f57c00 !important; outline-offset: 3px; }
-  text.seq-highlight { fill: #f57c00 !important; font-weight: bold; }
-  /* Change summary */
+  .seq-highlight { outline: 2px solid #c2571f !important; outline-offset: 3px; }
+  text.seq-highlight { fill: #c2571f !important; font-weight: bold; }
+  /* Files */
   table { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin: 1rem 0; }
   th { background: var(--pre-bg); text-align: left; padding: 0.4rem 0.6rem; border-bottom: 2px solid var(--border-strong); }
   td { padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -287,7 +302,7 @@
   .imv img { display: block; max-width: 100%; max-height: 420px; border: 1px solid var(--border); background: repeating-conic-gradient(rgba(128,128,128,.14) 0% 25%, transparent 0% 50%) 50% / 16px 16px; }
   .imv-none { padding: 16px; border: 1px dashed var(--border); border-radius: 4px; font-size: 12px; color: var(--muted); }
   @media (max-width: 700px) { .imvs { grid-template-columns: 1fr; } }
-  /* ---- Screenshots in the Brief and the Walkthrough. A pair shows one version at a time, or both side by side. ---- */
+  /* ---- Screenshots in the written parts. A pair shows one version at a time, or both side by side. ---- */
   .shot { margin: 1.25rem 0 1.5rem; }
   .shot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
   .shot-bar button { font: inherit; font-size: 0.78rem; padding: 3px 10px; border: 1px solid var(--border-strong); background: var(--btn-bg); color: var(--text); border-radius: 4px; cursor: pointer; }
@@ -329,7 +344,7 @@
   table.dt { width: 100%; border-collapse: collapse; margin: 0; font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; font-size: 11.5px; table-layout: fixed; }
   table.dt col.lnc { width: 46px; }
   table.dt td { padding: 0 8px; white-space: pre; vertical-align: top; border: none; line-height: 1.65; overflow: hidden; text-overflow: ellipsis; cursor: text; }
-  table.dt td.expanded { white-space: pre-wrap; overflow: visible; text-overflow: clip; }
+  table.dt td.expanded { white-space: pre-wrap; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
   table.dt td.ln { color: var(--muted); text-align: right; font-size: 10px; padding: 0 6px; border-right: 1px solid var(--border); cursor: pointer; user-select: none; white-space: nowrap; overflow: visible; }
   tr.add td { background: var(--add-bg); } tr.add td.ln { color: var(--add-fg); }
   tr.del td { background: var(--del-bg); } tr.del td.ln { color: var(--del-fg); }
@@ -357,7 +372,9 @@
     .page { padding: 0 1rem 3rem; }
     .part-bar { padding: 0 0.5rem; }
     .top-tools { position: static; width: 100%; justify-content: flex-end; padding-top: 0.35rem; }
-    .part-btn { padding: 0.5rem 0.6rem; }
+    .part-btn { padding: 0.4rem 0.5rem; }
+    .part-grp { flex: 0 0 100%; padding: 0.35rem 0.5rem 0; } .part-grp ~ .part-grp { margin: 0; padding: 0.35rem 0.5rem 0; border: 0; border-top: 1px solid var(--border); }
+    .part-bar { position: static; }
     #header { position: static; }
     #nav, #nav-resizer { display: none; }
     #main { margin-left: 0; padding: 12px; }
@@ -590,11 +607,14 @@
   @media print {
     [data-theme="dark"] {
       --bg: #fff; --surface: #fff; --text: #1a1a1a; --text-light: #546e7a; --border: #ddd; --border-strong: #ccc; --pre-bg: #f0f0f0;
-      --callout-bg: #f0f6ff; --callout-border: #0066cc; --link: #0066cc; --btn-bg: #f7f7f7; --cy-bg: #f7f9fc; --cy-border: #e0e0e0;
+      --callout-bg: #f0f6ff; --callout-border: #0066cc; --link: #0066cc; --btn-bg: #f7f7f7; --cy-bg: #ffffff; --cy-border: #e0e0e0;
     }
     #part-diff, [data-theme="dark"] #part-diff { --bg:#fff; --surface:#fff; --border:#d0d7de; --text:#1f2328; --muted:#57606a; --accent:#0969da; --add-bg:#e6ffec; --add-fg:#1a7f37; --del-bg:#ffebe9; --del-fg:#cf222e; --hunk-bg:#ddf4ff; --hunk-fg:#0550ae; --rv-bg:#fff;
       --hl-key:#cf222e; --hl-str:#0a3069; --hl-com:#6e7781; --hl-num:#0550ae; --hl-fn:#8250df; --hl-type:#953800; --hl-attr:#116329; }
     html, body { background: #fff !important; }
+    .part-goal { color: var(--text); }
+    [data-theme="dark"] .legend .lg-new { background: #eaf1fb; border-color: #2f6fb5; } [data-theme="dark"] .legend .lg-changed { background: #fdf0e6; border-color: #c2571f; }
+    [data-theme="dark"] .legend .lg-existing { background: #fff; border-color: #8a94a8; } [data-theme="dark"] .legend .lg-removed { background: #fff; border-color: #b3261e; }
     body, body.cm-open { padding: 0 !important; }
     .part-bar, .top-tools, #header, #nav, #nav-resizer, #cm-panel, #cm-add, .cm-badd, .cm-card, #cm-hint, #toast, #info-pop, #dg-overlay, #copybox, .cm-layer, .cm-dgl, .cm-mark, .cm-dgbar, .cm-dgtip, .dg-src,
     #save-warn, .rev-bar, .sub-bar, .map-bar, .tour-box button, .rbtn, .cbtn, .colbtn, .cm-tadd, .dg-src-add, .noscript { display: none !important; }
@@ -613,9 +633,9 @@
     .dg { width: 100% !important; left: 0 !important; transform: none !important; break-inside: avoid; }
     .dgv { overflow: visible; }
     .dgv > svg { max-height: none; }
-    /* A D2 diagram is printed in its light drawing, in the sketch or classic style that is on screen. */
+    /* A D2 diagram is printed in its light drawing, whatever the theme on screen. */
     html[data-theme="dark"] .dgv.v-dark { display: none !important; }
-    html[data-theme="dark"]:not([data-sketch="classic"]) .dgv.v-light.v-sketch, html[data-theme="dark"][data-sketch="classic"] .dgv.v-light.v-classic { display: block !important; }
+    html[data-theme="dark"] .dgv.v-light { display: block !important; }
     /* A Mermaid diagram is drawn by a script in the colours of the theme on screen, and cannot be drawn again in the
        middle of printing. One drawn for the dark theme is turned to light by inverting it and turning its hues back. */
     html[data-theme="dark"] .mmd svg { filter: invert(1) hue-rotate(180deg); }
@@ -633,7 +653,7 @@ body.cm-off #explorer [data-note] { display: none; }
 </style>
 </head>
 <body>
-<noscript><p class="noscript"><strong>Scripts are off in this browser.</strong> The Brief below can be read. The other parts, the diff, the diagrams drawn in the page, the tours and the comments need scripts: allow them for this file, or open it in another browser.</p></noscript>
+<noscript><p class="noscript"><strong>Scripts are off in this browser.</strong> The Overview below can be read. The other parts, the diff, the diagrams drawn in the page, the tours and the comments need scripts: allow them for this file, or open it in another browser.</p></noscript>
 
 <div class="part-bar" id="top-bar">
   <div class="top-tools" id="top-tools">
@@ -642,31 +662,54 @@ body.cm-off #explorer [data-note] { display: none; }
       <button class="cm-sw cm-on" id="cm-toggle" type="button" role="switch" aria-checked="true" onclick="cmSetOff(!cmOff())" aria-label="Annotate" title="Annotate: show or hide the comment buttons, markers and highlights"><span class="cm-sw-k"></span></button>
     </span>
     <button class="theme-toggle" id="info-toggle" type="button" onclick="toggleInfo()" aria-expanded="false" aria-controls="info-pop" title="Repository, range, build and the path of this page">Info</button>
-    <button class="theme-toggle sketch-toggle" id="sketch-toggle" onclick="toggleSketch()" title="Switch the diagrams between sketch and classic style" hidden>Classic style</button>
     <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle dark/light mode">Theme</button>
   </div>
-<!--@PART:brief--><button class="part-btn active" data-part="brief" onclick="switchPart('brief')">Brief</button><!--@/PART:brief-->
-<!--@PART:walkthrough--><button class="part-btn" data-part="walkthrough" onclick="switchPart('walkthrough')">Walkthrough</button><!--@/PART:walkthrough-->
-<!--@PART:explorer--><button class="part-btn" data-part="explorer" onclick="switchPart('explorer')">Explore</button><!--@/PART:explorer-->
-<!--@PART:maps--><button class="part-btn" data-part="maps" onclick="switchPart('maps')">Maps</button><!--@/PART:maps-->
-<!--@PART:summary--><button class="part-btn" data-part="summary" onclick="switchPart('summary')">Change summary</button><!--@/PART:summary-->
-<!--@PART:diff--><button class="part-btn" data-part="diff" onclick="switchPart('diff')">Diff review</button><!--@/PART:diff-->
+<!--@UNDERSTANDGRP-->
+<!--@PART:brief--><button class="part-btn active" data-part="brief" onclick="switchPart('brief')">Overview</button><!--@/PART:brief-->
+<!--@PART:maps--><button class="part-btn" data-part="maps" onclick="switchPart('maps')">Flows</button><!--@/PART:maps-->
+<!--@PART:explorer--><button class="part-btn" data-part="explorer" onclick="switchPart('explorer')"><!--@EXPLORERNAME--></button><!--@/PART:explorer-->
+<!--@PART:data--><button class="part-btn" data-part="data" onclick="switchPart('data')">Data</button><!--@/PART:data-->
+<!--@PART:operate--><button class="part-btn" data-part="operate" onclick="switchPart('operate')">Set up and run</button><!--@/PART:operate-->
+<!--@PART:remaining--><button class="part-btn" data-part="remaining" onclick="switchPart('remaining')">Remaining work</button><!--@/PART:remaining-->
+<!--@REVIEWGRP-->
+<!--@PART:walkthrough--><button class="part-btn" data-part="walkthrough" onclick="switchPart('walkthrough')">Code guide</button><!--@/PART:walkthrough-->
+<!--@PART:summary--><button class="part-btn" data-part="summary" onclick="switchPart('summary')">Files</button><!--@/PART:summary-->
+<!--@PART:diff--><button class="part-btn" data-part="diff" onclick="switchPart('diff')">Diff</button><!--@/PART:diff-->
 </div>
 
 <!--@PART:brief--><div id="part-brief" class="part-panel active"><div class="page">
+<p class="part-goal"><!--@GOAL:brief--></p>
 <!--@BRIEF-->
 </div></div><!--@/PART:brief-->
 
 <!--@PART:walkthrough--><div id="part-walkthrough" class="part-panel"><div class="page">
+<p class="part-goal"><!--@GOAL:walkthrough--></p>
 <!--@WALKTHROUGH-->
 </div></div><!--@/PART:walkthrough-->
 
-<!--@PART:explorer--><div id="part-explorer" class="part-panel"><section id="explorer"></section></div><!--@/PART:explorer-->
+<!--@PART:explorer--><div id="part-explorer" class="part-panel"><p class="part-goal"><!--@GOAL:explorer--></p><section id="explorer"></section></div><!--@/PART:explorer-->
 <!--@PART:maps--><div id="part-maps" class="part-panel"><div class="page">
+<p class="part-goal"><!--@GOAL:maps--></p>
 <!--@MAPS-->
 </div></div><!--@/PART:maps-->
 
+<!--@PART:data--><div id="part-data" class="part-panel"><div class="page">
+<p class="part-goal"><!--@GOAL:data--></p>
+<!--@DATA-->
+</div></div><!--@/PART:data-->
+
+<!--@PART:operate--><div id="part-operate" class="part-panel"><div class="page">
+<p class="part-goal"><!--@GOAL:operate--></p>
+<!--@OPERATE-->
+</div></div><!--@/PART:operate-->
+
+<!--@PART:remaining--><div id="part-remaining" class="part-panel"><div class="page">
+<p class="part-goal"><!--@GOAL:remaining--></p>
+<!--@REMAINING-->
+</div></div><!--@/PART:remaining-->
+
 <!--@PART:summary--><div id="part-summary" class="part-panel"><div class="page">
+<p class="part-goal"><!--@GOAL:summary--></p>
 <!--@SUMMARY-->
 </div></div><!--@/PART:summary-->
 
@@ -691,7 +734,7 @@ body.cm-off #explorer [data-note] { display: none; }
   </div>
   <div id="nav"><div id="nav-inner"></div></div>
   <div id="nav-resizer" title="Drag to resize, double-click to reset"></div>
-  <div id="main"><div id="excluded-note"></div><div id="fc"></div></div>
+  <div id="main"><p class="part-goal"><!--@GOAL:diff--></p><div id="excluded-note"></div><div id="fc"></div></div>
 </div><!--@/PART:diff-->
 <div id="shot-ov" role="dialog" aria-modal="true" aria-label="The screenshot, in the full window" hidden><button type="button" id="shot-ov-x" title="Close (Esc)">Close</button><div id="shot-ov-body"></div></div>
 <div id="dg-overlay" role="dialog" aria-modal="true" aria-label="The diagram, in the full window" hidden><div id="dg-ov-bar"><button type="button" data-z="out" title="Zoom out (-)" aria-label="Zoom out">-</button><span id="dg-ov-zoom">100%</span><button type="button" data-z="in" title="Zoom in (+)" aria-label="Zoom in">+</button><button type="button" data-z="fit" title="Fit the window (0)">Fit</button></div><button id="dg-close" type="button">Close</button><div id="dg-ov-body"></div></div>
@@ -713,7 +756,7 @@ body.cm-off #explorer [data-note] { display: none; }
 // a save is a download of the page as built with the comments added. Its text is kept for that, taken here, before
 // anything is drawn on the page. The theme the reader chose is not part of it.
 const PAGE_SRC = location.protocol === 'file:' && window.showOpenFilePicker ? null
-  : '<!DOCTYPE html>\n' + document.documentElement.outerHTML.replace(/^<html[^>]*>/, m => m.replace(/ data-(theme|sketch)="[^"]*"/g, ''));
+  : '<!DOCTYPE html>\n' + document.documentElement.outerHTML.replace(/^<html[^>]*>/, m => m.replace(/ data-(theme)="[^"]*"/g, ''));
 const VIEWS = QX.views || [];           // [{vid, key, kind: 'd2'|'mermaid', seq, tour: [{caption, highlight, mark, lit}], tokens}]
 const VIEW_BY_ID = Object.fromEntries(VIEWS.map(v => [v.vid, v]));
 const PART_KEYS = Array.from(document.querySelectorAll('.part-btn')).map(b => b.dataset.part);
@@ -737,7 +780,7 @@ function switchPart(key, saveHash) {
   if (!PART_KEYS.includes(key)) return;
   document.querySelectorAll('.part-panel').forEach(p => p.classList.toggle('active', p.id === 'part-' + key));
   document.querySelectorAll('.part-btn').forEach(b => b.classList.toggle('active', b.dataset.part === key));
-  document.body.classList.toggle('wide-part', key !== 'brief' && key !== 'walkthrough');
+  document.body.classList.toggle('wide-part', !['brief', 'walkthrough', 'data', 'operate', 'remaining'].includes(key));
   if (key === 'maps') ensureMaps();
   if (key === 'diff') ensureDiff();
   renderMermaid(document.getElementById('part-' + key), key === 'maps' ? () => renderTourStep(currentVid) : null);
@@ -803,7 +846,7 @@ function toggleChanges(box) {
 }
 // Mermaid nodes carry their classDef names as classes. Off: new and changed look like existing, removed is hidden.
 function mermaidPlain(dg) {
-  const plain = dg.classList.contains('plain'), fill = isDark() ? '#222a33' : '#eef1f4', stroke = isDark() ? '#5a6573' : '#9aa5b2';
+  const plain = dg.classList.contains('plain'), fill = isDark() ? '#262b33' : '#ffffff', stroke = isDark() ? '#8590a3' : '#8a94a8';
   dg.querySelectorAll('.mmd g.node').forEach(g => {
     const c = g.classList;
     if (c.contains('removed')) g.style.display = plain ? 'none' : '';
@@ -815,30 +858,56 @@ function mermaidPlain(dg) {
 }
 
 // ---------------- Mermaid: renders only what is visible, and again when the theme changes ----------------
+// One at a time, each with its own theme and in a box outside the tabs, as wide as its place: Mermaid measures as it
+// draws, and in a tab that is left meanwhile everything measures zero.
+let mmdCount = 0, mmdQueue = Promise.resolve();
+function mermaidDraw(el, theme, width, font) {
+  mmdQueue = mmdQueue.then(() => {
+    if (el.dataset.theme !== theme) return null;      // a later theme change draws it
+    const box = document.createElement('div'); box.setAttribute('aria-hidden', 'true');
+    box.style.cssText = 'position: absolute; left: -99999px; top: 0;'; box.style.width = width + 'px'; box.style.font = font; document.body.appendChild(box);
+    mermaid.initialize({ startOnLoad: false, theme, sequence: { mirrorActors: false } });
+    return Promise.resolve().then(() => mermaid.render('mmd-' + (++mmdCount), QX.mermaid[el.dataset.mid].trim(), box)).then(r => {
+      if (el.dataset.theme === theme) { el.innerHTML = r.svg; el.setAttribute('data-processed', 'true'); }
+    }, () => { if (el.dataset.theme === theme) el.textContent = 'This diagram could not be drawn. Its source holds an error.'; }).then(() => box.remove());
+  });
+  return mmdQueue;
+}
 function renderMermaid(root, done) {
   if (!root || typeof mermaid === 'undefined') { if (done) done(); return; }
   const theme = isDark() ? 'dark' : 'default';
   const nodes = Array.from(root.querySelectorAll('.mmd')).filter(el => el.offsetParent !== null && el.dataset.theme !== theme);
   if (!nodes.length) { if (done) done(); return; }
   nodes.forEach(el => { el.removeAttribute('data-processed'); el.textContent = QX.mermaid[el.dataset.mid]; el.dataset.theme = theme; });
-  mermaid.initialize({ startOnLoad: false, theme, sequence: { mirrorActors: false } });
-  mermaid.run({ nodes }).catch(() => {}).then(() => { nodes.forEach(fixMermaidNotes); document.querySelectorAll('.dg.plain').forEach(mermaidPlain); if (done) done(); if (cmReady) { cmResolve(); cmDraw(); cmDrawPanel(); } });
+  Promise.all(nodes.map(el => mermaidDraw(el, theme, el.clientWidth, getComputedStyle(el).font))).then(() => { nodes.forEach(fixMermaidNotes); document.querySelectorAll('.dg.plain').forEach(mermaidPlain); if (done) done(); if (cmReady) { cmResolve(); cmDraw(); cmDrawPanel(); } });
 }
 
 // ---------------- Guided tours ----------------
 // D2 steps: {caption, highlight: [D2 ids], mark: [class tokens], lit: [class tokens]}, resolved by the build.
 // Mermaid flowchart steps: {caption, highlight: [node ids]}. Mermaid sequence steps: {caption, highlight: [text of a participant, message or note]}.
 const tourState = {};
+function tourAll(vid) { tourState[vid] = 0; renderTourStep(vid); }
 function tourMove(vid, dir) {
   const v = VIEW_BY_ID[vid];
   if (!v || !v.tour.length) return;
-  tourState[vid] = ((tourState[vid] || 0) + dir + v.tour.length) % v.tour.length;
+  tourState[vid] = ((tourState[vid] || 0) + dir + v.tour.length + 1) % (v.tour.length + 1);
   renderTourStep(vid);
 }
 function renderTourStep(vid) {
   const v = VIEW_BY_ID[vid];
   if (!v || !v.tour || !v.tour.length) return;
-  const i = tourState[vid] || 0, step = v.tour[i], panel = document.getElementById('view-' + vid);
+  // Position 0 is the whole picture with nothing dimmed; the steps follow, and the last one leads back to it.
+  const at = tourState[vid] || 0, panel = document.getElementById('view-' + vid);
+  panel.querySelector('.tour-all').hidden = at === 0;
+  if (at === 0) {
+    panel.querySelector('.tour-caption').textContent = v.overview || 'The whole picture. The right arrow explains it step by step.';
+    panel.querySelector('.tour-step-label').textContent = v.tour.length + (v.tour.length === 1 ? ' step' : ' steps');
+    panel.querySelectorAll('.tour-on').forEach(x => x.classList.remove('tour-on'));
+    panel.querySelectorAll('.dim, .tour-hl, .seq-highlight').forEach(x => x.classList.remove('dim', 'tour-hl', 'seq-highlight'));
+    panel.dataset.hl = 0;
+    return;
+  }
+  const i = at - 1, step = v.tour[i];
   panel.querySelector('.tour-caption').textContent = step.caption;
   panel.querySelector('.tour-step-label').textContent = (i + 1) + ' / ' + v.tour.length;
   let lit = 0;
@@ -943,16 +1012,6 @@ function toggleTheme() {
   // Mermaid draws with the theme it had at render time, so draw the visible diagrams again.
   renderMermaid(document.body, () => { if (currentVid) renderTourStep(currentVid); });
 }
-function applySketch(classic) {
-  document.documentElement.setAttribute('data-sketch', classic ? 'classic' : 'sketch');
-  document.getElementById('sketch-toggle').textContent = classic ? 'Sketch style' : 'Classic style';
-}
-function toggleSketch() {
-  const classic = document.documentElement.getAttribute('data-sketch') !== 'classic';
-  lsSet('qexplain-change-sketch', classic ? 'classic' : 'sketch');
-  applySketch(classic);
-}
-
 // ---------------- Diff review ----------------
 // Reviewed state lives under qexplain-change-diff-<explanation id>. The build writes the id (repo name plus the file
 // name without its date and _vN), so a rebuild keeps the state; local pages share one storage area, hence the repo.
@@ -1723,13 +1782,17 @@ function openOverlay(svg) {
   const c = svg.cloneNode(true);
   c.removeAttribute('style'); c.removeAttribute('width'); c.removeAttribute('height');
   const body = ovBody(), src = svg.closest('.dg'), stage = document.createElement('div');
-  stage.className = 'cm-ovv'; stage.appendChild(c);
+  stage.className = 'cm-ovv' + (svg.closest('.v-dark') ? ' v-dark' : ' v-light'); stage.appendChild(c);
   body.innerHTML = ''; body.appendChild(stage);
-  body.classList.add('dg'); body._src = src; body.dataset.name = src ? src.dataset.name || '' : ''; body.dataset.kind = src ? src.dataset.kind || '' : '';
+  body.classList.add('dg'); body.classList.toggle('plain', !!src && src.classList.contains('plain')); body._src = src; body.dataset.name = src ? src.dataset.name || '' : ''; body.dataset.kind = src ? src.dataset.kind || '' : '';
   OV.from = document.activeElement;
   document.getElementById('dg-overlay').hidden = false;
   document.getElementById('dg-close').focus();
-  ovFit(); if (cmReady) cmDraw();
+  ovFit();
+  // On a phone the whole picture is too small to read: open at reading size, from its top left. Fit shows it whole.
+  const vb = c.viewBox && c.viewBox.baseVal, w = body.clientWidth;
+  if (vb && w < 700 && vb.width * 0.85 > w * OV.z) { OV.z = Math.min(8, vb.width * 0.85 / w); OV.x = OV.y = 0; ovApply(); }
+  if (cmReady) cmDraw();
 }
 function closeOverlay() {
   const body = ovBody();
@@ -1737,7 +1800,7 @@ function closeOverlay() {
   document.getElementById('dg-overlay').hidden = true;
   if (OV.from && OV.from.isConnected) OV.from.focus({ preventScroll: true });
   OV.from = null;
-  body.innerHTML = ''; body.classList.remove('dg', 'cm-mode'); body._src = null; OV.drag = null;
+  body.innerHTML = ''; body.classList.remove('dg', 'cm-mode', 'plain'); body._src = null; OV.drag = null;
   if (cmReady) cmDraw();
 }
 document.addEventListener('click', e => {
@@ -1778,7 +1841,7 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mouseup', () => { OV.drag = null; });
 
-// A change summary row, or a file named under a Brief section, opens that file in Diff review.
+// A row of Files, or a file named under an Overview section, opens that file in Diff.
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-file]');
   if (!a) return;
@@ -1821,6 +1884,7 @@ function backShow(from) {
 function backRestore(from) {
   switchPart(from.part, false);
   const a = document.querySelectorAll('a[data-file]')[from.link];
+  if (a && a.closest('details')) a.closest('details').open = true;
   const place = () => { window.scrollTo(0, from.y); };
   place(); requestAnimationFrame(place);          // the browser may set its own remembered position in between
   if (a) { a.classList.add('back-flash'); setTimeout(() => a.classList.remove('back-flash'), 1700); a.focus({ preventScroll: true }); }
@@ -1841,7 +1905,7 @@ window.addEventListener('popstate', e => {
 // One match (or one match whose surroundings agree) places it; anything else leaves it "not found". It is never
 // placed on a guess. Highlights and markers are drawn in a layer over the page, so the page's own text is not touched.
 const CM_KEY = 'qexplain-change-comments-' + PAGE_ID;
-const CM_SKIP = '#explorer, svg, .dg, script, style, button, textarea, input, select, .sub-bar, .map-bar, .tour-box, .chg, .cm-layer, .rev-bar, .shot-bar, .shot-lab';
+const CM_SKIP = '#explorer, svg, .dg, script, style, button, textarea, input, select, .sub-bar, .map-bar, .tour-box, .legend, .cm-layer, .rev-bar, .shot-bar, .shot-lab';
 const CM_CTX = 32, CM_MAX_QUOTE = 2000;
 const CM_ID = /^[\w.:+-]{1,80}$/, CM_NO_KEY = ['__proto__', 'constructor', 'prototype'], CM_MAX_ITEMS = 2000, CM_MAX_TEXT = 20000;
 let CM = { v: 1, items: [] };
@@ -2061,6 +2125,19 @@ function cmPieces(ix, s, e) {
   }
   return out;
 }
+// A text that left its tab: found only when it stands once in all the other tabs together. A short quote ("S3") says
+// too little about where it came from, so the words before or after it must agree as well, and be enough to mean something.
+function cmElsewhere(c) {
+  const hits = [];
+  Object.keys(CMX).filter(k => k !== c.part && k !== 'explorer').forEach(k => { const t = CMX[k].ix.text;
+    for (let at = t.indexOf(c.quote); at >= 0 && hits.length < 2; at = t.indexOf(c.quote, at + 1)) hits.push([k, at]); });
+  if (hits.length !== 1) return null;
+  const [k, at] = hits[0], t = CMX[k].ix.text, end = at + c.quote.length, tells = s => (s || '').replace(/\s/g, '').length >= 12;
+  return c.quote.trim().length >= 20 || (tells(c.prefix) && t.slice(Math.max(0, at - c.prefix.length), at) === c.prefix)
+    || (tells(c.suffix) && t.slice(end, end + c.suffix.length) === c.suffix) ? hits[0] : null;
+}
+// The tab a comment belongs to now, which is not the one it was written in when its text moved.
+function cmPartNow(c) { return c._part || c.part; }
 function cmFind(ix, c) {
   const hits = []; let i = -1;
   while ((i = ix.text.indexOf(c.quote, i + 1)) >= 0 && hits.length < 100) hits.push(i);
@@ -2071,14 +2148,14 @@ function cmFind(ix, c) {
 }
 function cmSection(root, node) {
   let found = null;
-  root.querySelectorAll('h1, h2, h3, h4').forEach(h => { if (!h.closest(CM_SKIP) && (h.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) found = h; });
+  root.querySelectorAll('h1, h2, h3, h4').forEach(h => { if (!h.closest(CM_SKIP) && !h.matches('.map-title') && (h.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) found = h; });
   return found ? found.textContent.trim().replace(/\s+/g, ' ') : '';
 }
 let CMX = {};
 function cmResolve() {
   CMX = {}; cmRoots().forEach(r => { CMX[r.part] = { root: r.root, ix: cmIndex(r.root) }; });
   CM.items.forEach(c => {
-    c._pieces = null; c._el = null; c._at = -1; c._state = 'notfound';
+    c._pieces = null; c._el = null; c._at = -1; c._part = null; c._state = 'notfound';
     if (c.state === 'resolved' || cmRoot(c)) return;
     if (c.part === 'page') { c._pieces = []; c._state = 'anchored'; c._at = c.t; return; }
     if (c.part === 'explorer' && c.anchor) {
@@ -2088,19 +2165,22 @@ function cmResolve() {
     if (c.kind === 'dg') { cmResolveDg(c); return; }
     if (c.kind === 'part') { if (PART_KEYS.includes(c.part)) { c._pieces = []; c._state = 'anchored'; c._at = -1; } return; }
     if (c.part === 'diff') { cmResolveDiff(c); return; }
-    const e = CMX[c.part]; if (!e) return;
-    const at = cmFind(e.ix, c); if (at === null) return;
+    let e = CMX[c.part], at = e ? cmFind(e.ix, c) : null;
+    if (at === null) {
+      if (e && e.ix.text.includes(c.quote)) return;      // still in its tab, several times: not known which one
+      const other = cmElsewhere(c); if (!other) return; [c._part, at] = other; e = CMX[c._part];
+    }
     c._at = at; c._pieces = cmPieces(e.ix, at, at + c.quote.length);
-    if (!c._pieces.length) { c._pieces = null; c._at = -1; return; }
+    if (!c._pieces.length) { c._pieces = null; c._at = -1; c._part = null; return; }
     if (c.kind === 'block') c._el = cmBlockOf(c._pieces[0].startContainer);
     if (c._el && c.tag === 'table') c._el = c._el.closest('table');
     // The section the text stands under now; a comment that moved is described by where it is, not where it was.
     c._section = cmSection(e.root, c._pieces[0].startContainer);
-    c._state = c._section === c.section ? 'anchored' : 'moved';
+    c._state = c._section === c.section && !c._part ? 'anchored' : 'moved';
   });
   // Numbers follow the document, so the markers on the page and the copied feedback read in the same order.
   CM.items.forEach(c => { c._n = 0; });
-  cmTops().filter(c => c.state !== 'resolved').sort((x, y) => (x._pieces ? 0 : 1) - (y._pieces ? 0 : 1) || PART_KEYS.indexOf(x.part) - PART_KEYS.indexOf(y.part) || x._at - y._at || x.t - y.t)
+  cmTops().filter(c => c.state !== 'resolved').sort((x, y) => (x._pieces ? 0 : 1) - (y._pieces ? 0 : 1) || PART_KEYS.indexOf(cmPartNow(x)) - PART_KEYS.indexOf(cmPartNow(y)) || x._at - y._at || x.t - y.t)
     .forEach((c, i) => { c._n = i + 1; });
 }
 function cmDraw() {
@@ -2109,7 +2189,7 @@ function cmDraw() {
     if (root.offsetParent === null) return;   // the part is not on screen: nothing can be measured
     const layer = document.createElement('div'); layer.className = 'cm-layer';
     const base = root.getBoundingClientRect(), taken = [];
-    CM.items.filter(c => c.part === part && c._pieces && c.kind !== 'part' && c.kind !== 'dg').sort((x, y) => x._n - y._n).forEach(c => {
+    CM.items.filter(c => cmPartNow(c) === part && c._pieces && c.kind !== 'part' && c.kind !== 'dg').sort((x, y) => x._n - y._n).forEach(c => {
       const rects = cmRectsOf(c._el, c._pieces);
       if (!rects.length) return;              // inside a sub-tab that is not showing
       rects.forEach(b => {
@@ -2179,10 +2259,12 @@ function cmBoxes(pieces) {
 const CM_EDGE = /\(.+ (?:->|<->|<-|--) .+\)\[\d+\]$/;
 let cmDgMode = null, cmDgHot = null;
 function cmDgInfo(dg) { return (QX.dg || {})[dg.dataset.name] || { kind: dg.dataset.kind || '' }; }
-// The diagram a comment is on: by name, and by its place among the uses of that name in the part.
+// The diagram a comment is on: by name, and by its place among the uses of that name in the part. A diagram that left
+// the part is found by its name when the page shows it once.
 function cmDgOf(c) {
-  const root = document.getElementById('part-' + c.part); if (!root) return null;
-  return Array.from(root.querySelectorAll('.dg')).filter(d => d.dataset.name === c.dname)[c.dn || 0] || null;
+  const root = document.getElementById('part-' + c.part), named = r => Array.from(r.querySelectorAll('.dg')).filter(d => d.dataset.name === c.dname);
+  const own = root ? named(root) : []; if (own.length) return own[c.dn || 0] || null;
+  const all = cmRoots().flatMap(x => named(x.root)); return all.length === 1 ? all[0] : null;
 }
 function cmDgBox(dg) { return Array.from(dg.querySelectorAll('.dgv, .mmd, .cm-ovv')).find(x => x.offsetParent !== null) || dg; }
 // The group of one D2 object: in the variant that is showing (for geometry), or in the light classic one (for its text).
@@ -2195,7 +2277,7 @@ function cmDgGroup(dg, id, shown) {
 function cmDgLabel(dg, id) {
   if (cmDgInfo(dg).kind === 'mermaid') { const p = cmMmParts(dg).find(x => x.id === id); return p ? p.label : id; }
   const g = cmDgGroup(dg, id, false);
-  const t = g ? Array.from(g.querySelectorAll('text')).map(x => x.textContent.trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ') : '';
+  const t = g ? Array.from(g.querySelectorAll('text')).map(x => Array.from(x.querySelectorAll('.state-sign')).reduce((s, m) => s.replace(m.textContent, ''), x.textContent).trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ') : '';
   return t || id;
 }
 // --- Mermaid diagrams are drawn in the browser, so their parts exist only once the diagram has been shown. A
@@ -2334,13 +2416,15 @@ function cmResolveDg(c) {
   const dg = cmDgOf(c); if (!dg) return;
   const info = cmDgInfo(dg);
   c._dlabel = ''; c._dends = null;
+  const now = dg.closest('.part-panel').id.slice(5); if (now !== c.part) c._part = now;
   cmResolveDg1(c, dg);
+  if (c._part && c._state === 'anchored') c._state = 'moved';
   // Whether the comment finds its part in the diagram as built: an edit in the source editor is measured against this.
   if (c.tk === 'src') { if (!CM.edits[dg.dataset.name]) c._ok0 = !!c._pieces; }
   else if (info.kind === 'mermaid' && QX.mermaid[info.mid] === QX.mermaid0[info.mid]) c._ok0 = !!c._pieces;
 }
 function cmResolveDg1(c, dg) {
-  const e = CMX[c.part], nx = e ? e.ix.nodes.find(n => dg.compareDocumentPosition(n.node) & Node.DOCUMENT_POSITION_FOLLOWING) : null;
+  const e = CMX[cmPartNow(c)], nx = e ? e.ix.nodes.find(n => dg.compareDocumentPosition(n.node) & Node.DOCUMENT_POSITION_FOLLOWING) : null;
   // Diagrams are not part of the indexed text, so a diagram comment takes its place from the first text after its diagram.
   const place = state => { c._pieces = []; c._dg = dg; c._state = state; c._at = nx ? nx.start - 0.5 : (e ? e.ix.text.length : 0); };
   if (c.tk === 'whole') { place('anchored'); return; }
@@ -2898,7 +2982,7 @@ function cmDrawParts() {
     b.classList.toggle('cm-on', !!(cmDraft && cmDraft.kind === 'part' && cmDraft.part === b.dataset.part));
   });
   CM.items.filter(c => c.kind === 'part' && c._pieces).sort((x, y) => x._n - y._n).forEach(c => {
-    const b = cmPartBtn(c.part); if (!b) return;
+    const b = cmPartBtn(cmPartNow(c)); if (!b) return;
     c._el = [b];
     const m = document.createElement('span'); m.dataset.cid = c.id; m.textContent = c._n;
     m.title = 'Comment ' + c._n + ' on this part: ' + c.text.slice(0, 120);
@@ -2930,11 +3014,11 @@ function cmWhere(c, bare) {
   if (c.part === 'page') return 'The whole explanation';
   if (c.kind === 'part') return cmPartName(c.part) + ', the whole part';
   if (c.part === 'diff') return cmDiffTitle(c);
-  if (c.kind === 'dg') return cmPartName(c.part) + ' > ' + cmDgTitle(c);
+  if (c.kind === 'dg') return cmPartName(cmPartNow(c)) + ' > ' + cmDgTitle(c);
   const el = c._el && !Array.isArray(c._el) ? c._el : null;
   const what = el ? cmBlockName(el).replace(/^./, m => m.toLowerCase()) + ' ' : '';
   const sec = c._pieces ? c._section : c.section;
-  return cmPartName(c.part) + (sec ? ' > ' + sec : '') + (bare ? (what ? ', ' + what.trim() : '') : ': ' + what + '"' + cmExcerpt(c.quote, 70) + '"');
+  return cmPartName(cmPartNow(c)) + (sec ? ' > ' + sec : '') + (bare ? (what ? ', ' + what.trim() : '') : ': ' + what + '"' + cmExcerpt(c.quote, 70) + '"');
 }
 // --- Copy feedback: every open comment as one text an agent can act on. A label, chosen with one click, adds a fixed
 // instruction. The text is copied after every change to the comments, and the panel can show it before it is copied.
@@ -3216,7 +3300,7 @@ function cmPanelAct(act, id) {
 // Goes to what a comment is about: its part, its sub-tab or its file, then the place itself, which flashes.
 function cmJump(c) {
   if (!c || c.part === 'page' || (!c._pieces && !(c.kind === 'dg' && cmDgOf(c)))) return;
-  if ((document.querySelector('.part-btn.active') || { dataset: {} }).dataset.part !== c.part) switchPart(c.part);
+  if ((document.querySelector('.part-btn.active') || { dataset: {} }).dataset.part !== cmPartNow(c)) switchPart(cmPartNow(c));
   if (c.part === 'explorer' && c.anchor) {
     window.qxReveal?.(c.kind, c.anchor)?.scrollIntoView({block: 'nearest'});
     return;
@@ -3230,6 +3314,9 @@ function cmJump(c) {
     const sub = node && node.closest('.sub-panel'), map = node && node.closest('.map-panel');
     if (sub && !sub.classList.contains('active')) switchSub(sub.dataset.group, sub.id.slice(4));
     if (map && !map.classList.contains('active')) switchMap(map.id.slice(5), false);
+    for (let d = node && node.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;   // text in a folded list
+    const list = node && node.closest('.what-changed'), sw = list && list.closest('.map-panel').querySelector('.chg input');
+    if (sw && !sw.checked) { sw.checked = true; toggleChanges(sw); }                          // the list goes with Show changes
     anchor = node;
     // A comment on the source: its editor is opened on the line.
     if (c.kind === 'dg' && c.tk === 'src' && node) { dgSrcOpen(node, true); dgSrcShow(node, c); anchor = node.querySelector(':scope > .dg-src') || node; }
@@ -3616,7 +3703,7 @@ function cmInit() {
   document.addEventListener('click', e => {
     const m = e.target.closest ? e.target.closest('.cm-mark') : null;
     // A click outside the diagram leaves comment mode, as Escape does. The comment box, the panel and the tools of
-    // the top bar (panel, light and dark, sketch) are not "outside": the reader uses them while commenting.
+    // the top bar (panel, light and dark) are not "outside": the reader uses them while commenting.
     if (cmDgMode && !cmCard && e.target.closest && e.target.closest('.dg') !== cmDgMode && !e.target.closest('.cm-card, #cm-panel, .top-tools, #dg-ov-bar')) cmDgSetMode(null);
     if (!m && cmDgMode && !cmOff() && e.target.closest && e.target.closest('.dg') === cmDgMode && !e.target.closest('.cm-dgbar, .dg-src, .cm-dgtip')) {
       if ((cmDgMode === ovBody() && OV.moved) || ZD.moved) return;   // the end of a drag, in the full-window view or on a zoomed diagram
@@ -3645,8 +3732,6 @@ function cmInit() {
 
 window.addEventListener('DOMContentLoaded', () => {
   applyTheme(isDark());
-  applySketch(document.documentElement.getAttribute('data-sketch') === 'classic');
-  if (QX.hasD2) document.getElementById('sketch-toggle').hidden = false;
   showPagePath();
   fitTools();
   switchPart(PART_KEYS[0], false);

@@ -59,7 +59,7 @@ WHITESPACE_OK = re.compile(r"white-space\s*:\s*(pre|pre-wrap|break-spaces)", re.
 CODEISH_CLASS = re.compile(r"\b(code|snippet|sample|listing|diff)\b", re.I)
 
 # The Brief's heading ids, in the order they must appear. change-* ids share one rank.
-BRIEF_ORDER = ["intent", "context", "change", "decisions", "precedent", "deploy", "surface", "verified", "open-items"]
+BRIEF_ORDER = ["intent", "context", "spec", "change", "decisions", "precedent", "deploy", "surface", "verified", "open-items"]
 BRIEF_REQUIRED = ["intent", "context", "change", "verified", "open-items"]
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 RAW_DIFF = re.compile(r'"rawDiff": "[^"\\]*(?:\\.[^"\\]*)*"')
@@ -95,6 +95,9 @@ class Doc(HTMLParser):
         # The Brief panel, read with the parser so a brief-only page and a nested panel both work.
         self.brief_depth = 0           # div depth inside the Brief panel; 0 means outside it
         self.brief_seen = False
+        self.brief_panel, self.brief_panels = "", []   # which tab each heading stands in
+        self.brief_open_section = False
+        self.misplaced = []      # Overview sections that stand in the Remaining work tab
         self.brief_headings = []       # heading ids in document order
         self.brief_sections = []       # [id, words] for each id-bearing heading
         self.brief_open = set()        # data-open values inside the open-items section
@@ -137,12 +140,18 @@ class Doc(HTMLParser):
         if tag == "div":
             if self.brief_depth:
                 self.brief_depth += 1
-            elif el_id == "part-brief":
-                self.brief_depth, self.brief_seen = 1, True
-        if self.brief_depth and tag in HEADINGS and el_id and not self.svg_depth:
+            elif el_id in ("part-brief", "part-remaining"):
+                self.brief_depth, self.brief_seen = 1, self.brief_seen or el_id == "part-brief"
+                self.brief_panel = el_id
+                self.brief_open_section = False   # the text of this tab belongs to no section until its first heading
+        if self.brief_depth and tag in HEADINGS and el_id and self.brief_panel != "part-brief" and brief_rank(el_id) not in (None, "deploy", "open-items"):
+            self.misplaced.append(el_id)
+        if self.brief_depth and tag in HEADINGS and el_id and not self.svg_depth and (self.brief_panel == "part-brief" or brief_rank(el_id) in ("deploy", "open-items")):
             self.brief_headings.append(el_id)
+            self.brief_panels.append(self.brief_panel)
             self.brief_sections.append([el_id, []])
-        if self.brief_depth and a.get("data-open") and self.brief_sections and self.brief_sections[-1][0] == "open-items":
+            self.brief_open_section = True
+        if self.brief_depth and a.get("data-open") and self.brief_open_section and self.brief_sections[-1][0] == "open-items":
             self.brief_open.add(a["data-open"])
 
         if tag == "pre":
@@ -151,7 +160,7 @@ class Doc(HTMLParser):
 
         classes = (a.get("class") or "").split()
         inline_ws = bool(WHITESPACE_OK.search(a.get("style") or ""))
-        if self.pre_depth == 0:
+        if self.pre_depth == 0 and not self.svg_depth:      # a drawing places its text itself
             if tag == "code" or any(CODEISH_CLASS.search(c) for c in classes):
                 self.code_containers.append((tag, classes, inline_ws))
 
@@ -170,7 +179,7 @@ class Doc(HTMLParser):
     def handle_data(self, data):
         if self.in_title:
             self.title += data
-        if self.brief_depth and not self.svg_depth and not self.skip_depth and self.brief_sections:
+        if self.brief_depth and not self.svg_depth and not self.skip_depth and self.brief_open_section:
             self.brief_sections[-1][1].extend(data.split())
 
 
@@ -197,22 +206,22 @@ def host_of(url):
 def check_brief(doc):
     """Return '' when the Brief is sound, else what is wrong. Reads heading ids only."""
     if not doc.brief_seen:
-        return 'no Brief panel (id="part-brief"): every page has one'
-    problems = []
+        return 'no Overview panel (id="part-brief"): every page has one'
+    problems = [f'section "{i}" belongs in the Overview; the Remaining work tab holds only deploy and open-items' for i in doc.misplaced]
     ranks = []
-    for el_id in doc.brief_headings:
+    for el_id, panel in zip(doc.brief_headings, doc.brief_panels):
         rank = brief_rank(el_id)
         if rank is None:
-            problems.append(f'heading id "{el_id}" is not a Brief section (allowed: intent, context, change-*, '
+            problems.append(f'heading id "{el_id}" is not an Overview section (allowed: intent, context, spec, change-*, '
                             "decisions, precedent, deploy, surface, verified, open-items)")
         else:
-            ranks.append((BRIEF_ORDER.index(rank), el_id))
+            ranks.append(((panel != "part-brief", BRIEF_ORDER.index(rank)), el_id))
     present = {brief_rank(i) for i in doc.brief_headings}
     for need in BRIEF_REQUIRED:
         if need not in present:
             problems.append("missing required section " + ("change-<name>" if need == "change" else need))
     if [r for r, _ in ranks] != sorted(r for r, _ in ranks):
-        problems.append("sections are out of order; the order is intent, context, change-*, decisions, precedent, deploy, surface, verified, open-items")
+        problems.append("sections are out of order; the order is intent, context, spec, change-*, decisions, precedent, deploy, surface, verified, open-items")
     by_id = {sid: words for sid, words in doc.brief_sections}
     if "verified" in by_id and len(by_id["verified"]) < 5:
         problems.append('the "verified" section needs text after its heading: what was and was not verified')
@@ -388,7 +397,7 @@ def run_source(source):
         try:
             data, end = json.JSONDecoder().raw_decode(source, start)
             if data.get("repository") is True:
-                sections = doc.brief_sections
+                sections = [s for s, panel in zip(doc.brief_sections, doc.brief_panels) if panel == "part-brief"]
                 valid = (sections and sections[0][0] == "overview" and sections[-1][0] == "verified"
                          and len(sections[0][1]) > 1 and len(sections[-1][1]) > 1 and "diff" not in panels)
                 problem = "" if valid else "Repository brief requires overview first and verified last"
@@ -424,13 +433,13 @@ GOOD_BRIEF = (
 )
 
 
-def fixture(parts=("brief",), brief=GOOD_BRIEF, head_extra="", body_extra="", data='const QX = {"rawDiff": "", "excluded": []};', title="T"):
+def fixture(parts=("brief",), brief=GOOD_BRIEF, head_extra="", body_extra="", data='const QX = {"rawDiff": "", "excluded": []};', title="T", remaining=""):
     """A minimal page in the shape the template emits."""
-    labels = {"brief": "Brief", "walkthrough": "Walkthrough", "maps": "Maps", "summary": "Change summary", "diff": "Diff review"}
+    labels = {"brief": "Overview", "walkthrough": "Code guide", "maps": "Flows", "remaining": "Remaining work", "summary": "Files", "diff": "Diff"}
     bar = "".join(f'<button class="part-btn" data-part="{p}">{labels[p]}</button>' for p in parts)
     panels = ""
     for p in parts:
-        inner = brief if p == "brief" else f"<p>{p}</p>"
+        inner = brief if p == "brief" else remaining if p == "remaining" else f"<p>{p}</p>"
         panels += f'<div id="part-{p}" class="part-panel"><div class="page">{inner}</div></div>\n'
     return (f"<!DOCTYPE html><html><head><title>{title}</title>{head_extra}<style>pre {{ white-space: pre-wrap; }}</style></head>"
             f"<body><div class=\"part-bar\">{bar}</div>\n{panels}{body_extra}<script>{data}</script></body></html>")
@@ -478,6 +487,8 @@ def selftest():
     expect("fetch call", fixture(data="fetch('x')"), "no-runtime-fetch", "FAIL")
     # code-whitespace
     expect("code outside pre", fixture(body_extra="<code>x</code>"), "code-whitespace", "FAIL")
+    expect("a code label in a drawing", fixture(body_extra='<svg><g class="light-code"><text>x</text></g></svg>'), "code-whitespace", "PASS")
+    expect("code after a drawing", fixture(body_extra="<svg><g></g></svg><code>x</code>"), "code-whitespace", "FAIL")
     expect("code in pre", fixture(body_extra="<pre><code>x</code></pre>"), "code-whitespace", "PASS")
     expect("code with safe rule", fixture(head_extra="<style>code{white-space:pre-wrap}</style>", body_extra="<code>x</code>"), "code-whitespace", "PASS")
     # anchors-resolve
@@ -562,6 +573,23 @@ def selftest():
                                                                          + '<h2 id="open-items">Points ouverts</h2><p>Il en reste.</p>'), "brief-sections", "FAIL")
     expect("svg ids are not headings", fixture(brief=GOOD_BRIEF.replace("<p>The change.</p>", '<svg><g id="zz"></g></svg><p>The change.</p>')), "brief-sections", "PASS")
     expect("brief nested divs", fixture(brief="<div><div>" + GOOD_BRIEF + "</div></div>"), "brief-sections", "PASS")
+    # The Remaining work tab may hold deploy and open-items; its other text and headings are its own
+    both, split = ("brief", "remaining"), GOOD_BRIEF.split('<h2 id="open-items">')
+    todo = "<p>What must still happen, and in which order.</p>" + '<h2 id="open-items">' + split[1]
+    expect("open-items in the Remaining work tab", fixture(both, brief=split[0], remaining=todo), "brief-sections", "PASS")
+    expect("deploy in the Remaining work tab", fixture(both, brief=split[0], remaining='<h2 id="deploy">D</h2><p>d</p>' + todo), "brief-sections", "PASS")
+    expect("a heading of its own in the Remaining work tab", fixture(both, brief=split[0], remaining='<h2 id="order">Order</h2><p>x</p>' + todo), "brief-sections", "PASS")
+    expect("open-items in neither tab", fixture(both, brief=split[0], remaining="<p>Nothing yet.</p>"), "brief-sections", "FAIL")
+    expect("the Remaining work tab does not fill an empty verified", fixture(both, brief=split[0].replace("Unit tests ran locally. Lab run not recorded.", ""), remaining=todo), "brief-sections", "FAIL")
+    expect("verified only in the Remaining work tab", fixture(both, brief=split[0].split('<h2 id="verified">')[0], remaining='<h2 id="verified">V</h2><p>Unit tests ran locally. Lab run not recorded.</p>' + todo), "brief-sections", "FAIL")
+    expect("a change section in the Remaining work tab", fixture(both, brief=split[0], remaining='<h2 id="change-later">C</h2><p>c</p>' + todo), "brief-sections", "FAIL")
+    expect("an open-items mark above the first heading of the Remaining work tab does not count", fixture(both, brief=split[0] + '<h2 id="open-items">Points ouverts</h2><p>Il en reste.</p>', remaining='<p data-open="none">x</p>'), "brief-sections", "FAIL")
+    expect("spec after context", fixture(brief=GOOD_BRIEF.replace('<h2 id="change-api">', '<h2 id="spec">Spec</h2><p>s</p><h2 id="change-api">')), "brief-sections", "PASS")
+    expect("spec after the changes", fixture(brief=GOOD_BRIEF.replace('<h2 id="verified">', '<h2 id="spec">Spec</h2><p>s</p><h2 id="verified">')), "brief-sections", "FAIL")
+    snapshot = '<h2 id="overview">O</h2><p>What it does here.</p><h2 id="verified">V</h2><p>Read at one commit.</p>'
+    repo_data = 'const QX = {"repository": true, "rawDiff": "", "excluded": []};'
+    expect("repository page with a Remaining work tab", fixture(both, brief=snapshot, data=repo_data, remaining='<h2 id="open-items">Left</h2><p>One thing.</p>'), "brief-sections", "PASS")
+    expect("repository page that does not end on verified", fixture(brief=snapshot + '<h2 id="more">M</h2><p>m</p>', data=repo_data), "brief-sections", "FAIL")
     expect("ids outside brief are ignored", fixture(("brief", "walkthrough"), body_extra='<h2 id="whatever">x</h2>'), "brief-sections", "PASS")
     # no-emoji, with the diff excluded whatever the key order
     expect("emoji in text", fixture(brief=GOOD_BRIEF + f"<p>{em}</p>"), "no-emoji", "FAIL")

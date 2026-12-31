@@ -1,6 +1,6 @@
 # Explorer model
 
-The builder embeds one registry and computes one ELK layout per view. A reader needs only the HTML. Use this for interactive architecture, dependency and data flows. Keep D2 and Mermaid where a static drawing or a sequence, state or timeline notation explains more. Avoid duplicating one diagram in both places.
+The model fills the tab named Flow in detail. Follow one flow from its first event to the result a reader can see, more closely than the Flows tab does, down to the code. Name the views after its steps. The builder embeds one registry and computes one ELK layout per view. A reader needs only the HTML. Use this for interactive architecture, dependency and data flows. Keep D2 and Mermaid where a static drawing or a sequence, state or timeline notation explains more.
 
 ## Working example
 
@@ -14,7 +14,7 @@ From an agent-playbook checkout containing commit `456756ba1de64a4f85eba2cff1bf4
   --snapshot book=.::456756ba1de64a4f85eba2cff1bf43a079f1cd44
 ```
 
-Read `shared/skills/qexplain/examples/model.json` for the complete input. For a change, add `--model` and `--snapshot` to the normal change command. No separate flag is needed for the Explore tab.
+Read `shared/skills/qexplain/examples/model.json` for the complete input. For a change, add `--model` and `--snapshot` to the normal change command. No separate flag is needed for its tab.
 
 ## Records
 
@@ -23,6 +23,7 @@ Read `shared/skills/qexplain/examples/model.json` for the complete input. For a 
 - Each entry in `views` has an `id`, `title`, `nodes` and `edges`. Reference shared IDs or put a whole record inline to keep it local. Inline IDs are still unique. Include both endpoints. Optionally set `direction` to `DOWN` for a vertical flow. The default is `RIGHT`.
 - Each `evidence` entry names an `id`, `repo` snapshot label, repository-relative `path`, and inclusive one-based `start` and `end`. The builder reads those lines. Use separate labels for different revisions, including opposite sides of a change. Prefer a full commit ID. `INDEX` reads the staged blob and `WORKTREE` reads the tracked file on disk. Recheck both mutable sources before delivery. Use the matching target label for multi-repository diff links. Check the embedded source inventory. Whole cited files require explicit `--full-files` approval. Exclude a sensitive excerpt or use a different range. Never paste secrets into prose or the model.
 - Optional `tour` entries each carry an `id`, `title`, plain `text`, `view` and `target` node or edge. Link a phrase with `[[element-id|words]]`. Follow a concrete scenario across views. Leave out the tour when direct inspection suffices.
+- Optional `flows` is the number of flows the views follow, when it is more than one. The tab is then named Flows in detail.
 
 ## Compare once
 

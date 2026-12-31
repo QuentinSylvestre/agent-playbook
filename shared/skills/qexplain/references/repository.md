@@ -12,7 +12,7 @@ For several repositories, use distinct stable labels. Connect a producer and a c
 
 Use the smallest excerpts that substantiate the explanation. Check paths and content before including them, especially configuration and fixtures. Embed complete referenced files only on an explicit request with `--full-files`. Never include a repository dump. Keep evidence local to the page and refer to it from the components, connections and steps it supports. The model format lives in `shared/skills/qexplain/references/model.md`.
 
-Write `brief.html` as an HTML fragment. Start with the reader's question and its answer under `<h2 id="overview">`. Finish under `<h2 id="verified">` with coverage, evidence and limits. Give each assertion a separate commentable paragraph or list item. Escape code in `<pre>` and put wide tables in `<div class="table-wrap">`. A deeper walkthrough can use `<section data-subsystem="Name">` groups for sub-tabs. See the diagram and screenshot syntax in `shared/skills/qexplain/references/change.md` when including those assets.
+Write `brief.html` as an HTML fragment. Start with the reader's question and its answer under `<h2 id="overview">`. Finish under `<h2 id="verified">` with coverage, evidence and limits. Give each assertion a separate commentable paragraph or list item. Escape code in `<pre>` and put wide tables in `<div class="table-wrap">`. These headings make the Overview tab. `shared/skills/qexplain/SKILL.md § Tabs` says what the other tabs hold. `--data`, `--operate` and `--remaining` each take one HTML fragment with `<h2>` headings of your own. The Code guide (`--walkthrough`) can use `<section data-subsystem="Name">` groups for sub-tabs. See the diagram and screenshot syntax in `shared/skills/qexplain/references/change.md` when including those assets.
 
 For example, to explain how an order gets from a web application to a worker, substitute the actual repository directories and pinned commits in this example.
 
@@ -22,4 +22,4 @@ For example, to explain how an order gets from a web application to a worker, su
   --snapshot "web=<web repo>::<web commit>" --snapshot "worker=<worker repo>::<worker commit>"
 ```
 
-For a prose-only walkthrough omit `--model` and keep the snapshot arguments. Use a single snapshot for a single project. Omit `--walkthrough` when the brief and model cover the whole story. For a combined explanation, add the model and snapshots to the change build. Keep changed files tied to their measured revisions. Never manufacture a patch to explain a snapshot.
+For a page without the Flow in detail tab omit `--model` and keep the snapshot arguments. Use a single snapshot for a single project. Omit `--walkthrough` when the Overview and Flow in detail cover the whole story. For a combined explanation, add the model and snapshots to the change build. Keep changed files tied to their measured revisions. Never manufacture a patch to explain a snapshot.

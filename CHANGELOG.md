@@ -50,6 +50,10 @@ All notable changes to this project are recorded here. The format follows
 - `/qexplain` replaces `/qexplain-change`. It explains repository snapshots, changes and
   scenarios across repositories, confirms the destination and includes applicable content
   automatically. Interactive diagrams share source evidence and stable comparison views.
+- `/qexplain` pages put understanding first. Tabs stand in two groups, understand and review the code,
+  and each says what it is for. Data, Set up and run and Remaining work are optional tabs. Diagrams
+  have one style (the sketch style is gone), open whole before their tour, mark new, changed and removed
+  boxes with a sign, and list what changed. Comments follow text and diagrams that move to another tab.
 - Setup is one Python implementation, `setup/setup.py`, on every platform. `setup.sh` and
   `setup.ps1` keep their names and options; each now finds Python 3.8+ and runs it, and without
   Python it stops with what to install and how to remove a deployment by hand (README,

@@ -3,7 +3,7 @@
 
 The agent writes the parts that need judgement (brief, walkthrough, maps, diagram sources,
 per-file rationales and roles). This script does the mechanical rest: captures the diff as
-UTF-8, renders D2 diagrams, works out the provenance from git, builds the change summary,
+UTF-8, renders D2 diagrams, works out the provenance from git, builds the list of files,
 inlines every piece of data safely, wires the tabs, drops the parts that were not selected,
 then runs the validator on the result.
 
@@ -15,15 +15,17 @@ Usage:
         (--diff-args "<git diff arguments>" [--repo <dir>] | --diff-file <unified.diff> --base <text> --head <text> \
          | --target "<label>=<repo>::<git diff arguments>" ...) \
         --brief <brief.html> --rationales <rationales.json> \
-        [--parts brief,walkthrough,maps,summary,diff] [--walkthrough <walkthrough.html>] [--maps <maps.json>] \
+        [--parts brief,maps,explorer,data,operate,remaining,walkthrough,summary,diff] [--walkthrough <walkthrough.html>] [--maps <maps.json>] \
+        [--data <data.html>] [--operate <operate.html>] [--remaining <remaining.html>] \
         [--roles <roles.json>] [--notes <notes.json>] [--diagrams <dir>] [--id <text>] [--ticket <text>]... [--link <label>=<url>]... \
         [--base <text>] [--head <text>] [--exclude <glob>]... \
         [--allow-credential <path>:<side>:<line>]... [--mask-credential ...]... [--user-confirmed-credential ...]...
     <python> build-explanation.py --selftest
     <python> build-explanation.py --comments-only --out <page.html> --replies <dir>/replies.json [--comments-from <page copy>]
 
---parts lists the parts to emit. Brief is always emitted. Walkthrough needs --walkthrough, Maps needs
---maps, Change summary needs --rationales. By default include all supplied parts and, for changes, summary and diff. A part that is not listed has neither its button nor its panel in the page.
+--parts lists the parts to emit. Their tabs read Overview (brief), Flows (maps), Flow in detail (explorer), Data (data),
+Set up and run (operate), Remaining work (remaining), Code guide (walkthrough), Files (summary) and Diff (diff).
+The Overview is always emitted. Files needs --rationales; each other tab needs the option that carries its content. By default include all supplied parts and, for changes, summary and diff. A part that is not listed has neither its button nor its panel in the page.
 
 --target may repeat, one per repo. Each repo's paths then start with <label>/, and rationales.json and
 roles.json use those labelled paths. --base and --head are optional with --diff-args and --target: the
@@ -40,7 +42,7 @@ replaces the value on the page and keeps the rest of the file, so prefer it for 
 --user-confirmed-credential is for a match the user has personally said is not a live credential.
 Text in the content files, diagram sources, --ticket, --link, title and refs cannot be allowed; reword it.
 
---shots is a folder of screenshots (png, jpg, jpeg, gif, webp). In brief.html or walkthrough.html, write
+--shots is a folder of screenshots (png, jpg, jpeg, gif, webp). In any of the HTML fragments, write
 <figure data-shot="orders.png">caption</figure> where the picture belongs, and add data-before="orders-old.png" when
 you also have the screen as it was. One picture may weigh 2 MiB at most; the page has no limit on their number.
 A figure without data-shot is left as you wrote it.
@@ -66,13 +68,18 @@ and --replies. It scans the replies for credential-shaped text; it has no diff, 
 quotes a value the diff holds behind a CREDENTIAL flag, as a full build does. Never quote such a value.
 
 Content files:
-    brief.html          HTML fragment, placed in the Brief panel. Heading ids are fixed and checked by the
-                        validator: intent, context, change-<name> (one or more), then optional decisions,
-                        precedent, deploy, surface, then verified and open-items, in that order.
+    brief.html          HTML fragment, placed in the Overview tab. Heading ids are fixed and checked by the
+                        validator: intent, context, optional spec, change-<name> (one or more), then optional decisions,
+                        precedent, deploy, surface, then verified and open-items, in that order. deploy and
+                        open-items may stand in remaining.html instead.
+    data.html, operate.html, remaining.html
+                        HTML fragments of the three optional tabs, with headings of your own.
     walkthrough.html    HTML fragment. To get one sub-tab per subsystem, wrap each subsystem in
                         <section data-subsystem="Name"> ... </section>. Text outside the sections stays above or below the tabs.
     maps.json           {"views": [view, ...]}. A view has "key" (system, dataflow, deps, actions, sequence),
-                        "label", "diagram" (a diagram name, below), optional "note", optional "subsystem" (views
+                        "label", "diagram" (a diagram name, below), optional "title", "note" and "overview" (text under the whole
+                        picture), optional "changes" on the system view ({"<box id>": "<one sentence>"}, the
+                        list under the picture), optional "subsystem" (views
                         with the same subsystem share a sub-tab) and optional "tour": [{"caption": text,
                         "highlight": [ids]}]. D2 ids are D2 object ids, such as site.mistap for a node and
                         (site.bl -> gw.http)[0] for a connection; the build resolves them against the rendered
@@ -80,13 +87,13 @@ Content files:
                         ids. Mermaid sequence "highlight" entries are text fragments of a participant, message or note.
     rationales.json     {"path/in/diff": "One sentence on why it changed.", ...}
     notes.json          optional: [{"path": "path/in/diff", "line": 12, "note": "..."}, ...] with "side": "old" and "end": 14 when needed
-    roles.json          {"path/in/diff": "One sentence on what the file does.", ...} (optional; feeds Change summary)
+    roles.json          {"path/in/diff": "One sentence on what the file does.", ...} (optional; feeds the Files tab)
     diagrams/           with --diagrams <dir>: <name>.d2 (D2) or <name>.mmd (Mermaid), never both for one name.
 
-Diagram placeholder: in brief.html and walkthrough.html write <div data-diagram="name"></div> where a
+Diagram placeholder: in any of the HTML fragments write <div data-diagram="name"></div> where a
 diagram goes. The build replaces it with the diagram named <name> from the --diagrams folder. In maps.json
 the view's "diagram" field names it. D2 sources are rendered with the ELK layout (dagre for sequence diagrams)
-in four variants (sketch or classic, light or dark) and inlined. The build prepends a class set, so write
+in two variants (light and dark) and inlined. The build prepends a class set, so write
 "class: new" and not a colour: new, changed, existing, removed, decision, step, question, container, and for
 connections new-edge, changed-edge, removed-edge. A Mermaid source is drawn by the page. An icon:, @import or
 ...@ import in a D2 source is refused. d2 is found on PATH, or from the QEXPLAIN_D2 environment variable.
@@ -125,11 +132,36 @@ import qexplain_change_diff as qd  # noqa: E402
 TEMPLATE = os.path.join(HERE, "..", "assets", "template.html")
 VALIDATOR = os.path.join(HERE, "validate-explanation.py")
 VIEW_ORDER = ["system", "dataflow", "deps", "actions", "sequence"]
-PART_ORDER = ["brief", "explorer", "walkthrough", "maps", "summary", "diff"]
+PART_ORDER = ["brief", "maps", "explorer", "data", "operate", "remaining", "walkthrough", "summary", "diff"]
+TEXT_PARTS = ["data", "operate", "remaining"]     # optional tabs written as one HTML fragment each
+REVIEW_PARTS = {"walkthrough", "summary", "diff"}
+# The line under the tabs that says what a tab is for.
+GOALS = {
+    "brief": "What this work does, why, and how each part behaves.",
+    "maps": "Pictures of who does what and where the data goes.",
+    "explorer": "One flow, followed closely. Select a box or an arrow to see what happens there and the code that does it.",
+    "data": "What is stored, where, for how long, and what changes in the databases.",
+    "operate": "How to configure the feature, use it every day and find out what is wrong.",
+    "remaining": "What must still happen, who or what it depends on, and in which order.",
+    "walkthrough": "For code reviewers: where to start and what deserves attention.",
+    "summary": "For code reviewers: every changed file, what it does and why it changed.",
+    "diff": "For code reviewers: the changed lines, file by file, with notes on the delicate ones.",
+}
+GOALS_REPOSITORY = {
+    "brief": "What this code does and how each part behaves.",
+    "data": "What is stored, where and for how long.",
+    "operate": "How to configure it, use it every day and find out what is wrong.",
+    "walkthrough": "For readers of the code: where to start in it and what deserves attention.",
+}
+# A sign beside each colour, so that the state of a box survives a black and white print.
+STATE_SIGNS = {"new": "+", "changed": "\u0394", "removed": "\u2212"}
+# Above these a diagram is hard to read. The build only warns: the author simplifies it, splits it or says why not.
+MAX_BOXES, MAX_ARROWS = 9, 12
+MAX_PARTICIPANTS, MAX_MESSAGES = 7, 20
 MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js"
 # The page's content security policy (assets/template.html) allows scripts from the host of these two addresses and
 # from no other. A script from another host needs that policy changed too; the self-test checks the two agree.
-# Syntax colours for the Diff review part: the common build (36 languages). Loaded with async, so a page with no
+# Syntax colours for the diff part: the common build (36 languages). Loaded with async, so a page with no
 # network is not held back and shows its diff uncoloured.
 HLJS_URL = "https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js"
 # The hash of each file, as the browser checks it (subresource integrity): a file the host changed does not run.
@@ -149,33 +181,41 @@ EDGE_ID = re.compile(r"^(?:(?P<pre>.+)\.)?\((?P<a>.+?) (?:->|<->|<-|--) (?P<b>.+
 
 # D2 class palette, written out per theme. The agent writes "class: new", never a colour.
 # Each entry is fill, stroke, font colour and extra style lines.
+LINE = {"stroke-width": "1", "border-radius": "6"}
 PALETTE = {
     "light": {
-        "new": ("#e2f1ef", "#0f766e", "#10302d", {}),
-        "changed": ("#fde3a7", "#b45309", "#3a2405", {"stroke-width": "3"}),
-        "existing": ("#eef1f4", "#9aa5b2", "#1d2530", {}),
-        "removed": ("#fbe9e7", "#b3261e", "#5a1410", {"stroke-dash": "4"}),
-        "decision": ("#fbf0e1", "#a45d07", "#3a2405", {}),
-        "question": ("#fbf0e1", "#a45d07", "#3a2405", {}),
-        "step": ("#e8eef7", "#5b7bb5", "#14243d", {}),
-        "container": ("#f7f8f9", "#c3cad2", "#1d2530", {}),
+        "new": ("#eaf1fb", "#2f6fb5", "#1f2937", LINE),
+        "changed": ("#fdf0e6", "#c2571f", "#1f2937", LINE),
+        "existing": ("#ffffff", "#8a94a8", "#1f2937", LINE),
+        "removed": ("#ffffff", "#b3261e", "#1f2937", {**LINE, "stroke-dash": "4"}),
+        "decision": ("#f0f2f5", "#5b667a", "#1f2937", LINE),
+        "question": ("#ffffff", "#8a94a8", "#1f2937", LINE),
+        "step": ("#f0f2f5", "#8a94a8", "#1f2937", LINE),
+        "container": ("#f4f6f8", "#cbd1da", "#4b5563", LINE),
     },
     "dark": {
-        "new": ("#15302e", "#4fc4b6", "#d7f3ef", {}),
-        "changed": ("#4a3a12", "#e7a64c", "#f6e2c2", {"stroke-width": "3"}),
-        "existing": ("#222a33", "#5a6573", "#e3e8ee", {}),
-        "removed": ("#3a1a18", "#f08a82", "#f7d3d0", {"stroke-dash": "4"}),
-        "decision": ("#33280f", "#e7a64c", "#f6e2c2", {}),
-        "question": ("#33280f", "#e7a64c", "#f6e2c2", {}),
-        "step": ("#1c2638", "#7ea0d8", "#d4e2f7", {}),
-        "container": ("#13171c", "#3a424c", "#e3e8ee", {}),
+        "new": ("#1b2c42", "#7fb0ea", "#e8edf4", LINE),
+        "changed": ("#3a2618", "#f08a59", "#e8edf4", LINE),
+        "existing": ("#262b33", "#8590a3", "#e8edf4", LINE),
+        "removed": ("#262b33", "#f08a82", "#e8edf4", {**LINE, "stroke-dash": "4"}),
+        "decision": ("#2e343d", "#a3adbd", "#e8edf4", LINE),
+        "question": ("#262b33", "#8590a3", "#e8edf4", LINE),
+        "step": ("#2e343d", "#8590a3", "#e8edf4", LINE),
+        "container": ("#1c2027", "#434b58", "#b6bfcc", LINE),
     },
 }
 EDGE_PALETTE = {
-    "light": {"new-edge": ("#0f766e", {"stroke-width": "3"}), "changed-edge": ("#b45309", {"stroke-width": "3"}),
+    "light": {"new-edge": ("#2f6fb5", {"stroke-width": "2"}), "changed-edge": ("#c2571f", {"stroke-width": "2"}),
               "removed-edge": ("#b3261e", {"stroke-dash": "4"})},
-    "dark": {"new-edge": ("#4fc4b6", {"stroke-width": "3"}), "changed-edge": ("#e7a64c", {"stroke-width": "3"}),
+    "dark": {"new-edge": ("#7fb0ea", {"stroke-width": "2"}), "changed-edge": ("#f08a59", {"stroke-width": "2"}),
              "removed-edge": ("#f08a82", {"stroke-dash": "4"})},
+}
+# The colours of everything without a class (plain arrows, sequence diagrams), so that all diagrams look alike.
+THEME_BASE = {
+    "light": {"N1": "#1f2937", "N2": "#4b5563", "N3": "#6b7280", "N4": "#cbd1da", "N5": "#e5e8ed", "N6": "#f4f6f8", "N7": "#ffffff",
+              "B1": "#5b667a", "B2": "#8a94a8", "B3": "#cbd1da", "B4": "#eaf1fb", "B5": "#f4f6f8", "B6": "#ffffff"},
+    "dark": {"N1": "#e8edf4", "N2": "#b6bfcc", "N3": "#9aa4b4", "N4": "#434b58", "N5": "#2e343d", "N6": "#262b33", "N7": "#1e2430",
+             "B1": "#a3adbd", "B2": "#8590a3", "B3": "#434b58", "B4": "#1b2c42", "B5": "#262b33", "B6": "#1e2430"},
 }
 
 
@@ -446,7 +486,7 @@ def changed_functions(kept, args, selected, uncalled=None):
     uncalled, when given, receives (path, name) for each function the change adds whose name stands nowhere but on
     its declaration, in tests and in documents. It is a second search, apart from the callers the page lists: a path
     the page leaves out counts as a use, and so does a name passed as a value.
-    The page data is for the Diff review part only; the new functions are searched whatever the parts."""
+    The page data is for the diff part only; the new functions are searched whatever the parts."""
     show = "diff" in selected
     if not show and uncalled is None:
         return {}, False
@@ -485,7 +525,7 @@ def uncalled_line(uncalled):
     count = f"at least {len(uncalled)}" if len(uncalled) >= 40 else str(len(uncalled))  # changed_functions stops looking at 40
     return (f"WARN\tno use found outside tests for {count} new function{'' if len(uncalled) == 1 else 's'}: {names}. "
             "The search is by name across the repo: a method that only an interface or a framework reaches, or a name built at run time, is not found. "
-            "For each one, name in the Brief the code that calls it, or say there that only tests call it so far. "
+            "For each one, name in the Overview the code that calls it, or say there that only tests call it so far. "
             "Do not write or draw as working a path that runs through it")
 
 
@@ -734,7 +774,8 @@ def brief_files(brief, paths, diff_selected):
                  "Write each path as the diff shows it, separated by commas. The files of this page: " + ", ".join(qd.safe_path(p) for p in paths))
         named += files
         if files:
-            out.append('<p class="sec-files"><span>Files:</span> ' + ", ".join(link(p) for p in dict.fromkeys(files)) + "</p>")
+            n = len(dict.fromkeys(files))
+            out.append(f'<details class="sec-src"><summary>Code of this part ({n} file{"s" if n != 1 else ""})</summary><p class="sec-files">' + ", ".join(link(p) for p in dict.fromkeys(files)) + "</p></details>")
     stray = len(re.findall(r"<[a-zA-Z][^<>]*\sdata-files=", brief)) - sum(1 for m in CHANGE_HEAD.finditer(brief) if "data-files=" in m.group(1))  # in a tag, not in prose
     if stray:
         print(f"WARN\tdata-files stands {stray} time(s) outside the h2 heading of a change section; it is read only on <h2 id=\"change-...\">")
@@ -744,8 +785,8 @@ def brief_files(brief, paths, diff_selected):
         # The catch-all stands where the change sections end: before the next section, or at the end of the brief.
         nxt = ANY_H2.search(tail)
         cut = nxt.start() if nxt else len(tail)
-        tail = (tail[:cut] + '<p class="sec-files sec-rest"><span>Changed files that no section above names:</span> '
-                + ", ".join(link(p) for p in rest) + "</p>" + tail[cut:])
+        tail = (tail[:cut] + f'<details class="sec-src"><summary>Other changed files ({len(rest)})</summary><p class="sec-files sec-rest">'
+                + ", ".join(link(p) for p in rest) + "</p></details>" + tail[cut:])
     return "".join(out) + tail, rest
 
 
@@ -904,11 +945,12 @@ def class_prelude(theme):
         style = [f'stroke: "{stroke}"'] + [f"{k}: {v}" for k, v in extra.items()]
         lines.append(f"  {name}: {{ style: {{ " + "; ".join(style) + " } }")
     lines.append("}")
+    lines.append("vars: { d2-config: { theme-overrides: { " + "; ".join(f'{k}: "{v}"' for k, v in THEME_BASE[theme].items()) + " } } }")
     return "\n".join(lines) + "\n"
 
 
 def render_d2(exe, name, source):
-    """Render one D2 source in four variants. Returns {(theme, style): svg text}."""
+    """Render one D2 source for the light and the dark theme. Returns {(theme, "classic"): svg text}."""
     # D2 draws sequence diagrams with its own sequence layout whatever engine is named, so dagre is only a placeholder here.
     layout = "dagre" if SEQ_D2.search(source) else "elk"
     out = {}
@@ -918,10 +960,9 @@ def render_d2(exe, name, source):
             src = f"{theme}.d2"
             with open(os.path.join(tmp, src), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(class_prelude(theme) + source)
-            for style in ("sketch", "classic"):
+            for style in ("classic",):
                 svg = f"{theme}-{style}.svg"
                 cmd = [exe, "--layout", layout, "--theme", "0" if theme == "light" else "200", "--pad", "16"]
-                cmd += ["--sketch"] if style == "sketch" else []
                 cmd += [src, svg]
                 try:
                     proc = subprocess.run(cmd, cwd=tmp, capture_output=True, timeout=D2_TIMEOUT)
@@ -946,8 +987,61 @@ def prepare_svg(svg):
     svg = re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", svg)
     m = re.search(r'<svg\b[^>]*\bviewBox="[-\d.]+ [-\d.]+ ([\d.]+) [\d.]+"', svg)
     if m:  # the outer svg has a viewBox and no width, so it would stretch to the column
-        svg = svg.replace("<svg ", f'<svg width="{int(float(m.group(1)))}" ', 1)
+        svg = svg.replace("<svg ", f'<svg width="{int(float(m.group(1)) * 0.85)}" ', 1)
     return svg
+
+
+def add_state_signs(svg):
+    """Put the sign of its state in front of the label of every new, changed or removed box.
+
+    Returns (svg, {class token: state}, tokens of boxes with no label to sign, what is wrong with a state)."""
+    found, unsigned, slips = {}, [], []
+    names = {tok: i for i, tok in d2_ids(svg).items()}
+    # A group reaches to the start of the next one. D2 writes boxes side by side; the groups inside one box (its
+    # shape, a markdown label, the light and the dark copy of a code label) carry no id.
+    parts = re.split(r"(<g\b[^>]*>)", svg)
+    out, sign, box, done = [parts[0]], None, None, True
+    for i in range(1, len(parts), 2):
+        tag, body = parts[i], parts[i + 1]
+        m = re.search(r'\sclass="([^"]*)"', tag)
+        classes = m.group(1).split() if m else []
+        if classes and classes[0] in names:
+            if not done:
+                unsigned.append(box)
+            states = [c for c in classes[1:] if c in STATE_SIGNS]
+            box, state = classes[0], states[-1] if states else None      # D2 draws with the last class
+            if state and EDGE_ID.match(names[box]):
+                slips.append(f"{names[box]} is a connection with a class for boxes. Use new-edge, changed-edge or removed-edge")
+                state = None
+            elif len(states) > 1:
+                slips.append(f"{names[box]} has more than one state ({', '.join(states)}). Keep one")
+            sign, done = STATE_SIGNS.get(state), not state
+            if state:
+                found[box] = state
+        elif sign and {"light-code", "dark-code"} & set(classes):
+            done = False
+        if sign and not done:
+            body, n = re.subn(r"(<text\b[^>]*>(?:<tspan\b[^>]*>)?)", lambda t: f'{t.group(1)}<tspan class="state-sign">{sign} </tspan>', body, count=1)
+            done = bool(n)
+        out += [tag, body]
+    if not done:
+        unsigned.append(box)
+    return "".join(out), found, unsigned, slips
+
+
+def size_warning(name, ids, sequence):
+    """What to tell the author about a diagram that is hard to read, or an empty text."""
+    lifelines = [i for i in ids if i.endswith(" -- )[0]")]   # D2 draws one under each participant
+    ids = [i for i in ids if i not in lifelines]
+    edges = [i for i in ids if EDGE_ID.match(i)]
+    boxes = [i for i in ids if not EDGE_ID.match(i) and not any(o != i and o.startswith(i + ".") for o in ids)]
+    if sequence and lifelines:      # the spans and notes of a participant are not participants
+        boxes = lifelines
+    most, arrows, what = (MAX_PARTICIPANTS, MAX_MESSAGES, ("participants", "messages")) if sequence else (MAX_BOXES, MAX_ARROWS, ("boxes", "arrows"))
+    if len(boxes) <= most and len(edges) <= arrows:
+        return ""
+    return (f"diagram {name} has {len(boxes)} {what[0]} and {len(edges)} {what[1]}; above {most} or {arrows} it is hard to read. "
+            "Simplify it, split it into an overview and a detail, or say why it must stay whole")
 
 
 def uniquify_ids(svg, prefix):
@@ -1088,7 +1182,19 @@ class Diagrams:
         if kind == "d2":
             variants = render_d2(self.d2_exe, name, text)
             ids = d2_ids(variants[("light", "classic")])
-            rec = {"kind": "d2", "name": name, "variants": variants, "ids": ids, "tokens": sorted(ids.values()), "seq": False}
+            states = {}
+            for key in variants:
+                variants[key], states, unsigned, slips = add_state_signs(variants[key])
+            by_token = {tok: i for i, tok in ids.items()}
+            if unsigned:
+                print(f"WARN\tdiagram {name}: no label to put the sign on for {', '.join(by_token.get(u, u) for u in unsigned)}. Give the box a label")
+            for slip in slips:
+                print(f"WARN\tdiagram {name}: {slip}")
+            warning = size_warning(name, ids, bool(SEQ_D2.search(text)))
+            if warning:
+                print("WARN\t" + warning)
+            rec = {"kind": "d2", "name": name, "variants": variants, "ids": ids, "tokens": sorted(ids.values()), "seq": False,
+                   "states": {i: states[tok] for i, tok in ids.items() if tok in states}}
         else:
             mid = f"m{self.counter}"
             self.mermaid[mid] = text
@@ -1109,14 +1215,42 @@ class Diagrams:
         who = f'data-name="{html.escape(name, quote=True)}" data-kind="{rec["kind"]}"'
         if rec["kind"] == "d2":
             inner = "".join(f'<div class="dgv v-{theme} v-{style}" title="Click to enlarge">{uniquify_ids(rec["variants"][(theme, style)], f"u{self.instances}-{theme[0]}{style[0]}-")}</div>'
-                            for theme in ("light", "dark") for style in ("sketch", "classic"))
+                            for theme in ("light", "dark") for style in ("classic",))
             return f'<div class="dg" id="{dg}" {who}>{inner}</div>', dg
         return f'<div class="dg" id="{dg}" {who}>{rec["html"]}</div>', dg
 
 
+def mermaid_states(source):
+    """The state classes a Mermaid flowchart or state diagram gives to its boxes. Other kinds of diagram have none."""
+    body = re.sub(r"\A\s*---\n.*?\n---[ \t]*\n", "", source, flags=re.S)
+    lines = [s.strip() for line in body.split("\n") if not line.lstrip().startswith("%%") for s in line.split(";") if s.strip()]
+    if not lines or not re.match(r"(flowchart|graph|stateDiagram)\b", lines[0]):
+        return set()
+    word = "(new|changed|removed|existing)"
+    return {c for s in lines for c in re.findall(rf":::{word}(?![\w-])", s) + re.findall(rf"^class\s+\S.*\s{word}$", s)}
+
+
+def legend_html(rec, source, toggle=""):
+    """The key to the states a diagram draws, boxes and arrows alike. Empty when it draws none."""
+    if rec["kind"] == "d2":
+        drawn = {c for group in re.findall(r'<g class="\S+ ([^"]+)"', rec["variants"][("light", "classic")]) for c in group.split()}
+    else:
+        drawn = mermaid_states(source)
+    boxes = drawn & set(STATE_SIGNS)
+    states = boxes | {c[:-5] for c in drawn if c.endswith("-edge")}
+    if not states:
+        return ""
+    if "existing" in drawn:
+        states.add("existing")
+    keys = "".join(f'<span class="lg-key"><i class="lg-{c}"></i>{(STATE_SIGNS[c] + " ") if c in boxes else ""}{t}</span>'
+                   for c, t in (("new", "New"), ("changed", "Changed"), ("removed", "Removed"), ("existing", "Already there")) if c in states)
+    return f'<div class="legend">{keys}{toggle}</div>'
+
+
 def fill_placeholders(text, diagrams, where):
     def repl(m):
-        return diagrams.unit(m.group(1))[0]
+        unit = diagrams.unit(m.group(1))[0]
+        return legend_html(diagrams.render(m.group(1)), diagrams.sources[m.group(1)][1]) + unit
     # Names first, so a missing diagram fails before any render
     for m in PLACEHOLDER.finditer(text):
         diagrams.need(m.group(1), where)
@@ -1143,6 +1277,9 @@ def walkthrough_html(text):
     return text[:found[0].start()] + f'<div class="sub-bar">{bar}</div>\n{panels}' + text[found[-1].end():]
 
 
+VIEW_FIELDS = {"key", "label", "diagram", "subsystem", "title", "note", "overview", "tour", "changes"}
+
+
 def check_views(maps, diagrams):
     views = maps.get("views") if isinstance(maps, dict) else None
     if not isinstance(views, list) or not views:
@@ -1163,6 +1300,12 @@ def check_views(maps, diagrams):
             fail(f"map view {key!r} needs a label")
         if not v.get("diagram"):
             fail(f"map view {key!r} needs a \"diagram\": the name of a diagram in --diagrams")
+        for field in ("title", "note", "overview", "label", "subsystem"):
+            if v.get(field) is not None and not isinstance(v[field], str):
+                fail(f"map view {key!r}: {field} must be text")
+        odd = sorted(set(v) - VIEW_FIELDS)
+        if odd:
+            print(f"WARN\tmap view {key!r}: {', '.join(odd)} is not a field of a view, so nothing shows it. The fields are {', '.join(sorted(VIEW_FIELDS))}")
         diagrams.need(v["diagram"], f"map view {key!r}")
         vid = slug(key + ("-" + sub if sub else ""), taken)
         taken.add(vid)
@@ -1174,8 +1317,44 @@ def check_views(maps, diagrams):
     return sorted(out, key=lambda v: (v["subsystem"] or "", VIEW_ORDER.index(v["key"])))
 
 
+def what_changed_html(view, rec):
+    """The list under the system picture: one sentence for each new, changed or removed box, from the view's "changes"."""
+    changes = view.get("changes")
+    states = rec.get("states") or {}
+    if changes is None:
+        if view["key"] == "system" and states:
+            print(f'WARN\tmap view {view["vid"]} has no "changes" list: add {{"<box id>": "<one sentence>"}} for {", ".join(sorted(states))}')
+        return ""
+    where = f'map view {view["key"]!r}: "changes"'
+    if view["key"] != "system" or rec["kind"] != "d2":
+        fail(f"{where} belongs to the system view, on a D2 diagram. Say it in the note of this view instead")
+    if not isinstance(changes, dict) or not all(isinstance(t, str) and t.strip() for t in changes.values()):
+        fail(f'{where} must be an object of {{"<box id>": "<one sentence>"}}')
+    unknown = [i for i in changes if i not in states]
+    if unknown:
+        fail(f"{where} names {unknown[0]!r}, which is not a new, changed or removed box of the diagram. Those are: {', '.join(sorted(states)) or 'none'}")
+    missing = sorted(set(states) - set(changes))
+    if missing:
+        print(f'WARN\tmap view {view["vid"]}: "changes" says nothing about {", ".join(missing)}')
+    svg = rec["variants"][("light", "classic")]
+
+    if not changes:
+        return ""
+    starts = [m.start() for m in re.finditer(r'<g class="([^ "]*)', svg) if m.group(1) in set(rec["ids"].values())] + [len(svg)]
+
+    def label(box):
+        at = re.search(r'<g class="' + re.escape(rec["ids"][box]) + r'[ "]', svg).start()
+        own = svg[at:next(s for s in starts if s > at)]      # up to the next box: a box may have no text
+        m = re.search(r"<text\b[^>]*>(.*?)</text>", own, re.S)
+        lines = re.findall(r"<tspan\b[^>]*>([^<]+)</tspan>", re.sub(r'<tspan class="state-sign">[^<]*</tspan>', "", m.group(1))) if m else []
+        text = lines[0] if lines else re.sub(r"<tspan class=\"state-sign\">[^<]*</tspan>|<[^>]+>", "", m.group(1)) if m else ""
+        return text.strip() or html.escape(box)
+    rows = "".join(f"<li><b>{STATE_SIGNS[states[i]]} {label(i)}</b>: {html.escape(t.strip())}</li>" for i, t in changes.items())
+    return f'<div class="what-changed"><b>What changed</b><ul>{rows}</ul></div>'
+
+
 def maps_html(views, diagrams):
-    """Return (panel html, data for the page) for the Maps part."""
+    """Return (panel html, data for the page) for the Flows tab."""
     data, panels_by_group = [], {}
     for v in views:
         rec = diagrams.render(v["diagram"])
@@ -1184,20 +1363,26 @@ def maps_html(views, diagrams):
             entry = {"caption": step["caption"], "highlight": list(step.get("highlight") or [])}
             if rec["kind"] == "d2":
                 entry["mark"], entry["lit"] = resolve_tour_step(rec["ids"], entry["highlight"], v["key"], i)
+            else:
+                absent = [h for h in entry["highlight"] if str(h) not in diagrams.sources[v["diagram"]][1]]
+                if absent:
+                    print(f"WARN\tmap view {v['key']!r}, tour step {i}: the diagram holds nothing named {', '.join(map(str, absent))}")
             steps.append(entry)
-        data.append({"vid": v["vid"], "key": v["key"], "kind": rec["kind"], "seq": rec["seq"], "tokens": rec["tokens"], "tour": steps})
-        note = f'<p class="map-note">{html.escape(v["note"])}</p>' if v.get("note") else ""
+        data.append({"vid": v["vid"], "key": v["key"], "kind": rec["kind"], "seq": rec["seq"], "tokens": rec["tokens"], "tour": steps, "overview": v.get("overview") or ""})
+        note = (f'<h2 class="map-title">{html.escape(v["title"])}</h2>' if v.get("title") else "") + (f'<p class="map-note">{html.escape(v["note"])}</p>' if v.get("note") else "")
+        if v.get("overview") and not steps:      # with a tour it is the tour's opening line
+            note += f'<p class="map-note">{html.escape(v["overview"])}</p>'
         unit, dg = diagrams.unit(v["diagram"])
-        toggle = ""
-        if v["key"] == "system":
-            toggle = (f'<label class="chg"><input type="checkbox" checked data-target="{dg}" onchange="toggleChanges(this)"> '
-                      "Show changes</label>")
+        switch = (f'<label class="chg"><input type="checkbox" checked data-target="{dg}" onchange="toggleChanges(this)"> '
+                  "Show changes</label>") if v["key"] == "system" else ""
+        toggle = legend_html(rec, diagrams.sources[v["diagram"]][1], switch)
+        what = what_changed_html(v, rec)
         tour = ""
         if steps:
             tour = (f'<div class="tour-box"><button onclick="tourMove(\'{v["vid"]}\',-1)">&larr;</button>'
-                    '<span class="tour-caption"></span><span class="tour-step-label"></span>'
+                    '<span class="tour-caption"></span><button class="tour-all" onclick="tourAll(\'' + v["vid"] + '\')" hidden>Show all</button><span class="tour-step-label"></span>'
                     f'<button onclick="tourMove(\'{v["vid"]}\',1)">&rarr;</button></div>')
-        panels_by_group.setdefault(v["subsystem"], []).append((v, f"{note}{toggle}{unit}{tour}"))
+        panels_by_group.setdefault(v["subsystem"], []).append((v, f"{note}{toggle}{unit}{tour}{what}"))
 
     def group_html(group_views, first_active):
         bar = "".join(f'<button class="map-btn{" active" if i == 0 and first_active else ""}" data-view="{v["vid"]}" '
@@ -1237,6 +1422,19 @@ def summary_html(kept, rationales, roles, labelled, diff_selected):
         out.append(f"<h3>{esc(name)}</h3><div class=\"table-wrap\"><table><thead><tr><th>File</th><th>What it does</th>"
                    f"<th>Why it changed</th><th>Lines</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
     return "\n".join(out)
+
+
+def explorer_name(model):
+    return "Flows in detail" if (model or {}).get("flows", 1) > 1 else "Flow in detail"
+
+
+def goal_text(part, change, view_data, flows=1):
+    text = GOALS[part] if change else GOALS_REPOSITORY.get(part, GOALS[part])
+    if part == "explorer" and flows > 1:
+        text = text.replace("One flow, followed closely.", "Each flow, followed closely.")
+    if part == "maps" and any(v["tour"] for v in view_data):
+        text += " Each one opens complete. The arrows below a picture then explain it step by step."
+    return text
 
 
 def strip_parts(page, selected):
@@ -1290,10 +1488,12 @@ def main(argv=None):
     ap.add_argument("--repo", default=".")
     ap.add_argument("--id", help="explanation id that keeps the reader's comments and review state across rebuilds; "
                                  "existing pages preserve their id. New snapshot pages get a unique id. Diff-only pages use repo and output stem")
-    ap.add_argument("--parts", default=None, help="comma list of brief, walkthrough, maps, summary, diff (brief is always emitted)")
+    ap.add_argument("--parts", default=None, help="comma list of " + ", ".join(PART_ORDER) + " (brief is always emitted)")
     ap.add_argument("--brief")
     ap.add_argument("--walkthrough")
     ap.add_argument("--maps")
+    for part in TEXT_PARTS:
+        ap.add_argument("--" + part, help=f"HTML fragment of the optional {part} tab")
     ap.add_argument("--rationales")
     ap.add_argument("--roles")
     ap.add_argument("--notes", help="notes.json: notes on lines of the diff, shown read-only on the page")
@@ -1331,6 +1531,7 @@ def main(argv=None):
             args.parts += ",maps"
         if args.walkthrough:
             args.parts += ",walkthrough"
+        args.parts += "".join("," + p for p in TEXT_PARTS if getattr(args, p))
     selected = {p.strip() for p in args.parts.split(",") if p.strip()} | {"brief"}
     if not change and (selected & {"diff", "summary"} or args.notes or args.roles or args.rationales):
         ap.error("diff and summary inputs require a change")
@@ -1359,7 +1560,7 @@ def main(argv=None):
     unknown = selected - set(PART_ORDER)
     if unknown:
         fail(f"unknown part {', '.join(sorted(unknown))}; the parts are {', '.join(PART_ORDER)}")
-    for part, flag in (("walkthrough", args.walkthrough), ("maps", args.maps)):
+    for part, flag in [("walkthrough", args.walkthrough), ("maps", args.maps)] + [(p, getattr(args, p)) for p in TEXT_PARTS]:
         if part in selected and not flag:
             fail(f"the {part} part is selected but --{part} was not given. Pass --{part} <file>, or take {part} out of --parts")
         if part not in selected and flag:
@@ -1404,6 +1605,7 @@ def main(argv=None):
              + ". Correct each note against the diff as the page shows it (path, side, line), or remove it")
     brief = read(args.brief)
     walkthrough = read(args.walkthrough) if args.walkthrough and "walkthrough" in selected else ""
+    texts = {p: read(getattr(args, p)) for p in TEXT_PARTS if p in selected}
     maps_text = read(args.maps) if args.maps and "maps" in selected else ""
     maps = read_json(args.maps) if maps_text else None
 
@@ -1412,12 +1614,15 @@ def main(argv=None):
     diagrams = Diagrams(args.diagrams)
     for m in PLACEHOLDER.finditer(brief):
         diagrams.need(m.group(1), "brief.html")
+    for p, text in texts.items():
+        for m in PLACEHOLDER.finditer(text):
+            diagrams.need(m.group(1), p + ".html")
     for m in PLACEHOLDER.finditer(walkthrough):
         diagrams.need(m.group(1), "walkthrough.html")
     views = check_views(maps, diagrams) if maps is not None else []
     for name in diagrams.sources:
         if name not in diagrams.used:
-            print(f"WARN\tdiagram {name} is not used by the brief, the walkthrough or a map view")
+            print(f"WARN\tdiagram {name} is not used by any tab")
     diagrams.check_sources()
 
     # Provenance
@@ -1453,7 +1658,7 @@ def main(argv=None):
         n = sum(1 for h in diff_hits if qd.hit_key(h) == key)
         print(f"ALLOWED\t{qd.safe_path(key)}\t{n} match(es)" if n else f"WARN\tallowed match {qd.safe_path(key)} is not in the diff")
     hits = [h for h in diff_hits if qd.hit_key(h) not in allowed]
-    written = [("brief", brief), ("walkthrough", walkthrough), ("maps.json", maps_text), ("rationales.json", read(args.rationales) if change else ""),
+    written = [("brief", brief), ("walkthrough", walkthrough), *texts.items(), ("maps.json", maps_text), ("rationales.json", read(args.rationales) if change else ""),
                ("roles.json", read(args.roles) if args.roles else ""), ("notes.json", notes_text), ("title and refs", f"{args.title}\n{args.base}\n{args.head}"),
                ("tickets and links", "\n".join(tickets + [f"{a} {b}" for a, b in links])),
                ("provenance", "\n".join(f"{r['label']} {r['branch']} {r['base']} {r['head']}" for r in repos))]
@@ -1485,19 +1690,23 @@ def main(argv=None):
 
     # Fragments
     step("filling the page")
-    marks, bad_marks = changed_marks([("brief.html", brief), ("walkthrough.html", walkthrough)])
+    for p, text in texts.items():
+        if "data-files=" in text:
+            print(f"WARN\t{p}.html uses data-files, which works only in brief.html; the files are not listed there")
+    marks, bad_marks = changed_marks([("brief.html", brief), ("walkthrough.html", walkthrough)] + [(p + ".html", t) for p, t in texts.items()])
     if bad_marks:
         fail("; ".join(bad_marks[:4]) + (f"; and {len(bad_marks) - 4} more" if len(bad_marks) > 4 else ""))
     if marks:
         print(f"NOTE\t{marks} {'block is' if marks == 1 else 'blocks are'} marked as changed; the page shows a legend and steps through them")
     brief, unnamed = brief_files(brief, [path for path, _ in kept], "diff" in selected)
     if unnamed:
-        print(f"NOTE\t{len(unnamed)} changed {'file is' if len(unnamed) == 1 else 'files are'} named by no Brief section and listed after the change sections: "
+        print(f"NOTE\t{len(unnamed)} changed {'file is' if len(unnamed) == 1 else 'files are'} named by no Overview section and listed after the change sections: "
               + ", ".join(qd.safe_path(p) for p in unnamed))
     # The pictures come in here, after the credential scan of the written text: a picture's own data is checked as
     # bytes when it is read, and is never read as prose.
     shots = Shots(args.shots)
     brief, walkthrough = shots.rewrite(brief, "brief.html"), shots.rewrite(walkthrough, "walkthrough.html")
+    texts = {p: shots.rewrite(t, p + ".html") for p, t in texts.items()}
     shots.report()
     if model:
         inventory = [f"{k} @ {v}" for k, v in model["snapshots"].items()]
@@ -1511,6 +1720,7 @@ def main(argv=None):
         brief = "<h1>" + html.escape(args.title) + "</h1>" + brief
     brief_out = fill_placeholders(brief, diagrams, "brief.html")
     walk_out = walkthrough_html(fill_placeholders(walkthrough, diagrams, "walkthrough.html")) if "walkthrough" in selected else ""
+    texts = {p: fill_placeholders(t, diagrams, p + ".html") for p, t in texts.items()}
     maps_out, view_data = ("", [])
     if "maps" in selected:
         maps_out, view_data = maps_html(views, diagrams)
@@ -1555,6 +1765,12 @@ def main(argv=None):
         "<!--@BRIEF-->": brief_out,
         "<!--@WALKTHROUGH-->": walk_out,
         "<!--@MAPS-->": maps_out,
+        **{f"<!--@{p.upper()}-->": texts.get(p, "") for p in TEXT_PARTS},
+        # The group names help only where there are two groups.
+        "<!--@UNDERSTANDGRP-->": '<span class="part-grp">Understand</span>' if selected & REVIEW_PARTS else "",
+        "<!--@REVIEWGRP-->": f'<span class="part-grp">{"Review the code" if change else "Read the code"}</span>' if selected & REVIEW_PARTS else "",
+        **{f"<!--@GOAL:{p}-->": goal_text(p, change, view_data, (model or {}).get("flows", 1)) for p in PART_ORDER},
+        "<!--@EXPLORERNAME-->": explorer_name(model),
         "<!--@SUMMARY-->": summary_out,
         "/*@DATA*/": "const QX = " + script_json({
             "id": page_id, "scope": scope, "repository": not change, "model": model if args.model else None, "base": base_text, "head": head_text, "views": view_data, "mermaid": diagrams.mermaid,
@@ -1589,7 +1805,7 @@ def main(argv=None):
         if p not in rationales:
             print(f"WARN\tno rationale for {qd.safe_path(p)}")
         if "summary" in selected and p not in roles:
-            print(f"WARN\tno role for {qd.safe_path(p)}; the Change summary shows \"not recorded\"")
+            print(f"WARN\tno role for {qd.safe_path(p)}; the Files tab shows \"not recorded\"")
     for p in rationales:
         if p not in paths:
             print(f"WARN\trationale for {qd.safe_path(p)}, which is not in the diff")
@@ -1725,7 +1941,7 @@ def selftest():
         case("a path the page leaves out is not named as a caller either", (fns_x.get("a.py") or {"list": [{}]})["list"][0].get("callers") == [["a.py", 9]], str(fns_x.get("a.py")))
         fns, searched = changed_functions(fkept, space(diff_file="x.diff"), {"diff"})
         case("a page built from a diff file names the functions and lists no callers", not searched and "callers" not in fns["a.py"]["list"][0], str(fns))
-        case("a page without the Diff review part carries no function data", changed_functions(fkept, space(diff_args="HEAD~1..HEAD"), {"brief"}) == ({}, False), "")
+        case("a page without the diff part carries no function data", changed_functions(fkept, space(diff_args="HEAD~1..HEAD"), {"brief"}) == ({}, False), "")
         # A new function that nothing calls by name
         def uncalled_of(parts, **kw):
             found = []
@@ -1760,7 +1976,7 @@ def selftest():
         case("when the searches fail, nothing is reported and the page lists no callers", failed_found == [] and "callers" not in failed_fns["n.py"]["list"][0], str(failed_found))
         many = uncalled_line([("n.py", f"fn_{i}") for i in range(14)])
         case("the build's line counts every function and names the first twelve", "for 14 new functions: fn_0 (n.py)" in many and "fn_11 (n.py) and 2 more." in many, many[:300])
-        case("the report does not depend on the Diff review part", uncalled_of({"brief"}, diff_args="HEAD~1..HEAD") == lone, "")
+        case("the report does not depend on the diff part", uncalled_of({"brief"}, diff_args="HEAD~1..HEAD") == lone, "")
         case("a path the page leaves out still counts as a use", uncalled_of({"diff"}, diff_args="HEAD~1..HEAD", exclude=["n.py"]) == lone, "")
         case("a page built from a diff file reports no uncalled function: nothing was searched", uncalled_of({"diff"}, diff_file="x.diff") == [], "")
         case("a search that failed is not a search that found nothing",
@@ -1768,7 +1984,7 @@ def selftest():
              str(qd.find_callers(fnrepo, "no-such-revision", "helper")))
         line = uncalled_line([("n.py", "fresh_unused")])
         case("the build's line names the function and its file, and says what to write",
-             line.startswith("WARN\tno use found outside tests for 1 new function: fresh_unused (n.py).") and "Brief" in line, line)
+             line.startswith("WARN\tno use found outside tests for 1 new function: fresh_unused (n.py).") and "Overview" in line, line)
         case("the capture uses git's per-language rule: a change in a method is headed by the method, not by its class",
              bool(re.search(r"^@@ [^@]+ @@ def run\(self\):$", qd.capture(fnrepo, "HEAD~1..HEAD"), re.M)), qd.capture(fnrepo, "HEAD~1..HEAD")[-300:])
 
@@ -1883,8 +2099,68 @@ def selftest():
         std = ["--brief", os.path.join(content, "brief.html"), "--rationales", os.path.join(content, "rationales.json")]
         # Part combinations without D2
         rc, log, page = run("brief-only", std + ["--parts", "brief"])
+        nine = {f"n{i}": "" for i in range(MAX_BOXES)}
+        hop = lambda count: {f"(n0 -> n1)[{i}]": "" for i in range(count)}
+        case("a diagram at the limits is not reported; one box or one arrow more is, and a frame around boxes does not count", size_warning("d", {**nine, **hop(MAX_ARROWS)}, False) == ""
+             and "10 boxes" in size_warning("d", {**nine, "x": ""}, False) and "13 arrows" in size_warning("d", {**nine, **hop(MAX_ARROWS + 1)}, False)
+             and size_warning("d", {"site": "", **{f"site.n{i}": "" for i in range(MAX_BOXES)}}, False) == "", "")
+        case("a sequence diagram has its own limits", size_warning("d", {**{f"n{i}": "" for i in range(MAX_PARTICIPANTS)}, **{f"(n{i} -- )[0]": "" for i in range(MAX_PARTICIPANTS)}, **hop(MAX_MESSAGES)}, True) == ""
+             and "messages" in size_warning("d", {"n0": "", "n1": "", **hop(MAX_MESSAGES + 1)}, True), "")
+        tabs = lambda text: re.findall(r'<button class="part-btn[^"]*" data-part="(\w+)"[^>]*>([^<]+)</button>', text)
+        case("a page with the Overview alone shows no group name and no empty slot", tabs(page) == [("brief", "Overview")] and 'class="part-grp"' not in page and "<!--@" not in page, str(tabs(page)))
+        for name in TEXT_PARTS:
+            w(name + ".html", f"<h2>About {name}</h2><p>Text of the {name} tab.</p>")
+        t_rc, t_log, t_page = run("text-tabs", std + ["--walkthrough", os.path.join(content, "walkthrough.html")] + [x for name in TEXT_PARTS for x in ("--" + name, os.path.join(content, name + ".html"))])
+        case("the optional tabs stand between the flows and the code, each with its content and one line on its purpose", t_rc == 0
+             and tabs(t_page) == [("brief", "Overview"), ("data", "Data"), ("operate", "Set up and run"), ("remaining", "Remaining work"), ("walkthrough", "Code guide"), ("summary", "Files"), ("diff", "Diff")]
+             and all(f"Text of the {name} tab." in t_page for name in TEXT_PARTS) and t_page.count('<p class="part-goal">') == 7 and "<!--@" not in t_page
+             and re.findall(r'class="part-grp">([^<]+)', t_page) == ["Understand", "Review the code"], t_log[-300:] + str(tabs(t_page)))
+        # What the optional tabs may hold is treated like the Overview: diagrams, pictures, change marks, the credential scan
+        t_dir = os.path.join(root, "tab-inputs")
+        os.makedirs(t_dir)
+        w("flow.mmd", "flowchart LR\n  a[A] --> b[B]\n  class a,b new\n", t_dir)
+        open(os.path.join(t_dir, "one.png"), "wb").write(png(6, (9, 9, 9)))
+        rich = '<div data-diagram="flow"></div><figure data-shot="one.png">The {0} screen.</figure><p data-changed="why {0}">x</p>'
+        for name in TEXT_PARTS:
+            w(name + ".html", rich.format(name))
+        w("maps-t.json", json.dumps({"views": [{"key": "system", "label": "S", "diagram": "flow", "title": "<b>x</b>", "overview": "Look <here> first.", "overveiw": "x"}]}))
+        t_args = std + ["--diagrams", t_dir, "--shots", t_dir] + [x for name in TEXT_PARTS for x in ("--" + name, os.path.join(content, name + ".html"))]
+        t_rc, t_log, t_page = run("rich-tabs", t_args + ["--maps", os.path.join(content, "maps-t.json")])
+        t_parts = {name: t_page[t_page.find(f'id="part-{name}"'):].split('id="part-', 2)[1] for name in TEXT_PARTS} if t_rc == 0 else {}
+        case("a diagram with its legend, a picture and a change mark work in each optional tab", t_rc == 0 and "NOTE\t3 blocks are marked as changed" in t_log
+             and all('class="dg"' in p and 'class="lg-new"' in p and "data:image/png;base64," in p for p in t_parts.values()), t_log[-400:])
+        case("the text of a view is shown as text", "&lt;b&gt;x&lt;/b&gt;</h2>" in t_page and "<b>x</b>" not in t_page, "")
+        case("the overview of a view without a tour is shown", '<p class="map-note">Look &lt;here&gt; first.</p>' in t_page and "step by step" not in t_page.split('id="part-maps"')[-1][:600], "")
+        case("a misspelled field of a view is reported", "overveiw is not a field of a view" in t_log, t_log[-300:])
+        case("a Mermaid system view with changes has the switch", "toggleChanges(this)" in t_page, "")
+        w("maps-t.json", json.dumps({"views": [{"key": "system", "label": "S", "diagram": "flow", "tour": [{"caption": "c", "highlight": ["nope"]}]}]}))
+        t_rc, t_log, t_page = run("tour-goal", t_args + ["--maps", os.path.join(content, "maps-t.json")])
+        case("the purpose of Flows mentions the steps when a view has them, and an unknown Mermaid name is reported", t_rc == 0
+             and "The arrows below a picture then explain it step by step." in t_page and "holds nothing named nope" in t_log, t_log[-300:])
+        w("maps-t.json", json.dumps({"views": [{"key": "system", "label": "S", "diagram": "flow", "title": 5}]}))
+        t_rc, t_log, t_page = run("bad-title", t_args + ["--maps", os.path.join(content, "maps-t.json")])
+        case("a title that is not text is refused by name", t_rc == 2 and t_page == "" and "title must be text" in t_log and "Traceback" not in t_log, t_log[-300:])
+        for name in TEXT_PARTS:
+            w("secret.html", "<p>" + "pass" + 'word = "Zq7Mv2Lp9Xk4"</p>')
+            t_rc, t_log, t_page = run("secret-" + name, std + ["--" + name, os.path.join(content, "secret.html")])
+            case(f"credential-shaped text in the {name} tab is refused", t_rc == 2 and t_page == "" and "credential-shaped" in t_log and "Zq7Mv2" not in t_log, t_log[-300:])
+            t_rc, t_log, t_page = run("no-" + name, std + ["--parts", "brief," + name])
+            case(f"the {name} tab selected without its file is refused", t_rc == 2 and t_page == "" and f"--{name}" in t_log, t_log[-300:])
+        for want, source in (({"new"}, "flowchart LR\n  a[A] --> b[B]; class a,b new\n"), ({"new", "changed"}, "---\ntitle: T\n---\n%% x\ngraph TD\n  a:::new --> b[B]\n  class b changed;\n"),
+                             (set(), "flowchart LR\n  class a step\n  new[New API] --> a\n  c:::new-api\n  %% class a new\n"), (set(), "classDiagram\n  class Order\n  changed <|-- Order\n"),
+                             ({"removed"}, "stateDiagram-v2\n  [*] --> A\n  class A removed\n")):
+            case(f"the states of a Mermaid diagram: {sorted(want) or 'none'} in {source.split()[0]}", mermaid_states(source) == want, str(mermaid_states(source)))
+        case("the tab on one flow is named for one, and for several when the model follows several", explorer_name(None) == explorer_name({"flows": 1}) == "Flow in detail" and explorer_name({"flows": 2}) == "Flows in detail")
+        w("remaining.html", '<h2 data-files="src/api/handler.py">Left</h2><p>x</p>')
+        t_rc, t_log, _ = run("text-files", std + ["--remaining", os.path.join(content, "remaining.html")])
+        case("data-files outside the Overview is reported, since nothing lists the files there", t_rc == 0 and "WARN\tremaining.html uses data-files" in t_log, t_log[-300:])
+        w("brief-repo.html", '<h2 id="overview">What it does</h2><p>It answers requests.</p><h2 id="verified">Checked</h2><p>Read at one commit.</p>')
+        t_rc, t_log, t_page = run("repository", ["--brief", os.path.join(content, "brief-repo.html"), "--walkthrough", os.path.join(content, "walkthrough.html")], base_args=["--snapshot", f"app={repo}::HEAD"])
+        case("a page about a repository does not speak of a change or of a review", t_rc == 0 and re.findall(r'class="part-grp">([^<]+)', t_page) == ["Understand", "Read the code"]
+             and "For readers of the code" in t_page and "For code reviewers" not in re.sub(r"<script.*?</script>", "", t_page, flags=re.S), t_log[-300:])
+        case("the tab of the interactive flow is named for one flow or for several", "One flow" in goal_text("explorer", True, []) and "Each flow" in goal_text("explorer", True, [], 2), "")
         case("brief-only page builds and validates", rc == 0 and 'id="part-diff"' not in page and 'data-part="diff"' not in page and '"rawDiff": ""' in page, log[-300:])
-        case("a page without the Diff review part loads no highlighter", "highlight.min.js" not in page and "<!--@HLJS-->" not in page, "")
+        case("a page without the diff part loads no highlighter", "highlight.min.js" not in page and "<!--@HLJS-->" not in page, "")
         rc, log, page = run("brief-diff", std)
         case("brief and diff page", rc == 0 and 'id="part-diff"' in page and "diff --git" in page, log[-300:])
         u_rc, u_log, _ = run("uncalled", std + ["--parts", "brief"], base_args=["--repo", fnrepo, "--diff-args", "HEAD~1..HEAD"])
@@ -1973,15 +2249,15 @@ def selftest():
             '<h2 id="change-api">', f'<h2 id="change-api" data-files="{files}">')), run("brief-files", ["--brief", named_brief, "--rationales", os.path.join(content, "rationales.json")] + list(extra)))[1]
         f_rc, f_log, f_page = filed("src/api/handler.py, src/api/models.py")
         case("a Brief section that names its files gets a line of links to their diff cards",
-             f_rc == 0 and '<p class="sec-files"><span>Files:</span> <a href="#part-diff" data-file="src/api/handler.py"' in f_page and f_page.count('class="sec-files"') == 1, f_log[-300:])
+             f_rc == 0 and '<summary>Code of this part (2 files)</summary><p class="sec-files"><a href="#part-diff" data-file="src/api/handler.py"' in f_page and f_page.count('class="sec-files"') == 1, f_log[-300:])
         rest_at, verified_at = f_page.find('class="sec-files sec-rest"'), f_page.find('<h2 id="verified"')
         case("files that no section names are listed once, where the change sections end, and the build says so",
-             0 < rest_at < verified_at and all(f_page[:verified_at].count(f'data-file="{p}"') == 1 for p in SELF_FILES) and "NOTE\t3 changed files are named by no Brief section and listed" in f_log, f_log[-400:])
+             0 < rest_at < verified_at and all(f_page[:verified_at].count(f'data-file="{p}"') == 1 for p in SELF_FILES) and "NOTE\t3 changed files are named by no Overview section and listed" in f_log, f_log[-400:])
         f_rc, f_log, f_page = filed("src/api/handler.py, src/api/missing.py")
         case("a Brief section that names a file not on the page stops the build and lists the files of the page",
              f_rc != 0 and "src/api/missing.py, which is not a file of this page" in f_log and "docs/guide.md" in f_log, f_log[-400:])
         f_rc, f_log, f_page = filed("src/api/handler.py", ["--parts", "brief"])
-        case("without the Diff review part the files are named and not linked", f_rc == 0 and 'class="sec-files"' in f_page and "data-file=" not in f_page and "<code title=\"src/api/handler.py\">" in f_page, f_log[-300:])
+        case("without the diff part the files are named and not linked", f_rc == 0 and 'class="sec-files"' in f_page and "data-file=" not in f_page and "<code title=\"src/api/handler.py\">" in f_page, f_log[-300:])
         case("data-changed-by is another attribute: it is not counted as a mark",
              changed_marks([("brief.html", '<p data-changed-by="x">a</p><p data-changed="said why">b</p><p data-changed>c</p>')]) == (2, []), "")
         w_buf = io.StringIO()
@@ -1991,7 +2267,7 @@ def selftest():
         w_note = os.path.join(content, "notes-unused.json")
         open(w_note, "w", encoding="utf-8", newline="\n").write("[]")
         w_rc, w_log, w_page = run("notes-unused", std + ["--notes", w_note, "--parts", "brief"])
-        case("--notes without the Diff review part is reported as ignored", w_rc == 0 and "WARN\t--notes was given but the diff part is not in --parts" in w_log, w_log[-300:])
+        case("--notes without the diff part is reported as ignored", w_rc == 0 and "WARN\t--notes was given but the diff part is not in --parts" in w_log, w_log[-300:])
         # Notes on diff lines
         note_file = os.path.join(content, "notes.json")
         noted = lambda notes: (open(note_file, "w", encoding="utf-8", newline="\n").write(json.dumps(notes)), run("notes", std + ["--notes", note_file]))[1]
@@ -2265,7 +2541,55 @@ def selftest():
             case("all parts with D2 architecture and sequence diagrams", rc == 0 and "D2: v" in page, log[-500:], d2=True)
             case("each diagram names itself on its wrapper and in the page data", bool(re.search(r'<div class="dg" id="dg-\d+" data-name="arch" data-kind="d2">', page))
                  and bool(re.search(r'"dg": \{', page)) and bool(re.search(r'"arch": \{\s*"kind": "d2",\s*"ids": \{', page)) and '"src": ' in page, page[page.find('"dg"'):][:160], d2=True)
-            case("each D2 diagram is inlined in four variants", all(page.count(f'class="dgv v-{t} v-{s}"') >= 3 for t in ("light", "dark") for s in ("sketch", "classic")), "", d2=True)
+            case("each D2 diagram is inlined once per theme, in one style", all(page.count(f'class="dgv v-{t} v-classic"') >= 3 for t in ("light", "dark")) and "v-sketch" not in page, "", d2=True)
+            views = re.findall(r'<div id="view-[^"]+" class="map-panel.*?(?=<div id="view-|<!--|$)', page, re.S)
+            groups = lambda svg_part, name: re.findall(r'<g class="' + base64.b64encode(name.encode()).decode() + r'(?: [^"]*)?">.*?</text>', svg_part, re.S)
+            signed = [groups(v, "site.broker") for v in views[:1]][0]
+            case("a new box carries its sign in both themes, and a box that was there carries none", len(signed) == 2
+                 and all('<tspan class="state-sign">+ </tspan>' in g for g in signed) and not any("state-sign" in g for g in groups(views[0], "site.ap")), str(signed)[:300], d2=True)
+            keys = re.findall(r'<span class="lg-key"><i class="lg-(\w+)"', views[0])
+            case("the legend names the states that are drawn, and only those", keys and set(keys) == {c for c in ("new", "changed", "removed", "existing") if re.search(rf"class: {c}\b", SELF_D2_ARCH)}, str(keys), d2=True)
+            case("a system picture with changes and no list of them is reported", 'has no "changes" list' in log and "site.broker" in log, log[-400:], d2=True)
+            state_ids = [i for i, c in re.findall(r"(\w+): [^\n{]*\{class: (new|changed|removed)\}", SELF_D2_ARCH)]
+
+            def listed(changes, key="system", source=None):
+                if source:
+                    w("listed.d2", source, good)
+                w("maps-list.json", json.dumps({"views": [{"key": key, "label": "S", "diagram": "listed" if source else "arch", "changes": changes}]}))
+                listed.n += 1
+                return run(f"changes-{listed.n}", ["--brief", os.path.join(content, "brief.html"), "--rationales", os.path.join(content, "rationales.json"), "--parts", "brief,maps",
+                                       "--maps", os.path.join(content, "maps-list.json"), "--diagrams", good])
+            listed.n = 0
+            odd = "a: |md\n  # Odd\n| {class: new}\nb: \"Old & slow\\nqueue\" {class: removed}\nc: Plain {class: existing}\nd: Store {class: changed; shape: cylinder}\n"
+            l_rc, l_log, l_page = listed({"b": "Replaced <by> the store.", "d": "Keeps each event."}, source=odd)
+            case("the list under the system picture says one sentence per box, with the sign and the first line of its label", l_rc == 0
+                 and "<li><b>\u2212 Old &amp; slow</b>: Replaced &lt;by&gt; the store.</li><li><b>\u0394 Store</b>: Keeps each event.</li>" in l_page, (l_log + l_page[l_page.find('what-changed"'):][:400])[-700:], d2=True)
+            case("a changed box that the list leaves out is reported", 'says nothing about a' in l_log, l_log[-400:], d2=True)
+            case("a markdown label carries its sign too, in both themes", l_page.count('class="state-sign">+ ') == 2 and l_page.count('class="state-sign">\u2212 ') == 2, "", d2=True)
+            slip = 'a: "" {class: new}\nb: Billing {class: changed}\nc: |py\n  x = 1\n| {class: new}\nb -> c: go {class: new}\n'
+            l_rc, l_log, l_page = listed({"a": "One.", "b": "Two.", "c": "Three."}, source=slip)
+            case("a box without a label is named by its id and reported, and its sign goes to no other box", l_rc == 0 and "<li><b>+ a</b>: One.</li><li><b>\u0394 Billing</b>: Two.</li>" in l_page
+                 and "no label to put the sign on for a. " in l_log and l_page.count('class="state-sign">\u0394 ') == 2, l_log[-400:], d2=True)
+            case("a code label is signed in its light and its dark copy", l_page.count('class="state-sign">+ ') == 4, str(l_page.count('class="state-sign">+ ')), d2=True)
+            case("a connection with a box class gets no sign and is reported", "(b -> c)[0] is a connection with a class for boxes" in l_log and "says nothing about" not in l_log, l_log[-400:], d2=True)
+            l_rc, l_log, l_page = listed({}, source=slip)
+            case("an empty list of changes prints no heading", l_rc == 0 and 'class="what-changed"' not in l_page and "says nothing about a, b, c" in l_log, l_log[-300:], d2=True)
+            l_rc, l_log, l_page = listed({"a": "One."}, source="a: A {class: [changed; new]}\n")
+            case("a box with two states takes the sign of the one it is drawn in, and is reported", "a has more than one state (changed, new)" in l_log and l_page.count('class="state-sign">+ ') == 2, l_log[-300:], d2=True)
+            hops = lambda n: "shape: sequence_diagram\n" + "".join(f"a.s{i} -> b.t{i}: m\n" for i in range(n)) + 'a."a note"\n'
+            l_rc, l_log, l_page = listed(None, key="sequence", source=hops(MAX_PARTICIPANTS))
+            case("the spans and notes of a sequence diagram are not participants", l_rc == 0 and "WARN\tdiagram listed has" not in l_log, l_log[-300:], d2=True)
+            l_rc, l_log, l_page = listed(None, key="sequence", source=hops(MAX_MESSAGES + 1))
+            case("a sequence diagram over its own limit is reported", f"has 2 participants and {MAX_MESSAGES + 1} messages" in l_log, l_log[-300:], d2=True)
+            case("the build draws with its own colours, not those of D2", 'fill:#5b667a' in "".join(re.findall(r"<style.*?</style>", l_page, re.S)).lower().replace(" ", "") or "#5B667A" in l_page, "", d2=True)
+            l_rc, l_log, l_page = listed({"c": "Nothing new here."}, source=odd)
+            case("a list that names a box with no change is refused", l_rc == 2 and l_page == "" and "is not a new, changed or removed box" in l_log, l_log[-300:], d2=True)
+            l_rc, l_log, l_page = listed({"d": "x"}, key="dataflow", source=odd)
+            case("a list of changes on another view is refused", l_rc == 2 and l_page == "" and "belongs to the system view" in l_log, l_log[-300:], d2=True)
+            wide = "".join(f"n{i}: Box {i}\n" for i in range(MAX_BOXES + 1))
+            l_rc, l_log, l_page = listed(None, source=wide)
+            case("a system picture with no change has neither the Show changes switch nor a legend", "toggleChanges(this)" not in l_page and 'class="lg-key"' not in l_page, "", d2=True)
+            case("a crowded diagram is reported and still built", l_rc == 0 and f"WARN\tdiagram listed has {MAX_BOXES + 1} boxes and 0 arrows" in l_log, l_log[-300:], d2=True)
             import collections
             ids = re.findall(r'\sid="([^"]+)"', page)
             case("the Maps tour carries resolved, non-empty D2 class tokens", bool(re.search(r'"mark": \[\s*"[^"]+"', page)) and bool(re.search(r'"tokens": \[\s*"[^"]+"', page)), "", d2=True)

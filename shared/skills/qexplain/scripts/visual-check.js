@@ -20,19 +20,19 @@
  * Needs Node and the `playwright` package (set PLAYWRIGHT_MODULE to its path if it is
  * not resolvable). Without them, run the same checklist by hand in a browser (Claude in
  * Chrome on a localhost copy works):
- *   1. The Info menu opens from every part present and shows the provenance and the page's path. Brief loads; every Mermaid diagram in
+ *   1. The Info menu opens from every part present and shows the provenance and the page's path. The Overview loads; every Mermaid diagram in
  *      it (a gantt, a fallback flowchart) has an SVG and no syntax error.
- *   2. Maps: each view shows a diagram (D2: the visible variant has an SVG; Mermaid: an
+ *   2. Flows: each view opens on the whole picture and shows a diagram (D2: the visible variant has an SVG; Mermaid: an
  *      SVG with no syntax error). Every tour step changes the caption and lights at least
  *      one element (data-hl on the view panel is above zero), and dims the rest.
- *   3. Sub-tabs (walkthrough, maps) switch panels. `#maps/<view>` and `#diff` hashes open
+ *   3. Sub-tabs (Code guide, Flows) switch panels. `#maps/<view>` and `#diff` hashes open
  *      the right part on load.
- *   4. D2 pages: the sketch toggle swaps the visible variant and persists under
- *      qexplain-change-sketch. The Show changes switch on the system view changes a highlighted
- *      shape's fill.
+ *   4. D2 pages: the Show changes switch on the system view takes the colours, the signs, the legend and
+ *      the list of changes away and brings them back. A comment whose paragraph or diagram stands in another
+ *      tab after a rebuild is found there and shown as moved; one inside a folded list opens it.
  *   5. The theme toggle re-themes the page, persists, and redraws Mermaid diagrams with
  *      the new theme.
- *   6. Diff review: sidebar lists every file; Mark reviewed collapses the card and
+ *   6. Diff: sidebar lists every file; Mark reviewed collapses the card and
  *      counts; state survives a reload under qexplain-change-diff-<explanation id>; j and m work; a
  *      type filter narrows the list; added rows are coloured; clicking a cell wraps
  *      and unwraps it; tree view shows directories; the sidebar resizes, persists,
@@ -69,7 +69,7 @@
  *      "Side by side" shows both under their names and is kept across pages. "Enlarge", or a click
  *      on the picture, opens the full window: the focus moves into it and stays there, the arrow
  *      keys switch a pair, Escape closes it and returns the focus. On paper a pair prints both.
- *  11. The way back: a file link under a Brief section opens the file in Diff review and shows a
+ *  11. The way back: a file link under an Overview section opens the file in Diff and shows a
  *      "Back to ..." button in its header. The button and the browser's Back return to the same
  *      place. A link to a file the filter hides, or that is collapsed, shows it.
  *  12. Comments in the file: open a page whose file holds comments and they are in the list, with a
@@ -112,6 +112,10 @@ let storeKey = '';   // 'qexplain-change-diff-' + the explanation id the build w
 let bad = 0, good = 0;
 const log = (ok, msg) => { if (ok) good++; else bad++; console.log((ok ? 'OK\t' : 'BAD\t') + msg); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// Reads until the reading is as expected, or for 5 seconds; returns the last reading, which the check then judges.
+const until = async (read, good, ms = 5000) => { const end = Date.now() + ms; let v = await read(); while (!good(v) && Date.now() < end) { await wait(100); v = await read(); } return v; };
+// After a jump: at least 900 ms, then until the page has stood still for 400 ms (at most 8 s)
+const settle = async p => { await wait(900); let y = -1, still = 0; for (let i = 0; i < 80 && still < 4; i++) { const n = await p.evaluate(() => Math.round(scrollY)); still = n === y ? still + 1 : 0; y = n; await wait(100); } };
 // Shows the part, and in Maps the view, that holds the first element a selector finds. False when it finds none.
 const showPartOf = (page, sel) => page.evaluate(sel => { const e = document.querySelector(sel); if (!e) return false;
   const p = e.closest('.part-panel'); if (p) switchPart(p.id.replace(/^part-/, ''), true);
@@ -130,6 +134,7 @@ async function routeLibs(target) {
 (async () => {
   const browser = await chromium.launch(opt('--chromium') ? { executablePath: opt('--chromium') } : {});
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  ctx.setDefaultNavigationTimeout(120000);   // a page waits for the libraries it loads from the network
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
   await routeLibs(ctx);
   const errors = [];
@@ -426,11 +431,6 @@ async function routeLibs(target) {
       log(await page.evaluate(id => (document.querySelector('.cm-card .cm-k') || {}).textContent === 'The whole diagram "' + document.getElementById(id).dataset.name + '"' && !!document.querySelector('#' + id + ' .cm-ring.cm-whole.cm-pending'), d2dg),
         'a click on the background comments on the whole diagram');
       await page.keyboard.press('Escape'); await wait(150);
-    }
-    if (await page.evaluate(() => !document.getElementById('sketch-toggle').hidden)) {
-      await page.click('#sketch-toggle'); await wait(400); const fitsOther = await ringFits();
-      await page.click('#sketch-toggle'); await wait(400);
-      log(fitsOther && await ringFits(), 'the ring follows its node when the diagram switches between sketch and classic');
     }
     // Zoom of a diagram on the page: Ctrl + wheel and the buttons; the plain wheel still scrolls the page
     const zc = await page.evaluate(id => { const dg = document.getElementById(id); dg.scrollIntoView({ block: 'center' }); const b = cmDgBox(dg).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, d2dg);
@@ -863,14 +863,14 @@ async function routeLibs(target) {
     }
     await page.evaluate(id => { dgSrcOpen(document.getElementById(id), false); cmPanel(false); }, d2dg); await wait(200);
   }
-  const hadDg = await showPartOf(page, '.dg .cm-dgbtn'); if (!hadDg) await page.evaluate(() => switchPart(PART_KEYS[0], true)); await wait(600);
+  const hadDg = await showPartOf(page, '.dg .cm-dgbtn'); if (!hadDg) await page.evaluate(() => switchPart(PART_KEYS[0], true)); await page.mouse.move(1, 1); await wait(600);   // a button under the pointer has its hover colours
   const looks = await page.evaluate(() => { const css = e => { const s = getComputedStyle(e); return [s.width, s.height, s.borderTopColor, s.borderTopLeftRadius, s.color].join(); };
     const mm = [...document.querySelectorAll('.dg[data-kind="mermaid"]')].find(d => !cmDgParts(d).length); let hint = null;
     if (mm) { cmDgSetMode(mm); hint = mm.querySelector(':scope > .cm-dgtip').textContent; cmDgSetMode(null); }
     const all = ['.cm-dgbtn', '.cm-tadd', '#cm-blk-add', '#cm-tbl-add'].map(s => document.querySelector(s)).filter(e => e && e.getClientRects().length).map(css);      /* a button that is not shown has no size to compare */
-    return { hint, same: all.length >= 1 && all.every(x => x === all[0]), add: !!document.querySelector('#cm-add svg') }; });
+    return { hint, all, same: all.length >= 1 && all.every(x => x === all[0]), add: !!document.querySelector('#cm-add svg') }; });
   if (looks.hint !== null) log(looks.hint.startsWith('Click the diagram to comment on it as a whole'), 'the comment-mode hint says what the diagram allows: a diagram with no known parts is commented as a whole');
-  log(looks.same && looks.add, 'every comment button on the page has the same size, border and colour, and the speech bubble');
+  log(looks.same && looks.add, 'every comment button on the page has the same size, border and colour, and the speech bubble' + (looks.same ? '' : ': ' + looks.all.join(' | ')));
   await page.evaluate(() => switchPart(PART_KEYS[0], true)); await wait(300);
   // The Annotate switch hides every comment button, marker and highlight, and keeps the comments
   await selectProse(); await wait(250); await page.click('#cm-add'); await page.keyboard.type('kept'); await page.keyboard.press('Enter'); await wait(250);
@@ -1015,7 +1015,7 @@ async function routeLibs(target) {
   await page.evaluate(() => switchPart('brief')); await wait(1500);
   const briefMermaid = await page.$$eval('#part-brief .mmd', ns => ns.map(n => !!n.querySelector('svg') && !/Syntax error/i.test(n.textContent)));
   if (briefMermaid.length) log(briefMermaid.every(Boolean), `Mermaid in the brief renders (${briefMermaid.length})`);
-  const briefD2 = await page.$$eval('#part-brief .dg', ns => ns.map(n => { const v = Array.from(n.querySelectorAll('.dgv')).find(x => x.offsetParent !== null); return !!v && !!v.querySelector('svg'); }));
+  const briefD2 = await page.$$eval('#part-brief .dg[data-kind="d2"]', ns => ns.map(n => { const v = Array.from(n.querySelectorAll('.dgv')).find(x => x.offsetParent !== null); return !!v && !!v.querySelector('svg'); }));
   if (briefD2.length) log(briefD2.every(Boolean), `D2 diagrams in the brief show one SVG variant (${briefD2.length})`);
 
   // Click a diagram to enlarge it; Escape closes the overlay. The diagram band stays inside the viewport.
@@ -1057,8 +1057,11 @@ async function routeLibs(target) {
       await page.screenshot({ path: path.join(out, `3-map-${v.vid}.png`) });
       if (v.tour.length) {
         let ok = true;
+        const whole = () => page.evaluate(id => { const p = document.getElementById('view-' + id);
+          return p.querySelectorAll('.dim, .tour-hl, .tour-on, .seq-highlight').length === 0 && p.querySelector('.tour-all').hidden; }, v.vid);
+        log(await whole(), `map ${v.vid}: opens on the whole picture, nothing dimmed`);
         for (let i = 0; i < v.tour.length; i++) {
-          if (i) { await page.click(`#view-${v.vid} .tour-box button:last-child`); await wait(400); }
+          await page.click(`#view-${v.vid} .tour-box button:last-child`); await wait(250);
           const st = await page.evaluate(id => { const p = document.getElementById('view-' + id);
             return { caption: p.querySelector('.tour-caption').textContent, hl: +p.dataset.hl,
                      dimmed: p.querySelectorAll('svg g.dim, svg path.dim').length }; }, v.vid);
@@ -1066,6 +1069,8 @@ async function routeLibs(target) {
           if (st.caption !== v.tour[i].caption || (wants && !(st.hl > 0))) { ok = false; log(false, `map ${v.vid}: tour step ${i + 1} (caption "${st.caption}", elements really lit ${st.hl}; it must be above zero)`); }
           if (v.kind === 'd2' && wants && !st.dimmed) { ok = false; log(false, `map ${v.vid}: tour step ${i + 1} dims nothing`); }
         }
+        await page.click(`#view-${v.vid} .tour-box button:last-child`); await wait(250);
+        log(await whole(), `map ${v.vid}: the step after the last one shows the whole picture again`);
         if (ok) log(true, `map ${v.vid}: all ${v.tour.length} tour steps caption, light and dim`);
       }
     }
@@ -1082,18 +1087,8 @@ async function routeLibs(target) {
     await p2.close();
   }
 
-  // 4. D2 sketch toggle and Show changes
+  // 4. Show changes: colours, signs, legend and the list go together
   if (info.hasD2) {
-    await page.evaluate(() => localStorage.removeItem('qexplain-change-sketch'));
-    await page.evaluate(() => { applySketch(false); });
-    const shownVariant = () => page.evaluate(() => { const v = Array.from(document.querySelectorAll('.dgv')).find(x => x.offsetParent !== null); return v ? (v.classList.contains('v-sketch') ? 'sketch' : 'classic') : 'none'; });
-    await showPartOf(page, '.dgv'); await wait(600);      // the first D2 diagram, in whichever part holds it
-    const before = await shownVariant();
-    await page.click('#sketch-toggle'); await wait(200);
-    const after = await shownVariant();
-    const kept = await page.evaluate(() => localStorage.getItem('qexplain-change-sketch'));
-    log(before === 'sketch' && after === 'classic' && kept === 'classic', `sketch toggle swaps the variant (${before} to ${after}) and persists (${kept})`);
-    await page.click('#sketch-toggle'); await wait(200);
     const box = await page.$('#view-system .chg input');
     if (box) {
       await page.evaluate(() => switchPart('maps')); await wait(500);
@@ -1104,7 +1099,82 @@ async function routeLibs(target) {
       const off = await fill();
       await page.evaluate(() => { const b = document.querySelector('#view-system .chg input'); b.checked = true; toggleChanges(b); });
       log(!!on && on !== off, `Show changes switch changes a highlighted shape (${on} to ${off})`);
+      const marks = () => page.evaluate(() => { const v = document.getElementById('view-system'), vis = s => [...v.querySelectorAll(s)].filter(e => e.getClientRects().length).length;
+        return { signs: vis('.state-sign'), keys: vis('.lg-key'), list: vis('.what-changed') }; });
+      const flip = to => page.evaluate(to => { const b = document.querySelector('#view-system .chg input'); b.checked = to; toggleChanges(b); }, to);
+      const withMarks = await marks(); await flip(false); const without = await marks(); await flip(true); const again = await marks();
+      const alike = await page.evaluate(() => { const v = document.getElementById('view-system'), b = v.querySelector('.chg input'), fill = e => e ? getComputedStyle(e).fill : null;
+        const mine = v.querySelector('.dgv.v-light g.new > .shape > *, .dgv.v-light g.changed > .shape > *'), text = v.querySelector('.dgv.v-light g.new text, .dgv.v-light g.changed text'), old = v.querySelector('.dgv.v-light g.existing text');
+        b.checked = false; toggleChanges(b); const r = !mine || !old ? null : fill(text) === fill(old); b.checked = true; toggleChanges(b); return r; });
+      log(withMarks.signs > 0 && withMarks.keys > 0 && without.signs === 0 && without.keys === 0 && without.list === 0 && JSON.stringify(again) === JSON.stringify(withMarks) && alike !== false,
+        `with Show changes off the signs, the legend and the list of changes go too, and the text looks like that of the other boxes (${alike === null ? 'text not compared: no box that was there before; ' : ''}${withMarks.list ? '' : 'this page has no list; '}${JSON.stringify(withMarks)} to ${JSON.stringify(without)})`);
     }
+  }
+
+  if (await page.$('#view-system .chg input') && await page.$('#view-system .state-sign')) {
+    const full = await page.evaluate(() => { switchPart('maps'); switchMap('system', false); const b = document.querySelector('#view-system .chg input');
+      const see = () => { openOverlay([...document.querySelectorAll('#view-system .dgv')].find(x => x.offsetParent !== null).querySelector('svg'));
+        const n = [...document.querySelectorAll('#dg-ov-body .state-sign')].filter(e => e.getClientRects().length).length, s = document.querySelector('#dg-ov-body g.new > .shape > *, #dg-ov-body g.changed > .shape > *'), f = s && getComputedStyle(s).fill; closeOverlay(); return { n, f }; };
+      const on = see(); b.checked = false; toggleChanges(b); const off = see(); b.checked = true; toggleChanges(b); return { on, off }; });
+    log(full.on.n > 0 && full.off.n === 0 && full.on.f !== full.off.f, `the full-window view follows the Show changes switch (${JSON.stringify(full)})`);
+  }
+  const all = info.views.find(v => v.tour.length > 1);
+  if (all) {
+    await page.evaluate(id => { switchPart('maps'); switchMap(id, false); }, all.vid); await wait(300);
+    await page.click(`#view-${all.vid} .tour-box button:last-child`); await page.click(`#view-${all.vid} .tour-all`); await wait(200);
+    log(await page.evaluate(id => { const p = document.getElementById('view-' + id); return !p.querySelector('.dim, .tour-hl, .tour-on, .seq-highlight') && p.querySelector('.tour-all').hidden; }, all.vid), 'Show all returns from a tour step to the whole picture');
+  }
+  // 4b. A comment follows its text or its diagram into another tab. The comments are planted in memory and taken out again.
+  {
+    const f = await page.evaluate(() => {
+      const keep = CM.items, out = {}, keys = PART_KEYS.filter(k => k !== 'diff' && k !== 'explorer');
+      const plain = { id: 'vc-move', text: 'x', state: 'open', t: 1, prefix: '', suffix: '', section: '' };
+      const see = c => { const x = Object.assign({}, plain, c); CM.items = [x]; cmResolve(); return x; };
+      cmResolve();
+      const once = q => Object.keys(CMX).filter(k => k !== 'explorer').reduce((n, k) => n + CMX[k].ix.text.split(q).length - 1, 0);
+      const blocks = k => [...document.querySelectorAll('#part-' + k + ' .page p, #part-' + k + ' .page li')].filter(e => !e.closest('.part-goal, .dg, .sec-files') && !e.querySelector('p, li, table, details'));
+      const from = keys.find(k => k !== 'brief') || 'maps', p = blocks('brief').find(e => e.textContent.trim().length > 40 && once(e.textContent.trim()) === 1);
+      if (p) {
+        const q = p.textContent.trim(), a = see({ part: from, kind: 'text', quote: q });
+        out.text = a._state === 'moved' && a._part === 'brief' && !!a._pieces && cmWhere(a).startsWith(cmPartName('brief'));
+        out.stays = see({ part: 'brief', kind: 'text', quote: q })._part === null;
+        const word = q.split(/\s+/).find(w => w.length > 3) || q.slice(0, 5);
+        out.short = see({ part: from === 'maps' ? 'maps' : 'vc-none', kind: 'text', quote: word })._state === 'notfound';
+        out.none = see({ part: from, kind: 'text', quote: q + ' zz-not-on-the-page' })._state === 'notfound';
+      }
+      const twin = [...document.querySelectorAll('.part-panel .dg')], dg = twin.find(d => twin.filter(x => x.dataset.name === d.dataset.name).length === 1);
+      if (dg) { const at = dg.closest('.part-panel').id.slice(5), c = see({ part: keys.find(k => k !== at) || 'maps', kind: 'dg', tk: 'whole', dname: dg.dataset.name, dn: 0, quote: '' });
+        out.diagram = c._state === 'moved' && c._part === at; }
+      const signed = document.querySelector('.dgv.v-light g.new, .dgv.v-light g.changed');
+      if (signed) { const d = signed.closest('.dg'), id = Object.keys(QX.dg[d.dataset.name].ids).find(i => QX.dg[d.dataset.name].ids[i] === signed.classList[0]); out.label = !/^[+\u0394\u2212] /.test(cmDgLabel(d, id)); }
+      const fold = keys.flatMap(k => [...document.querySelectorAll('#part-' + k + ' .page details p, #part-' + k + ' .page details li')].map(e => [k, e])).find(([, e]) => e.textContent.trim().length > 20 && once(e.textContent.trim().slice(0, 1900)) === 1);
+      if (fold) { const d = fold[1].closest('details'), was = d.open; switchPart(fold[0]); d.open = false; cmJump(see({ part: fold[0], kind: 'text', quote: fold[1].textContent.trim().slice(0, 1900) })); out.folded = d.open; d.open = was; }
+      // Planted texts: one that is in two other tabs, one that is twice in its own tab and once elsewhere, one that moved.
+      const pages = keys.map(k => [k, document.querySelector('#part-' + k + ' .page')]).filter(x => x[1]), plants = [];
+      const plant = (n, text) => { const e = document.createElement('p'); e.textContent = text; pages[n][1].appendChild(e); plants.push(e); };
+      if (pages.length > 1) {
+        const [A, B] = [pages[0][0], pages[1][0]], T1 = 'vc a planted sentence that two tabs hold', T2 = 'vc a planted sentence that stayed twice', T3 = 'vc a planted sentence that moved away', T4 = 'vc short';
+        plant(0, T1); plant(1, T1); plant(0, T2); plant(0, T2 + ' again'); plant(1, T2); plant(1, T3); plant(1, T4); cmResolve();
+        out.twoTabs = see({ part: 'vc-gone', kind: 'text', quote: T1 })._state === 'notfound';
+        out.stillHere = see({ part: A, kind: 'text', quote: T2 })._state === 'notfound';
+        out.thinContext = see({ part: A, kind: 'text', quote: T4, prefix: T3.slice(-1), suffix: '' })._state === 'notfound';
+        out.goodContext = see({ part: A, kind: 'text', quote: T4, prefix: T3, suffix: '' })._part === B;
+        const m = see({ part: A, kind: 'text', quote: T3 }); switchPart(A); cmJump(m);
+        out.jump = document.querySelector('.part-btn.active').dataset.part === B && !!document.querySelector('#part-' + B + ' .cm-mark[data-cid="vc-move"]') && !document.querySelector('#part-' + A + ' .cm-mark[data-cid="vc-move"]');
+        out.copied = cmFeedback().includes(cmPartName(B)) && m.part === A && cmPartBtn(B).textContent !== '' ;
+        plants.forEach(e => e.remove());
+      }
+      if (dg) { const at = dg.closest('.part-panel').id.slice(5), from2 = keys.find(k => k !== at);
+        if (from2) { const twinDg = dg.cloneNode(true); plants.push(twinDg); const third = pages.find(x => x[0] !== from2) || pages[0]; third[1].appendChild(twinDg);
+          out.twoDiagrams = see({ part: from2, kind: 'dg', tk: 'whole', dname: dg.dataset.name, dn: 0, quote: '' })._state === 'notfound'; twinDg.remove();
+          const c = see({ part: from2, kind: 'dg', tk: 'whole', dname: dg.dataset.name, dn: 0, quote: '' }); switchPart(from2); cmJump(c);
+          out.jumpDiagram = document.querySelector('.part-btn.active').dataset.part === at && cmWhere(c).startsWith(cmPartName(at)); } }
+      const list = document.querySelector('.what-changed li'), sw = list && document.querySelector('#view-system .chg input');
+      if (sw) { sw.checked = false; toggleChanges(sw); cmJump(see({ part: 'maps', kind: 'text', quote: list.textContent.trim() })); out.hiddenList = sw.checked && list.getClientRects().length > 0; }
+      clearTimeout(cmFlashT); cmFlash = null; CM.items = keep; cmResolve(); cmDraw(); cmDrawPanel(); return out; });
+    const all = ['text', 'stays', 'short', 'none', 'diagram', 'label', 'folded', 'twoTabs', 'stillHere', 'thinContext', 'goodContext', 'jump', 'copied', 'twoDiagrams', 'jumpDiagram', 'hiddenList'], gone = all.filter(k => !(k in f));
+    if (gone.length) console.log('NOTE\tthis page has nothing to test these comment cases on: ' + gone.join(', '));
+    log(Object.values(f).every(Boolean) && Object.keys(f).length > 0, 'a comment follows a paragraph or a diagram into another tab and is shown as moved there; a short, repeated or absent text is not guessed; a jump goes to the new tab; a comment in a folded list opens it; a sign is no part of a label (' + JSON.stringify(f) + ')');
   }
 
   // 5. Theme, and Mermaid redrawn with the new theme
@@ -1119,17 +1189,33 @@ async function routeLibs(target) {
   await page.screenshot({ path: path.join(out, '4-dark-brief.png') });
   await page.click('#theme-toggle'); await wait(500);
 
+  // 5b. Mermaid drawn while its tab is left and the theme changes; and a source it cannot read
+  if (await page.$('.dg .mmd') && await page.evaluate(() => PART_KEYS.length > 1)) {
+    const seen = () => page.evaluate(() => { const m = document.querySelector('.dg .mmd'), s = m.querySelector('svg'), sh = s && s.querySelector('.node rect, .node polygon, .actor, .task, .section, .state'); return { box: s ? s.getAttribute('viewBox') : m.textContent.slice(0, 80), fill: sh ? getComputedStyle(sh).fill : '', left: document.querySelectorAll('body > [id^="dmmd-"], body > [aria-hidden] [id^="dmmd-"]').length }; });
+    await showPartOf(page, '.dg .mmd'); await wait(1500); const was = await seen();
+    await page.evaluate(() => { const at = document.querySelector('.part-btn.active').dataset.part, b = document.getElementById('theme-toggle'); b.click(); switchPart(PART_KEYS.find(k => k !== at)); window.vcAt = at; });
+    await wait(1500); await page.evaluate(() => switchPart(window.vcAt)); const left = await until(seen, s => s.box === was.box);
+    await page.evaluate(() => { const b = document.getElementById('theme-toggle'); b.click(); b.click(); b.click(); });
+    const now = await until(seen, s => JSON.stringify(s) === JSON.stringify(was));
+    log(left.box === was.box && JSON.stringify(now) === JSON.stringify(was), `a Mermaid diagram is whole and in the colours of the theme after its tab was left and the theme changed while it was drawn (${JSON.stringify(was)}; ${left.box}; ${JSON.stringify(now)})`);
+    await page.evaluate(() => { const m = document.querySelector('.dg .mmd'); window.vcMmd = QX.mermaid[m.dataset.mid]; QX.mermaid[m.dataset.mid] = 'flowchart LR\n  a[ --> b'; m.dataset.theme = ''; renderMermaid(document.body); });
+    const broken = await until(seen, s => /could not be drawn/.test(s.box) && !s.left);
+    await page.evaluate(() => { const m = document.querySelector('.dg .mmd'); QX.mermaid[m.dataset.mid] = window.vcMmd; m.dataset.theme = ''; renderMermaid(document.body); });
+    const back = await until(seen, s => JSON.stringify(s) === JSON.stringify(was));
+    log(/could not be drawn/.test(broken.box) && broken.left === 0 && JSON.stringify(back) === JSON.stringify(was), 'a Mermaid source with an error says so in its own place and leaves nothing elsewhere on the page');
+  }
+
   // 6. Summary opens the diff; Diff review
   if (has('summary') && has('diff')) {
     await page.evaluate(() => switchPart('summary')); await wait(400);
     const link = await page.$('#part-summary a[data-file]');
-    if (link) { await link.click(); await wait(600); log(await page.$eval('#part-diff', p => p.classList.contains('active')), 'a summary row opens Diff review'); }
+    if (link) { await link.click(); await wait(600); log(await page.$eval('#part-diff', p => p.classList.contains('active')), 'a row of Files opens Diff'); }
     await page.screenshot({ path: path.join(out, '5-summary.png'), fullPage: true });
   }
   if (has('diff')) {
     await page.evaluate(k => { localStorage.removeItem(k); localStorage.removeItem('nav-w'); }, storeKey);
     await page.goto(url + '#diff'); await wait(1000);
-    log(await page.$eval('#part-diff', p => p.classList.contains('active')), '#diff opens Diff review on load');
+    log(await page.$eval('#part-diff', p => p.classList.contains('active')), '#diff opens Diff on load');
     const listed = await page.$$eval('#nav-inner .ni', n => n.length);
     log(listed === info.files, `sidebar lists ${listed} of ${info.files} files`);
     await page.click('.fc .rbtn'); await wait(200);
@@ -1217,7 +1303,7 @@ async function routeLibs(target) {
       const msg = await off.locator('.noscript').innerText().catch(() => ''), brief = await off.locator('#part-brief h2').first().isVisible().catch(() => false), box = await off.locator('.noscript').boundingBox().catch(() => null);
       await ctx.close();
       const on = await page.evaluate(() => document.querySelectorAll('.noscript').length);
-      log(/Scripts are off/.test(msg) && /Brief below can be read/.test(msg) && brief && !!box && box.y < 5 && on === 0, 'with scripts off the page says so at its top and the Brief can still be read; with scripts on the message is not there');
+      log(/Scripts are off/.test(msg) && /Overview below can be read/.test(msg) && brief && !!box && box.y < 5 && on === 0, 'with scripts off the page says so at its top and the Overview can still be read; with scripts on the message is not there');
     }
     // Blocks the agent marked as changed: a legend counts them, each says "changed" in words, and the buttons step through them
     {
@@ -1254,37 +1340,37 @@ async function routeLibs(target) {
         const lastChange = heads[heads.length - 1], after = rest ? !!(lastChange.compareDocumentPosition(rest) & Node.DOCUMENT_POSITION_FOLLOWING) : true;
         const next = rest && rest.nextElementSibling; return { links: links.length, all: ordered.every(p => named.has(p)), extra: [...named].filter(p => !fmap[p]).length, after, endsChanges: !rest || !next || (next.tagName === 'H2' && !/^change-/.test(next.id)), go: links[0].dataset.file }; });
       if (sf) {
-        await page.evaluate(() => { switchPart('brief'); const a = document.querySelector('#part-brief .sec-files a[data-file]'); a.scrollIntoView({ block: 'center' }); }); await wait(300);
-        await page.click('#part-brief .sec-files a[data-file]'); await wait(900);
-        const went = await page.evaluate(p => { const c = card(p), b = c.getBoundingClientRect(); return diffActive() && b.top < innerHeight && b.bottom > 0 && (document.querySelector('.ni.on') || { dataset: {} }).dataset.p === p; }, sf.go);
+        await page.evaluate(() => { switchPart('brief'); const a = document.querySelector('#part-brief .sec-files a[data-file]'); if (a.closest('details')) a.closest('details').open = true; a.scrollIntoView({ block: 'center' }); }); await wait(300);
+        await page.click('#part-brief .sec-files a[data-file]'); await settle(page);
+        const went = await until(() => page.evaluate(p => { const c = card(p), b = c.getBoundingClientRect(); return diffActive() && b.top < innerHeight && b.bottom > 0 && (document.querySelector('.ni.on') || { dataset: {} }).dataset.p === p; }, sf.go), Boolean);
         log(sf.all && sf.extra === 0 && sf.after && sf.endsChanges && went,
-          `the Brief names every file of the page under its sections or in one list after them (${sf.links} links), and a link opens that file's card in Diff review`);
+          `the Overview names every file of the page under its sections or in one list after them (${sf.links} links), and a link opens that file's card in Diff`);
         // The way back from a file link: the control in the header, the browser's Back, Forward, a reload, a hidden file.
         const sel = '#part-brief .sec-files a[data-file]';
         const state = () => bp.evaluate(() => ({ part: document.querySelector('.part-btn.active').dataset.part, y: Math.round(scrollY), len: history.length, hash: location.hash,
           btn: !document.getElementById('back-btn').hidden, text: document.getElementById('back-btn').textContent, focus: !!document.activeElement && document.activeElement.matches('a[data-file]'),
           flash: !!document.querySelector('a.back-flash') }));
-        const toLink = async () => { await bp.evaluate(s => { switchPart('brief'); document.querySelector(s).scrollIntoView({ block: 'center' }); }, sel); await wait(300); return state(); };
+        const toLink = async () => { await bp.evaluate(s => { switchPart('brief'); const a = document.querySelector(s); if (a.closest('details')) a.closest('details').open = true; a.scrollIntoView({ block: 'center' }); }, sel); await wait(300); return state(); };
         const bp = await ctx.newPage(); watch(bp); await bp.goto(url); await wait(1200);
         const b0 = await toLink(); await bp.evaluate(() => { switchPart('walkthrough'); switchPart('brief'); }); const noEntry = (await state()).len === b0.len;
-        await bp.click(sel); await wait(900); const b1 = await state();
-        await bp.goBack(); await wait(500); const b2 = await state();
-        await bp.goForward(); await wait(900); const b3 = await state();
-        await bp.reload(); await wait(1500); const b4 = await state();
-        await bp.click('#back-btn'); await wait(500); const b5 = await state();
-        log(noEntry && b1.part === 'diff' && b1.btn && /Back to Brief/.test(b1.text) && b1.len === b0.len + 1 && b1.hash === '#diff'
+        await bp.click(sel); await settle(bp); const b1 = await until(state, s => s.part === 'diff' && s.btn);
+        await bp.goBack(); const b2 = await until(state, s => s.part === 'brief' && s.focus && s.flash && Math.abs(s.y - b0.y) <= 2);
+        await bp.goForward(); await settle(bp); const b3 = await until(state, s => s.part === 'diff' && s.btn);
+        await bp.reload(); await wait(1500); const b4 = await until(state, s => s.part === 'diff' && s.btn);
+        await bp.click('#back-btn'); const b5 = await until(state, s => s.part === 'brief' && Math.abs(s.y - b0.y) <= 2);
+        log(noEntry && b1.part === 'diff' && b1.btn && /Back to Overview/.test(b1.text) && b1.len === b0.len + 1 && b1.hash === '#diff'
           && b2.part === 'brief' && Math.abs(b2.y - b0.y) <= 2 && !b2.btn && b2.focus && b2.flash && b3.part === 'diff' && b3.btn && b4.part === 'diff' && b4.btn && b5.part === 'brief' && Math.abs(b5.y - b0.y) <= 2,
           `a file link adds one history entry and shows "${b1.text}"; Back returns to the same part and place (${b0.y}px) with the link in focus; Forward and a reload keep the way back; the control does what Back does; a part chosen by its tab adds no entry`);
-        await toLink(); await bp.click(sel); await wait(700);
+        await toLink(); await bp.click(sel); await settle(bp);
         await bp.evaluate(() => switchPart('brief')); const spent = !(await state()).btn;
         await bp.evaluate(p => { switchPart('diff'); const s = document.getElementById('search'); s.value = 'zzzz-no-such-file'; filterFiles(); toggleC(p, true); }, sf.go);
         const wasHidden = await bp.evaluate(p => card(p).classList.contains('hide'), sf.go);
-        await toLink(); await bp.click(sel); await wait(900);
-        const shown = await bp.evaluate(p => { const c = card(p), b = c.getBoundingClientRect(); return !c.classList.contains('hide') && !c.classList.contains('iscol') && document.getElementById('search').value === '' && b.top < innerHeight && b.bottom > 0; }, sf.go);
+        await toLink(); await bp.click(sel); await settle(bp);
+        const shown = await until(() => bp.evaluate(p => { const c = card(p), b = c.getBoundingClientRect(); return !c.classList.contains('hide') && !c.classList.contains('iscol') && document.getElementById('search').value === '' && b.top < innerHeight && b.bottom > 0; }, sf.go), Boolean);
         log(spent && wasHidden && shown, 'the way back is spent once the reader picks a part by its tab; a link to a file hidden by the search box and collapsed clears the search, opens the file and shows it');
         const sumRow = await bp.evaluate(() => { if (!PART_KEYS.includes('summary')) return null; switchPart('summary'); const a = document.querySelector('#part-summary a[data-file]'); if (!a) return null; a.scrollIntoView({ block: 'center' }); return a.dataset.file; });
-        if (sumRow) { await wait(250); const y0 = await bp.evaluate(() => Math.round(scrollY)); await bp.click('#part-summary a[data-file]'); await wait(800); const s1 = await state(); await bp.goBack(); await wait(500); const s2 = await state();
-          log(s1.part === 'diff' && /Back to Change summary/.test(s1.text) && s2.part === 'summary' && Math.abs(s2.y - y0) <= 2 && !s2.btn, `a Change summary row gives the same way back ("${s1.text}")`); }
+        if (sumRow) { await wait(250); const y0 = await bp.evaluate(() => Math.round(scrollY)); await bp.click('#part-summary a[data-file]'); await settle(bp); const s1 = await until(state, s => s.part === 'diff' && s.btn); await bp.goBack(); const s2 = await until(state, s => s.part === 'summary' && Math.abs(s.y - y0) <= 2 && !s.btn);
+          log(s1.part === 'diff' && /Back to Files/.test(s1.text) && s2.part === 'summary' && Math.abs(s2.y - y0) <= 2 && !s2.btn, `a row of Files gives the same way back ("${s1.text}")`); }
         await bp.close();
         await page.evaluate(() => window.scrollTo(0, 0));
       }
@@ -1374,6 +1460,7 @@ async function routeLibs(target) {
           if (F[p].list.length && QX.callers !== /by name across the repo/.test(c.querySelector('.fn-note').textContent)) notes = false; });
         return { n: paths.length, want, got, plain, notes, inDiff, searched: !!QX.callers };
       });
+      await page.evaluate(() => switchPart('diff'));   // the steps before may have ended on another tab
       if (fn.n) {
         log(JSON.stringify(fn.want) === JSON.stringify(fn.got) && fn.plain && fn.notes,
           `hunks carry the function they change, and each file lists its changed functions with their callers and a note on the limits (${fn.got.labels} labels, ${fn.got.fns} functions, ${fn.got.callers} callers; callers searched: ${fn.searched})`);
@@ -1394,22 +1481,22 @@ async function routeLibs(target) {
         const ctrl = await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true })) && document.activeElement.id !== 'dsearch');
         await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); }); await page.keyboard.press('f'); await wait(150);
         const focused = await page.evaluate(() => document.activeElement.id === 'dsearch');
-        await page.keyboard.type(word.q.toUpperCase()); await wait(400);
+        await page.keyboard.type(word.q.toUpperCase());
         const ds = () => page.evaluate(() => { const cur = CSS.highlights.get('ds-cur'), r = cur && [...cur][0], b = r ? r.getBoundingClientRect() : null;
           return { count: document.getElementById('dcount').textContent, all: (CSS.highlights.get('ds') || { size: 0 }).size, cur: cur ? cur.size : 0, text: r ? r.toString() : '', seen: !!b && b.top > 0 && b.bottom < innerHeight && b.width > 0, at: dsAt, n: dsHits.length,
             col: dsAt >= 0 ? card(dsHits[dsAt].p).classList.contains('iscol') : null }; });
-        const typed = await ds();
-        await page.keyboard.press('Enter'); await wait(400); const first = await ds();
-        await page.evaluate(() => toggleC(dsHits[dsHits.length - 1].p, true)); await page.keyboard.press('Shift+Enter'); await wait(400); const last = await ds();
+        const typed = await until(ds, s => s.count === word.n + ' matches' && s.all >= word.n);
+        await page.keyboard.press('Enter'); const first = await until(ds, s => s.count === '1 of ' + word.n && s.seen);
+        await page.evaluate(() => toggleC(dsHits[dsHits.length - 1].p, true)); await page.keyboard.press('Shift+Enter'); const last = await until(ds, s => s.count === word.n + ' of ' + word.n && s.seen);
         log(ctrl && focused && typed.count === word.n + ' matches' && typed.n === word.n && typed.all >= word.n && first.count === '1 of ' + word.n && first.cur >= 1 && first.text.toLowerCase() === word.q && first.seen,
           `Ctrl+F is left to the browser; "f" goes to the diff search; "${word.q}" in capitals finds all ${word.n} matches counted in the raw diff; Enter goes to the first and shows it (${typed.count}, ${first.count})`);
         log(last.count === word.n + ' of ' + word.n && last.col === false && last.seen && last.text.toLowerCase() === word.q, `Shift+Enter from the first match wraps to the last, and a collapsed file opens to show it (${last.count})`);
         // every match can be read once it is reached, also one that stood in the cut-off end of a long line
-        let unread = 0, unfolded = 0;
-        for (let i = 0; i < word.n; i++) { await page.keyboard.press('Enter'); await wait(120); const s = await page.evaluate(() => { const r = [...CSS.highlights.get('ds-cur')][0], b = r.getBoundingClientRect(), td = r.startContainer.parentElement.closest('td'), t = td.getBoundingClientRect();
-          return { ok: b.width > 0 && b.left >= t.left - 1 && b.right <= t.right + 1 && b.top > 0 && b.bottom < innerHeight, open: td.classList.contains('expanded') }; }); if (!s.ok) unread++; if (s.open) unfolded++; }
-        log(unread === 0, `each of the ${word.n} matches stands inside its cell and on screen when it is reached; ${unfolded} long lines were unfolded for that`);
-        await page.keyboard.press('Escape'); await wait(300); const gone = await ds();
+        let unread = 0, unfolded = 0; const missed = [];
+        for (let i = 0; i < word.n; i++) { const from = await page.evaluate(() => dsAt); await page.keyboard.press('Enter'); const s = await until(() => page.evaluate(from => { const r = [...CSS.highlights.get('ds-cur')][0], b = r.getBoundingClientRect(), td = r.startContainer.parentElement.closest('td'), t = td.getBoundingClientRect();
+          return { box: [b.left - t.left, t.right - b.right, b.top, b.bottom].map(Math.round), ok: b.width > 0 && b.left >= t.left - 1 && b.right <= t.right + 1 && b.top > 0 && b.bottom < innerHeight, open: td.classList.contains('expanded'), moved: dsAt !== from || dsHits.length === 1 }; }, from), s => s.ok && s.moved); if (!s.ok || !s.moved) { unread++; missed.push(i + 1 + ' ' + JSON.stringify(s)); } if (s.open) unfolded++; }
+        log(unread === 0, `each of the ${word.n} matches stands inside its cell and on screen when it is reached; ${unfolded} long lines were unfolded for that${missed.length ? '; not so: ' + missed.slice(0, 4).join(', ') : ''}`);
+        await page.keyboard.press('Escape'); const gone = await until(ds, s => s.count === '' && s.all === 0);
         await page.evaluate(() => { document.getElementById('dsearch').value = 'zz-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2); dsFind(); });   /* made at run time: no diff can hold it, not even one that holds this file */ const none = await ds();
         await page.evaluate(() => { document.getElementById('dsearch').value = ''; dsFind(); window.scrollTo(0, 0); });
         log(gone.count === '' && gone.all === 0 && gone.cur === 0 && none.count === 'No match', 'Escape empties the search and removes its marks; a text that is not in the diff says "No match"');
@@ -1531,7 +1618,7 @@ async function routeLibs(target) {
     }
     log(await page.evaluate(() => !document.querySelector('.notearea') && !document.getElementById('copy-notes') && !!document.getElementById('copy-feedback')), 'the per-file note box and Copy notes are replaced by Copy feedback');
     const leftOut = await page.evaluate(() => (QX.excluded || []).length);
-    if (leftOut) log(await page.$$eval('#excluded-note li', n => n.length) === leftOut, `Diff review names all ${leftOut} files left out`);
+    if (leftOut) log(await page.$$eval('#excluded-note li', n => n.length) === leftOut, `Diff names all ${leftOut} files left out`);
   }
   log(await page.$('#verified') !== null, 'Brief has the verified section');
 
@@ -1564,7 +1651,7 @@ async function routeLibs(target) {
     window.scrollTo(0, 0);
     return out;
   }; });
-  const layoutOf = (p, key) => p.evaluate(key => { switchPart(key); return window.__qxLayout(); }, key);
+  const layoutOf = (p, key) => p.evaluate(key => { switchPart(key); document.querySelectorAll('.part-panel.active .page details').forEach(d => { d.open = true; }); return window.__qxLayout(); }, key);
   const layoutParts = (await page.evaluate(() => PART_KEYS.slice())).filter(k => k !== 'diff');
   await installLayout(page);
   {

@@ -148,7 +148,7 @@
   // fixed boxes so a rename cannot move another component.
   const measure = document.createElement('canvas').getContext('2d');
   function caption(title, x, y, width, size) {
-    measure.font = '600 ' + size + 'px system-ui';
+    measure.font = '500 ' + size + 'px "Source Sans 3", "Source Sans Pro", system-ui, sans-serif';
     const lines = [''];
     for (const ch of title) {
       const i = lines.length - 1;
@@ -175,7 +175,7 @@
     if (!visible(x)) return '';
     const p = position(n.id) || n, cx = p.x + n.width / 2, cy = p.y + n.height / 2;
     const tag = [symbol(x) && symbol(x) + ' ' + x.status, x.inferred && 'inferred'].filter(Boolean).join(' · ');
-    return item(x, 'node', `<rect x="${p.x}" y="${p.y}" width="${n.width}" height="${n.height}" rx="10"/>
+    return item(x, 'node', `<rect x="${p.x}" y="${p.y}" width="${n.width}" height="${n.height}" rx="6"/>
       ${caption(x.label, cx, cy - (tag ? 8 : 0), n.width - 20, 14)}
       ${tag ? `<text class="xe-tag" x="${cx}" y="${p.y + n.height - 12}" font-size="11">${esc(tag)}</text>` : ''}`);
   }

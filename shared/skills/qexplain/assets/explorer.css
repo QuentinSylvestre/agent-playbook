@@ -1,12 +1,12 @@
 /* A single diagram surface, including when expanded. */
 #explorer {
-  --xe-new: #117552; --xe-gone: #bb3a35; --xe-change: #945500;
-  --xe-line: #657993; --xe-panel: clamp(240px, 24vw, 390px);
+  --xe-new: #2f6fb5; --xe-gone: #b3261e; --xe-change: #c2571f;
+  --xe-line: #8a94a8; --xe-panel: clamp(240px, 24vw, 390px);
   margin: 1rem auto; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;
   color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
 }
 [data-theme="dark"] #explorer {
-  --xe-new: #71e4ad; --xe-gone: #ff9a92; --xe-change: #ffc369; --xe-line: #9caec8;
+  --xe-new: #7fb0ea; --xe-gone: #f08a82; --xe-change: #f08a59; --xe-line: #8590a3;
 }
 #explorer [hidden], body.cm-off #explorer [data-note] { display: none !important; }
 #explorer [data-status="added"] { --xe-line: var(--xe-new); }
@@ -65,18 +65,17 @@ body:has(#explorer.xe-full) { overflow: hidden; }
 #explorer pre span { text-align: right; user-select: none; color: var(--text-light); padding-right: 12px; }
 #explorer .xe-stage {
   position: relative; min-width: 0; flex: 1; overflow: hidden; background-color: var(--cy-bg);
-  background-image: radial-gradient(var(--cy-border) 1px, transparent 1px); background-size: 18px 18px;
 }
 #explorer svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
 #explorer svg:active { cursor: grabbing; }
 #explorer [data-entity] { cursor: pointer; }
 #explorer.xe-editing .xe-node { cursor: move; }
 #explorer .xe-dim { opacity: .35; }
-#explorer text { fill: var(--text); dominant-baseline: central; text-anchor: middle; font-family: system-ui, sans-serif; font-weight: 600; }
+#explorer text { fill: var(--text); dominant-baseline: central; text-anchor: middle; font-family: "Source Sans 3", "Source Sans Pro", system-ui, sans-serif; font-weight: 500; }
 #explorer marker path, #explorer .xe-tag { fill: var(--xe-line); }
-#explorer .xe-route { fill: none; stroke: var(--xe-line); stroke-width: 2; }
+#explorer .xe-route { fill: none; stroke: var(--xe-line); stroke-width: 1.5; }
 #explorer .xe-hit { fill: none; stroke: transparent; stroke-width: 16; vector-effect: non-scaling-stroke; }
-#explorer rect { fill: var(--surface); stroke: var(--xe-line); stroke-width: 1.6; }
+#explorer rect { fill: var(--surface); stroke: var(--xe-line); stroke-width: 1; }
 #explorer .xe-edge rect { stroke-width: .85; }
 #explorer [data-status="removed"] :is(.xe-route,rect) { stroke-dasharray: 5 3; }
 #explorer .xe-hot rect { fill: var(--callout-bg); stroke-width: 3; filter: drop-shadow(0 2px 4px #2675c333); }
