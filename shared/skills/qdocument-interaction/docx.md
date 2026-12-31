@@ -738,9 +738,8 @@ A real @mention notifies the person; plain "@Name" text notifies nobody. `Commen
    - `python docx_mentions.py people out.docx` lists every comment author signed in with Microsoft
      365, read from `word/people.xml` (`S::<email>::<object id>`). A reviewer you reply to is always
      there.
-   - Anyone else: ask the user, or search a directory or mail tool you have. The msgraph MCP
-     configured here searches recent mail, Teams, tasks and calendar only (14 to 30 days) and has
-     no directory lookup: on 2026-10-05 it found nothing for a colleague who had only commented.
+   - Anyone else: ask the user, or search a directory or mail tool you have. ms365
+     `identity_read` (`resolve`) can look up a person. If it finds no one, ask the user.
 3. `python docx_mentions.py mention out.docx final.docx --person "First Last" [--person "Other=email"]`.
    It fails when an email is missing or no "@Name" text was found.
 4. Verify: `verify_docx.py final.docx --word`, and in Word each reply shows the name as a mention
