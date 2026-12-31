@@ -7,6 +7,7 @@
   const entities = new Map([...nodes, ...edges].map(x => [x.id, x]));
   const excerpts = new Map(evidence.map(x => [x.id, x]));
   const ids = v => [...v.nodes, ...v.edges];
+  const KINDS = { step: 'Code that runs', store: 'Data that waits', outside: 'Outside the system' };
   const hasChanges = v => ids(v).some(id => changed(entities.get(id)));
   const changed = x => x.status && x.status !== 'unchanged';
   const inView = id => ids(view).includes(id);
@@ -41,7 +42,7 @@
 
   root.innerHTML = `
     <div class="xe-tools">
-      <select aria-label="Diagram"></select>
+      <div class="xe-steps" role="group" aria-label="Diagram"></div>
       <div class="xe-modes" role="group" aria-label="Revision">
         <button>Before</button><button>After</button><button>Changes</button>
       </div>
@@ -64,6 +65,7 @@
           <button aria-label="Zoom out">−</button><button>Fit</button><button aria-label="Zoom in">+</button>
           <label><input type="checkbox" checked> Follow</label>
         </div>
+        <div class="xe-kinds"></div>
         <div class="xe-legend"><span data-status="added">+ Added</span>
           <span data-status="removed">− Removed</span><span data-status="changed">Δ Changed</span></div>
       </div>
@@ -73,13 +75,16 @@
       <div class="xe-controls"><button>Previous</button><button>Next</button><button>Play</button></div>
       <div class="xe-story" aria-live="polite"></div>
     </div>`;
-  const select = get('select'), stage = get('.xe-stage'), svg = get('svg'), world = get('.xe-world');
+  const steps = get('.xe-steps'), stage = get('.xe-stage'), svg = get('svg'), world = get('.xe-world');
   const info = get('.xe-info'), search = get('.xe-index input'), story = get('.xe-story');
   const [prev, next, play] = all('.xe-controls button');
   const [undo, redo, reset] = all('.xe-revisions button');
   const [minus, fitButton, plus] = all('.xe-zoom button');
-  views.forEach(v => select.add(new Option(v.title, v.id)));
-  select.disabled = views.length === 1;
+  // The main flow is a row of numbered steps. A side branch has no number, since it is not on the way.
+  const main = views.filter(v => !v.side), side = views.filter(v => v.side);
+  const heading = v => v.side ? v.title : (main.length > 1 ? main.indexOf(v) + 1 + '. ' : '') + v.title;
+  const tab = v => '<button type="button" data-step="' + esc(v.id) + '">' + esc(heading(v)) + '</button>';
+  steps.innerHTML = main.map(tab).join('') + (side.length ? '<span>Side branch</span>' + side.map(tab).join('') : '');
 
   // Coordinates are in ELK units. Hiding an item never triggers another layout.
   let scale = 1, tx = 0, ty = 0, fitting = true;
@@ -89,15 +94,16 @@
   function fit() {
     fitting = true;
     if (!stage.clientWidth) return;
+    const above = hasChanges(view) ? 40 : 8;
     let left = 0, top = 0, right = view.layout.width, bottom = view.layout.height;
     for (const n of view.layout.children) {
       const p = position(n.id) || n;
       left = Math.min(left, p.x); right = Math.max(right, p.x + n.width);
       top = Math.min(top, p.y); bottom = Math.max(bottom, p.y + n.height);
     }
-    scale = Math.min(1.4, (stage.clientWidth - 26) / (right - left || 1), (stage.clientHeight - 100) / (bottom - top || 1));
+    scale = Math.min(1.4, (stage.clientWidth - 26) / (right - left || 1), (stage.clientHeight - above - 54) / (bottom - top || 1));
     tx = (stage.clientWidth - (right + left) * scale) / 2;
-    ty = (stage.clientHeight - (bottom + top) * scale) / 2;
+    ty = above + (stage.clientHeight - above - 54 - (bottom + top) * scale) / 2;
     camera();
   }
   function zoom(factor, x = stage.clientWidth / 2, y = stage.clientHeight / 2) {
@@ -147,13 +153,13 @@
   // Keep full labels in the index and inspector. Wrap long titles inside
   // fixed boxes so a rename cannot move another component.
   const measure = document.createElement('canvas').getContext('2d');
-  function caption(title, x, y, width, size) {
+  function caption(title, x, y, width, size, most = 2) {
     measure.font = '500 ' + size + 'px "Source Sans 3", "Source Sans Pro", system-ui, sans-serif';
     const lines = [''];
     for (const ch of title) {
       const i = lines.length - 1;
       if (measure.measureText(lines[i] + ch).width <= width) lines[i] += ch;
-      else if (i === 0) {
+      else if (i < most - 1) {
         const at = lines[0].lastIndexOf(' ');
         lines.push((at > 0 ? lines[0].slice(at + 1) : '') + ch);
         if (at > 0) lines[0] = lines[0].slice(0, at);
@@ -165,6 +171,27 @@
   }
   const tones = ['unchanged', 'changed', 'added', 'removed'];
   get('defs').innerHTML = tones.map(s => `<marker id="xe-${s}" data-status="${s}" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8Z"/></marker>`).join('');
+  // Data that waits is a cylinder, code that runs a box, and what is outside the system a rounded box.
+  function outline(kind, x, y, w, h) {
+    if (kind !== 'store') return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${kind === 'outside' ? h / 2 : 6}"/>`;
+    const r = 8, a = `${w / 2},${r}`;
+    return `<rect class="xe-area" x="${x}" y="${y}" width="${w}" height="${h}"/>
+      <path class="xe-shape" d="M${x},${y + r} v${h - 2 * r} a${a} 0 0 0 ${w},0 v${2 * r - h} a${a} 0 0 0 ${-w},0 a${a} 0 0 0 ${w},0"/>`;
+  }
+  function band(b, named) {
+    if (!b.nodes.some(id => visible(entities.get(id)))) return '';
+    let x = b.x, y = b.y, right = b.x + b.width, bottom = b.y + b.height;
+    for (const n of view.layout.children) {
+      const p = b.nodes.includes(n.id) && position(n.id);
+      if (!p) continue;
+      x = Math.min(x, p.x - 16); right = Math.max(right, p.x + n.width + 16);
+      y = Math.min(y, p.y - 32); bottom = Math.max(bottom, p.y + n.height + 14);
+    }
+    return named ? `<g class="xe-place"><text x="${x + 16}" y="${y + 17}" font-size="14">${esc(b.where)}</text></g>`
+      : `<g class="xe-band"><rect x="${x}" y="${y}" width="${right - x}" height="${bottom - y}" rx="10"/></g>`;
+  }
+  // A box shared with another diagram names it and opens it.
+  const way = l => ({ from: 'comes from ', to: 'goes to ', both: 'part of ' })[l.how] + heading(views.find(v => v.id === l.view));
   function item(x, kind, body) {
     const label = esc(x.label), state = status(x);
     return `<g class="xe-${kind}" data-entity="${esc(x.id)}" data-status="${state}" role="button" tabindex="0" aria-label="${label}">
@@ -173,11 +200,15 @@
   function nodeShape(n) {
     const x = project(n.id);
     if (!visible(x)) return '';
-    const p = position(n.id) || n, cx = p.x + n.width / 2, cy = p.y + n.height / 2;
+    const p = position(n.id) || n, links = view.layout.links[n.id] || [], tall = n.height - 16 * links.length;
+    const cx = p.x + n.width / 2, cy = p.y + tall / 2;
     const tag = [symbol(x) && symbol(x) + ' ' + x.status, x.inferred && 'inferred'].filter(Boolean).join(' · ');
-    return item(x, 'node', `<rect x="${p.x}" y="${p.y}" width="${n.width}" height="${n.height}" rx="6"/>
-      ${caption(x.label, cx, cy - (tag ? 8 : 0), n.width - 20, 14)}
-      ${tag ? `<text class="xe-tag" x="${cx}" y="${p.y + n.height - 12}" font-size="11">${esc(tag)}</text>` : ''}`);
+    return item(x, 'node', `${outline(x.kind, p.x, p.y, n.width, n.height)}
+      ${caption(x.label, cx, cy - (tag ? 8 : 0) - (x.caption ? 8 : 0) + (x.kind === 'store' ? 5 : 0), n.width - 20, 14, x.caption && tag ? 1 : 2)}
+      ${x.caption ? `<g class="xe-caption">${caption(x.caption, cx, cy + (tag ? 4 : 12) + (x.kind === 'store' ? 3 : 0), n.width - 16, 13, 1)}</g>` : ''}
+      ${tag ? `<text class="xe-tag" x="${cx}" y="${p.y + tall - 10}" font-size="11">${esc(tag)}</text>` : ''}`) + links.map((l, i) =>
+      `<g class="xe-away" data-near="${esc(n.id)}" data-home="${esc(l.view)}" role="button" tabindex="0" aria-label="${esc(x.label + ', ' + way(l))}">
+        ${caption(way(l), cx, p.y + tall + 16 * i + (x.kind === 'store' ? 0 : 3), n.width - 12, 13, 1)}</g>`).join('');
   }
   function offset(id) {
     const p = position(id), n = view.layout.children.find(c => c.id === id);
@@ -202,11 +233,13 @@
     const cy = (l ? l.y + h / 2 : (s.startPoint.y + s.endPoint.y) / 2) + (a.y + b.y) / 2;
     const title = [symbol(x), x.label, x.inferred && '?'].filter(Boolean).join(' ');
     return item(x, 'edge', `<path class="xe-hit" d="${routes}"/><path class="xe-route" d="${routes}" marker-end="url(#xe-${status(x)})"/>
-      <rect x="${cx - w / 2}" y="${cy - h / 2}" width="${w}" height="${h}" rx="6"/>
-      ${caption(title, cx, cy, w - 10, 12)}`);
+      <rect x="${cx - w / 2}" y="${cy - h / 2}" width="${w}" height="${h}"/>
+      ${caption(title, cx, cy, w, 13)}`);
   }
   function draw() {
-    world.innerHTML = (view.layout.edges || []).map(edgeShape).join('') + view.layout.children.map(nodeShape).join('');
+    const { bands, edges, children } = view.layout;
+    world.innerHTML = bands.map(b => band(b)).join('') + edges.map(edgeShape).join('') +
+      bands.map(b => band(b, true)).join('') + children.map(nodeShape).join('');
     shapes.clear(); highlighted = undefined;
     world.querySelectorAll('[data-entity]').forEach(g => shapes.set(g.dataset.entity, g));
     highlight(selected);
@@ -216,7 +249,7 @@
     const needle = search.value.toLowerCase();
     function group(title, keys) {
       const rows = keys.map(project).filter(x => visible(x)).map(x => {
-        const path = x.source ? name(x.source) + ' → ' + name(x.target) : '';
+        const path = x.source ? name(x.source) + ' → ' + name(x.target) : [x.where, x.caption].filter(Boolean).join(' · ');
         if (!(x.label + ' ' + path).toLowerCase().includes(needle)) return '';
         return `<button data-go="${esc(x.id)}" data-status="${status(x)}" aria-pressed="${x.id === selected}">
           ${esc(x.label)} ${badge(x)}${path ? '<small>' + esc(path) + '</small>' : ''}</button>`;
@@ -255,8 +288,8 @@
     const fields = editing && mode !== 'Before';
     info.innerHTML = `
       <button class="xe-close" aria-label="Close inspector">×</button>
-      <small data-status="${status(x)}">${x.source ? 'Connection' : 'Component'} ${badge(x)} ${x.inferred ? ' · Inferred' : ''}</small>
-      <h3>${esc(x.label)}</h3>
+      <small data-status="${status(x)}">${x.source ? 'Connection' : KINDS[x.kind]}${x.where ? ' in ' + esc(x.where) : ''} ${badge(x)} ${x.inferred ? ' · Inferred' : ''}</small>
+      <h3>${esc(x.label)}</h3>${x.caption ? '<p class="xe-what">' + esc(x.caption) + '</p>' : ''}
       ${x.source ? destination(x.source) + ' → ' + destination(x.target) : ''}
       <p>${proposed ? '<b>Suggested correction</b> · ' : ''}${esc(x.description)}</p>
       ${proposed ? '<p>Original · ' + esc(original.label) + ' — ' + esc(original.description) + '</p>' : ''}
@@ -268,7 +301,7 @@
         <button class="xe-apply">Apply suggestion</button>
         <small>Applies across views. Source files stay unchanged.</small></div>` : ''}
       ${connections ? '<ul>' + connections + '</ul>' : ''}
-      ${siblings.length ? '<p>Also in ' + siblings.map(v => '<button class="xe-link" data-view="' + esc(v.id) + '">' + esc(v.title) + '</button>').join(', ') + '</p>' : ''}
+      ${siblings.length ? '<p>Also in ' + siblings.map(v => '<button class="xe-link" data-view="' + esc(v.id) + '">' + esc(heading(v)) + '</button>').join(', ') + '</p>' : ''}
       ${(x.evidence || []).map((id, i) => source(id, i === 0)).join('')}
       ${(before?.evidence || []).filter(id => !x.evidence?.includes(id)).map(id => '<small>Before</small>' + source(id, false)).join('')}`;
     info.scrollTop = 0;
@@ -282,7 +315,10 @@
     };
   }
   function render() {
-    select.value = view.id;
+    all('.xe-steps button').forEach(b => b.setAttribute('aria-pressed', b.dataset.step === view.id));
+    const kinds = [...new Set(view.nodes.map(id => entities.get(id).kind))];
+    get('.xe-kinds').innerHTML = Object.keys(KINDS).filter(k => kinds.includes(k)).map(k => '<span><svg viewBox="0 0 26 18" aria-hidden="true"><g class="xe-node">' +
+      (k === 'store' ? '<path class="xe-shape" d="M2,4 v10 a11,3 0 0 0 22,0 v-10 a11,3 0 0 0 -22,0 a11,3 0 0 0 22,0"/>' : outline(k, 2, 2, 22, 14)) + '</g></svg>' + KINDS[k] + '</span>').join('');
     const compare = hasChanges(view);
     get('.xe-modes').hidden = !compare;
     get('.xe-legend').hidden = !compare || mode !== 'Changes';
@@ -304,11 +340,14 @@
     if (switching) fit();
     follow();
   }
+  function leave(box) {
+    pause();
+    choose(views.find(v => v.id === box.dataset.home), box.dataset.near);
+  }
   function pick(id) {
     pause();
     choose(!id || inView(id) ? view : views.find(v => ids(v).includes(id)), id);
   }
-  select.onchange = () => { pause(); choose(views[select.selectedIndex], null); };
   search.oninput = index;
   all('.xe-modes button').forEach(b => b.onclick = () => {
     pause(); mode = b.textContent;
@@ -382,6 +421,7 @@
     const b = e.target.closest('button');
     if (!b) return;
     const d = b.dataset;
+    if (d.step) { pause(); choose(views.find(v => v.id === d.step), null); }
     if (d.go) pick(d.go);
     if (d.view) choose(views.find(v => v.id === d.view), selected);
     if (d.note) window.qxComment?.(d.note, d.key, b);
@@ -406,9 +446,9 @@
   // Capture on the stable SVG, never an element replaced during a redraw.
   svg.onpointerdown = e => {
     if (e.button !== 0 || drag) return;
-    const id = e.target.closest('[data-entity]')?.dataset.entity;
+    const id = e.target.closest('[data-entity]')?.dataset.entity, near = e.target.closest('[data-near]');
     const node = editing && view.layout.children.find(n => n.id === id);
-    drag = { pointer: e.pointerId, id, x: e.clientX, y: e.clientY, tx, ty, edits,
+    drag = { pointer: e.pointerId, id, near, x: e.clientX, y: e.clientY, tx, ty, edits,
       start: node && (position(id) || node) };
     svg.setPointerCapture(e.pointerId);
   };
@@ -428,7 +468,8 @@
   svg.onpointerup = e => {
     if (drag?.pointer !== e.pointerId) return;
     const d = drag; drag = null;
-    if (!d.moved) pick(d.id || null);
+    if (!d.moved && d.near) leave(d.near);
+    else if (!d.moved) pick(d.id || null);
     else if (d.start) {
       const moved = edits; edits = d.edits; selected = d.id; save(moved);
     }
@@ -437,8 +478,9 @@
     if (drag) { edits = drag.edits; drag = null; draw(); }
   };
   svg.onkeydown = e => {
-    const id = e.target.closest('[data-entity]')?.dataset.entity;
-    if (!id || !['Enter', ' '].includes(e.key)) return;
+    const id = e.target.closest('[data-entity]')?.dataset.entity, near = e.target.closest('[data-near]');
+    if (!id && !near || !['Enter', ' '].includes(e.key)) return;
+    if (near) { e.preventDefault(); const to = near.dataset.near; leave(near); shapes.get(to)?.focus(); return; }
     e.preventDefault(); pick(id); shapes.get(id)?.focus();
   };
   function hover(e) {

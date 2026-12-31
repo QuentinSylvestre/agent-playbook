@@ -64,6 +64,38 @@ class ModelTest(unittest.TestCase):
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                 engine.prepare(dict(self.model(), flows=wrong), self.snap, False, [])
 
+    def test_places_kinds_and_ways_out(self):
+        def node(key, where, **more):
+            return dict(id=key, label=key, description="d", evidence=["now"], where=where, **more)
+
+        def edge(a, b):
+            return dict(id=a + "-" + b, source=a, target=b, label="gives", description="d", evidence=["now"])
+        base = dict(nodes=[node("a", "App"), node("b", "Worker"), node("c", "App"), node("d", "Disk", kind="store", caption="rows")],
+                    edges=[edge("a", "b"), edge("b", "c"), edge("c", "d")],
+                    views=[dict(id="one", title="One", nodes=["a", "b", "c"], edges=["a-b", "b-c"]),
+                           dict(id="two", title="Two", nodes=["c", "d"], edges=["c-d"])], evidence=[dict(self.row, id="now")])
+        copy = lambda: json.loads(json.dumps(base))  # noqa: E731
+        one, two = (v["layout"] for v in engine.prepare(copy(), self.snap, False, [])["views"])
+        # The flow comes back to App, which then has a second band.
+        self.assertEqual([(b["where"], b["nodes"]) for b in one["bands"]], [("App", ["a"]), ("Worker", ["b"]), ("App", ["c"])])
+        for band in one["bands"]:
+            for child in (c for c in one["children"] if c["id"] in band["nodes"]):
+                self.assertTrue(band["x"] < child["x"] and child["x"] + child["width"] < band["x"] + band["width"])
+        # Both views show c, so c itself names the other one.
+        self.assertEqual(one["links"], {"c": [dict(view="two", how="to")]})
+        self.assertEqual(two["links"], {"c": [dict(view="one", how="from")]})
+        lost = copy()
+        lost["views"][1]["edges"] = []
+        with self.assertRaisesRegex(ValueError, "in no view: c-d"):
+            engine.prepare(lost, self.snap, False, [])
+        for wrong in (lambda m: m["nodes"][0].pop("where"), lambda m: m["nodes"][3].pop("caption"),
+                      lambda m: m["nodes"][0].update(kind="box"), lambda m: m["nodes"][0].update(caption="x" * 35),
+                      lambda m: [v.update(side=True) for v in m["views"]]):
+            m = copy()
+            wrong(m)
+            with self.assertRaises(ValueError):
+                engine.prepare(m, self.snap, False, [])
+
     def test_target_alias_and_identity(self):
         sources = engine.snapshots(self.snap)
         target = [("api/", self.repo, [sources["prior"][1], "INDEX"])]

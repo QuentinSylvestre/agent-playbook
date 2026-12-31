@@ -159,14 +159,31 @@ async function routeLibs(target) {
     const issues = await explorer.evaluate(() => {
       const failures = [];
       const el = s => document.querySelector('#explorer ' + s);
-      const select = el('select');
       const registry = [...QX.model.nodes, ...QX.model.edges];
       const buttons = el('.xe-modes').querySelectorAll('button');
       el('.xe-expand').click();
       if (!el('.xe-items').clientWidth) failures.push('index in full screen');
-      QX.model.views.forEach((view, i) => {
-        select.selectedIndex = i;
-        select.dispatchEvent(new Event('change'));
+      QX.model.views.forEach(view => {
+        const open = () => el('.xe-steps [data-step="' + view.id + '"]').click();
+        const shown = () => el('.xe-steps [aria-pressed=true]').dataset.step;
+        open();
+        if (shown() !== view.id) failures.push(view.id + ' step button');
+        // Every way out of the diagram opens the diagram it names, on the box it names.
+        const away = () => [...document.querySelectorAll('#explorer .xe-world [data-near]')];
+        away().forEach((_, i) => {
+          open();
+          const { near, home } = away()[i].dataset;
+          away()[i].dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+          if (shown() !== home || el('.xe-info [data-note="entity"]')?.dataset.key !== near) failures.push(view.id + ' link to ' + home);
+        });
+        open();
+        const places = [...document.querySelectorAll('#explorer .xe-place')].map(g => g.textContent.trim());
+        for (const id of view.nodes) {
+          const n = QX.model.nodes.find(x => x.id === id);
+          if (n.where && !places.includes(n.where)) failures.push(id + ' has no band for its place');
+          if (n.kind === 'store' !== !!el('[data-entity="' + id + '"] .xe-shape')) failures.push(id + ' shape');
+        }
+        for (const t of document.querySelectorAll('#explorer .xe-world text')) if (/…$/.test(t.textContent)) failures.push(view.id + ' cut text: ' + t.textContent);
         const elements = registry.filter(x => view.nodes.includes(x.id) || view.edges.includes(x.id));
         const comparing = elements.some(x => x.status !== 'unchanged');
         if (el('.xe-modes').hidden === comparing) failures.push(view.id + ' comparison controls');

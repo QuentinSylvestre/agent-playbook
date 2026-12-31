@@ -1,8 +1,8 @@
 {
   "nodes": [
-    {"id":"inventory","label":"Inventory","description":"Four tab-separated fields per deployment entry.","evidence":["format"]},
-    {"id":"parser","label":"Manifest reader","description":"Decode bytes, skip comments and reject unknown operations or malformed rows.","evidence":["parse"]},
-    {"id":"links","label":"Link deployment","description":"Select a mode and dispatch directory and file links separately.","evidence":["deploy"]}
+    {"id":"inventory","label":"Inventory","kind":"store","where":"Repository","caption":"one row per link to create","description":"Four tab-separated fields per deployment entry.","evidence":["format"]},
+    {"id":"parser","label":"Manifest reader","where":"Installer","caption":"checks and reads the rows","description":"Decode bytes, skip comments and reject unknown operations or malformed rows.","evidence":["parse"]},
+    {"id":"links","label":"Link deployment","where":"Installer","caption":"creates the links","description":"Select a mode and dispatch directory and file links separately.","evidence":["deploy"]}
   ],
   "edges": [
     {"id":"load","label":"Read rows","source":"inventory","target":"parser","description":"The installer supplies the manifest path to the shared reader.","evidence":["loadCall","parse"]},
@@ -10,7 +10,7 @@
   ],
   "views": [
     {"id":"install","title":"Setup flow","nodes":["inventory","parser","links"],"edges":["load","entries"]},
-    {"id":"validation","title":"Input validation","nodes":["inventory","parser",{"id":"invalid","label":"Manifest error","description":"The exception includes the source line number and offending row.","evidence":["parse"]}],
+    {"id":"validation","title":"Input validation","side":true,"nodes":["inventory","parser",{"id":"invalid","label":"Manifest error","where":"Installer","caption":"stops the installation","description":"The exception includes the source line number and offending row.","evidence":["parse"]}],
      "edges":["load",{"id":"reject","source":"parser","target":"invalid","label":"Invalid row","description":"A row with the wrong field count stops parsing immediately.","evidence":["parse"]}]}
   ],
   "evidence": [

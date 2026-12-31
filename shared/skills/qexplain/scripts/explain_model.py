@@ -7,6 +7,10 @@ import subprocess
 import qexplain_change_diff as qd
 
 
+# A step is code that runs, a store holds data until something reads it, and outside is a person, a device or another system.
+KINDS = ("step", "store", "outside")
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -127,8 +131,15 @@ def prepare(model, specs, full, patterns, targets=()):
         require(status in ("added", "removed", "changed", "unchanged"), "invalid status")
         require(status == "changed" or "before" not in row, "before requires changed status")
         fields = {"label", "description", "evidence", "inferred"}
-        require(set(row) <= fields | {"id", "status", "before"} | ({"source", "target"} if key in edges else set()),
-                "unknown element field")
+        own = {"source", "target"} if key in edges else {"kind", "where", "caption"}
+        require(set(row) <= fields | {"id", "status", "before"} | own, "unknown element field")
+        if key in nodes:
+            require(row.setdefault("kind", "step") in KINDS, "kind is one of " + ", ".join(KINDS) + " for " + key)
+            for field, limit in (("where", 40), ("caption", 34)):
+                require(field not in row or isinstance(row[field], str) and 0 < len(row[field].strip()) <= limit,
+                        field + " is a text of at most " + str(limit) + " characters for " + key)
+            require(row["kind"] != "store" or "where" in row and "caption" in row,
+                    "a store needs where it lives and a caption that says what it is: " + key)
         require(isinstance(row["label"], str) and row["label"].strip(), "missing label")
         require(isinstance(row["description"], str) and row["description"].strip(), "missing description")
         require(set(row.get("before", {})) <= fields, "model a redirected edge as removal and addition")
@@ -138,12 +149,16 @@ def prepare(model, specs, full, patterns, targets=()):
             cited = refs(version.get("evidence", []), evidence)
             require(cited or version.get("inferred"), "cite evidence or mark inferred for " + key)
             used.update(cited)
+    placed = [key for key, row in nodes.items() if "where" in row]
+    require(len(placed) in (0, len(nodes)), "say where every node runs or lives, or none: "
+            + ", ".join(sorted(nodes.keys() - set(placed))))
     require(used == set(evidence), "remove unused evidence before embedding")
     visible = set()
     for vid, view in views.items():
-        require(isinstance(view["title"], str) and view["title"] and set(view) <= {"id", "title", "nodes", "edges", "direction"},
+        require(isinstance(view["title"], str) and view["title"] and set(view) <= {"id", "title", "nodes", "edges", "direction", "side"},
                 "invalid view")
-        require(view.setdefault("direction", "RIGHT") in ("RIGHT", "DOWN"), "invalid direction")
+        require(view.get("direction", "RIGHT") in ("RIGHT", "DOWN"), "invalid direction")
+        require(type(view.get("side", False)) is bool, "side is true for a branch off the main flow")
         require(refs(view["nodes"], nodes), "empty view")
         for key in refs(view["edges"], edges):
             for end in (edges[key]["source"], edges[key]["target"]):
@@ -154,7 +169,8 @@ def prepare(model, specs, full, patterns, targets=()):
         for key in view["nodes"] + view["edges"]:
             require(local.get(key, vid) == vid, "local element used in another view")
             visible.add(key)
-    require(visible == nodes.keys() | edges.keys(), "remove elements absent from all views")
+    require(not all(view.get("side") for view in views.values()), "at least one view follows the main flow")
+    require(visible == nodes.keys() | edges.keys(), "elements in no view: " + ", ".join(sorted((nodes.keys() | edges.keys()) - visible)))
     for step in records(model.setdefault("tour", [])).values():
         view = views[step["view"]]
         require(set(step) == {"id", "title", "text", "view", "target"} and isinstance(step["title"], str)

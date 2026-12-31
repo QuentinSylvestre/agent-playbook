@@ -34,11 +34,14 @@ body:has(#explorer.xe-full) { overflow: hidden; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
 }
 #explorer :is(.xe-tools,.xe-revisions,.xe-tour) { padding: 10px 14px; }
-#explorer select { flex: 1; min-width: min(12em, 100%); font-weight: 600; }
+#explorer .xe-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 24em; }
+#explorer .xe-steps button { font-weight: 600; }
+#explorer .xe-steps button[aria-pressed=true] { color: var(--surface); background: var(--link); }
+#explorer .xe-steps span { margin-left: 10px; font-size: 12px; color: var(--text-light); }
 #explorer .xe-revisions { background: var(--callout-bg); font-size: 13px; }
 #explorer .xe-revisions span { flex: 1 1 16em; }
 #explorer .xe-grid {
-  display: flex; position: relative; height: clamp(450px, 66vh, 870px); min-height: 320px;
+  display: flex; position: relative; height: clamp(450px, 74vh, 870px); min-height: 320px;
   border-block: 1px solid var(--border); background: var(--surface);
 }
 #explorer.xe-full .xe-grid { flex: 1 0 320px; }
@@ -76,11 +79,26 @@ body:has(#explorer.xe-full) { overflow: hidden; }
 #explorer .xe-route { fill: none; stroke: var(--xe-line); stroke-width: 1.5; }
 #explorer .xe-hit { fill: none; stroke: transparent; stroke-width: 16; vector-effect: non-scaling-stroke; }
 #explorer rect { fill: var(--surface); stroke: var(--xe-line); stroke-width: 1; }
-#explorer .xe-edge rect { stroke-width: .85; }
-#explorer [data-status="removed"] :is(.xe-route,rect) { stroke-dasharray: 5 3; }
-#explorer .xe-hot rect { fill: var(--callout-bg); stroke-width: 3; filter: drop-shadow(0 2px 4px #2675c333); }
+#explorer .xe-shape { fill: var(--surface); stroke: var(--xe-line); stroke-width: 1; }
+#explorer .xe-node:has(.xe-shape) .xe-shape { fill: var(--callout-bg); }
+#explorer rect.xe-area { fill: transparent; stroke: none; }
+#explorer .xe-edge rect { stroke: none; fill: transparent; }
+#explorer .xe-edge text, #explorer .xe-caption text { font-weight: 400; fill: var(--text-light); }
+#explorer .xe-band rect { fill: color-mix(in srgb, var(--cy-bg) 94%, var(--text)); stroke: none; }
+#explorer .xe-place text { text-anchor: start; font-weight: 700; paint-order: stroke; stroke: color-mix(in srgb, var(--cy-bg) 94%, var(--text)); stroke-width: 5px; stroke-linejoin: round; }
+#explorer .xe-away { cursor: pointer; }
+#explorer .xe-away text { fill: var(--link); }
+#explorer .xe-away:is(:hover,:focus-visible) text { text-decoration: underline; }
+#explorer .xe-what { margin: 0 0 6px; color: var(--text-light); }
+#explorer [data-status="removed"] :is(.xe-route,rect,.xe-shape) { stroke-dasharray: 5 3; }
+#explorer .xe-hot :is(rect:not(.xe-area),.xe-shape) { fill: var(--callout-bg); stroke-width: 3; filter: drop-shadow(0 2px 4px #2675c333); }
+#explorer .xe-edge.xe-hot rect { stroke: none; filter: none; fill: transparent; }
+#explorer .xe-edge.xe-hot text { font-weight: 600; fill: var(--text); }
 #explorer .xe-hot .xe-route { stroke-width: 3.5; }
 #explorer .xe-hot[data-status="unchanged"] { --xe-line: var(--link); }
+#explorer .xe-kinds { position: absolute; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; max-width: calc(100% - 250px); padding: 4px 8px; font-size: 12px; color: var(--text-light); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; pointer-events: none; }
+#explorer .xe-kinds span { display: inline-flex; align-items: center; gap: 5px; }
+#explorer .xe-kinds svg { width: 22px; height: 15px; }
 #explorer .xe-zoom, #explorer .xe-legend {
   position: absolute; display: flex; align-items: center; gap: 6px; left: 8px; background: var(--surface);
   padding: 4px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px;

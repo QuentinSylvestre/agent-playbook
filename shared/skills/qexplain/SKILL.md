@@ -37,7 +37,7 @@ The page serves two readers. Someone who wants to understand the work reads the 
 | Code guide | `walkthrough.html` | Where a reader of the code starts and what deserves attention |
 | Files, Diff | built from the change | Every changed file and line |
 
-Decide from the content which of Flows, Flow in detail, Data, Set up and run, Remaining work and Code guide to write. Give a subject its own tab when it has enough to say. Otherwise give it a short Overview section, and leave it out when there is nothing to say. For a change, the remaining work always appears somewhere, even when nothing remains. Say each thing in one tab. Before building, name the planned tabs to the user in one line.
+Decide from the content which of Flows, Flow in detail, Data, Set up and run, Remaining work and Code guide to write. Give a subject its own tab when it has enough to say. Otherwise give it a short Overview section, and leave it out when there is nothing to say. For a change, the remaining work always appears somewhere, even when nothing remains. Say each thing in one tab. Before building, name the planned tabs to the user in one line, with the flow you chose for Flow in detail, why, and what you leave out (`shared/skills/qexplain/references/model.md § Choose the flow`).
 
 Flows and Flow in detail never hold the same content. Flows shows several kinds of flow from a distance. Flow in detail follows one of them closely.
 
